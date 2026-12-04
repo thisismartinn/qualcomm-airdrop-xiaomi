@@ -37,7 +37,7 @@ export PATH="$CLANG_DIR/bin:$PATH"
 
 SRC="$WORK_DIR/src"; KOUT="$WORK_DIR/kout"; ACK="$SRC/ack"
 mkdir -p "$SRC" "$KOUT" "$OUT_DIR"
-MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= KBUILD_GENDWARFKSYMS_STABLE=1)
+MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=)
 
 has() { [[ " $STAGES " == *" $1 "* ]]; }
 
