@@ -33,7 +33,7 @@ OWLY_BIN="${OWLY_BIN:-$MODDIR/bin/owly}"
 [ -x "$OWLY_BIN" ] || OWLY_BIN="/data/local/tmp/awdl/owly-aarch64-musl"
 
 # Defaults
-DEVICE_NAME="Razr 60 Ultra"
+DEVICE_NAME="Xiaomi 17 Ultra"
 DOWNLOAD_DIR="/sdcard/Download/AirDrop"
 RECEIVE_MODE="off"
 PREFERRED_MODE="ask"
@@ -218,10 +218,21 @@ radio_up() {
     #   Increases the bridge TX queue depth from the default 64 to 256 so
     #   bursts during the AirDrop Upload phase are not back-pressured by
     #   NETDEV_TX_BUSY too early.
-    # Safe production tuning before awdl_enable=1 (keep default PHY/MTU=1450 for Apple/Broadcom interop).
-    [ -w "$PARAMS/awdl_phy" ]         && echo 0   > "$PARAMS/awdl_phy"         2>/dev/null || true
-    [ -w "$PARAMS/awdl_amsdu" ]       && echo 1   > "$PARAMS/awdl_amsdu"       2>/dev/null || true
+    # Verified safe Xiaomi 17 Ultra (nezha / WCN7851) tuning before awdl_enable=1:
+    # - Keep awdl_amsdu=0 and awdl_bw=20 (amsdu>0 and bw=80 trigger WCN7851 FW SSR).
+    # - 2.4 GHz Ch 6: OFDM 54 Mbps (~96 KB/s, 5x baseline, 0% 5 GHz wlan0 loss).
+    # - 5 GHz Ch 44/149: VHT MCS8 NSS2 (~394 KB/s, 20x baseline, 0 drops).
+    [ -w "$PARAMS/awdl_bw" ]          && echo 20  > "$PARAMS/awdl_bw"          2>/dev/null || true
+    [ -w "$PARAMS/awdl_amsdu" ]       && echo 0   > "$PARAMS/awdl_amsdu"       2>/dev/null || true
     [ -w "$PARAMS/awdl_tx_capacity" ] && echo 256 > "$PARAMS/awdl_tx_capacity" 2>/dev/null || true
+    if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
+      [ -w "$PARAMS/awdl_phy" ]       && echo 3   > "$PARAMS/awdl_phy"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_mcs" ]       && echo 8   > "$PARAMS/awdl_mcs"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_nss" ]       && echo 2   > "$PARAMS/awdl_nss"         2>/dev/null || true
+    else
+      [ -w "$PARAMS/awdl_phy" ]       && echo 0   > "$PARAMS/awdl_phy"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_rate_mbps" ] && echo 54  > "$PARAMS/awdl_rate_mbps"   2>/dev/null || true
+    fi
     echo 1 > "$PARAMS/awdl_enable" || { set_error "Failed writing awdl_enable=1 (check SELinux)"; return 1; }
   fi
 

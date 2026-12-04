@@ -137,9 +137,10 @@ jobs:
     if: always() && needs.ko.result == 'success'
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dl }
-      - name: Draft release
+      - name: Package KernelSU/Magisk zip & draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -147,12 +148,18 @@ jobs:
           mkdir rel; cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
           cp dl/nezha-apk/*.apk rel/ 2>/dev/null || echo "APK missing (apk job failed)"
           cp dl/nezha-owly/*-aarch64-musl rel/ 2>/dev/null || echo "owly missing (owly job failed)"
+          if [[ -f rel/qca_cld3_peach_v2-awdl.ko && -f rel/owly-aarch64-musl ]]; then
+            KO_PATH="$PWD/rel/qca_cld3_peach_v2-awdl.ko" \
+            OWLY_PATH="$PWD/rel/owly-aarch64-musl" \
+            OUT_ZIP="$PWD/rel/nezha-airdrop-ksu-v1.0.0.zip" \
+              scripts/build/package_magisk_module.sh
+          fi
           (cd rel && sha256sum * > SHA256SUMS)
           tag="nezha-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           cat > notes.md <<NOTES
           Built in CI for Xiaomi 17 Ultra (nezha) from Xiaomi shuntian-x-oss wlan (5.2.1.146N) against ACK
-          android16-6.12-2026-03 (6.12.69) + device_config.gz + stock vendor CRCs. Verify btf_layout_check.json
-          (all_offsets_match: true) and abi_diff.json (crc_mismatch_count: 0) before loading in RAM.
+          android16-6.12-2026-03 (6.12.69) + device_config.gz + stock vendor CRCs. Includes flashable
+          nezha-airdrop-ksu-v1.0.0.zip (RAM-only KernelSU/Magisk module) and companion APK.
           NOTES
           gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
             --title "nezha port $tag (draft)" --notes-file notes.md

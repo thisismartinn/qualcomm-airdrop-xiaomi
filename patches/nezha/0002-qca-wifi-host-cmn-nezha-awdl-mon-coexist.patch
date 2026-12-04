@@ -21,13 +21,14 @@ diff --git a/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c b/qca-wifi-hos
 index 3c4e249..1986a20 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c
 +++ b/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c
-@@ -309,16 +309,77 @@ dp_update_num_mac_rings(struct dp_soc *soc, int *mon_mac_rings)
+@@ -309,16 +309,78 @@ dp_update_num_mac_rings(struct dp_soc *soc, int *mon_mac_rings)
  	}
  }
  
 +extern bool hdd_awdl_mon_coexist_owned(void);
 +extern bool hdd_awdl_mon_regular_rx(void);
 +extern bool hdd_awdl_mon_mo_data_rx(void);
++extern uint32_t hdd_awdl_get_ndi_freq(void);
 +
 +static QDF_STATUS
 +dp_mon_awdl_preserve_sta_offsets(struct dp_soc *soc,
@@ -100,7 +101,7 @@ index 3c4e249..1986a20 100644
  
  	if (srng_type == DP_MON_FILTER_SRNG_TYPE_RXDMA_BUF &&
  	    dp_mon_mode_local_pkt_capture(soc)) {
-@@ -332,6 +393,39 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
+@@ -332,6 +394,35 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
  	if (srng_type == DP_MON_FILTER_SRNG_TYPE_RXDMA_MONITOR_STATUS)
  		dp_update_num_mac_rings(soc, &max_mac_rings);
  
@@ -112,7 +113,11 @@ index 3c4e249..1986a20 100644
 +		if ((soc->mon_flags & QDF_MONITOR_FLAG_OTHER_BSS) && mon) {
 +			vdev = READ_ONCE(mon->mvdev);
 +			if (vdev) {
-+				awdl_lmac = READ_ONCE(vdev->lmac_id);
++				max_mac_rings = wlan_cfg_get_num_mac_rings(pdev->wlan_cfg_ctx);
++				if (max_mac_rings >= 2 && hdd_awdl_get_ndi_freq() > 3000)
++					awdl_lmac = 1;
++				else
++					awdl_lmac = READ_ONCE(vdev->lmac_id);
 +				if (srng_type == DP_MON_FILTER_SRNG_TYPE_RXDMA_BUF &&
 +				    !soc->wlan_cfg_ctx->rxdma1_enable &&
 +				    target_type == TARGET_TYPE_PEACH) {
@@ -125,22 +130,14 @@ index 3c4e249..1986a20 100644
 +						return status;
 +					tlv_filter = &awdl_tlv;
 +				}
-+				max_mac_rings = wlan_cfg_get_num_mac_rings(pdev->wlan_cfg_ctx);
 +			}
 +		}
-+		pr_info("AWDLMON_CFG: srng=%d tgt=%u(peach=%u) rxdma1=%u lmac=%d max_rings=%d tlv=%u/%u flags=0x%x reg_rx=%d mo_data=%d st=%d\n",
-+			srng_type, target_type, TARGET_TYPE_PEACH,
-+			soc->wlan_cfg_ctx->rxdma1_enable, awdl_lmac,
-+			max_mac_rings, soc->rx_pkt_tlv_size,
-+			soc->rx_mon_pkt_tlv_size, soc->mon_flags,
-+			hdd_awdl_mon_regular_rx(), hdd_awdl_mon_mo_data_rx(),
-+			status);
 +	}
 +
  	dp_mon_filter_info("%pK: srng type %d Max_mac_rings %d ",
  			   soc, srng_type, max_mac_rings);
  
-@@ -346,6 +440,9 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
+@@ -346,6 +437,9 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
  		int hal_ring_type, ring_buf_size;
  		hal_ring_handle_t hal_ring_hdl;
  
@@ -150,7 +147,7 @@ index 3c4e249..1986a20 100644
  		switch (srng_type) {
  		case DP_MON_FILTER_SRNG_TYPE_RXDMA_BUF:
  			if (target_type == TARGET_TYPE_QCN9160) {
-@@ -357,6 +454,12 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
+@@ -357,6 +451,12 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
  					pdev->rx_mac_buf_ring[lmac_id].hal_srng;
  				ring_buf_size = RX_DATA_BUFFER_SIZE;
  			}
