@@ -5,7 +5,7 @@ name: nezha-build
 # NOTHING here touches a phone; the .ko is UNVERIFIED on device (see docs/NEZHA.md).
 on:
   push:
-    branches: [nezha-port, nezha-clang-r536225]
+    branches: [nezha-port]
   workflow_dispatch:
 
 permissions:
