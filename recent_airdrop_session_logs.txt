@@ -1,0 +1,418 @@
+=== TIMESTAMP ===
+Sat Dec  5 04:04:38 +07 2026
+=== AWDL PARAMS ===
+awdl_amsdu=0
+awdl_amsdu_bytes=7935
+awdl_amsdu_max=5
+awdl_attempts=3
+awdl_bw=20
+awdl_collect_us=1000
+awdl_enable=1
+awdl_freq=5745
+awdl_home_channel=N
+awdl_mac=02:17:f2:60:00:02
+awdl_mcs=8
+awdl_mo_data_rx=Y
+awdl_nss=2
+awdl_phy=3
+awdl_rate_mbps=6
+awdl_raw_mgmt_tx=Y
+awdl_rx_filter_enable=Y
+awdl_sta_regular_rx=Y
+awdl_status=enabled=1 mon=awdlmon0 up=1 mon_vdev=3 ndi_vdev=2 freq=5745 mac=02:17:f2:60:00:02 tx_acc=10838 tx_sub=10838 tx_cmp=10838 tx_drop=0 tx_pend=0 tx_amsdu=0 tx_st=0 rx_flt=1/1(1)
+awdl_tx_capacity=256
+awdl_tx_stats=tx_acc=10840 tx_sub=10840 tx_cmp=10838 tx_drop=0 tx_pend=2 tx_amsdu=0 tx_st=0 rx_flt=1/1(1)
+=== WLAN0 & AWDL0 ===
+Not connected.
+wlan0            DOWN           
+50: awdl0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1450 state UNKNOWN qlen 1000
+    inet6 fe80::17:f2ff:fe60:2/64 scope link nodad 
+       valid_lft forever preferred_lft forever
+0:	from all lookup local 
+100:	from all oif awdl0 lookup 250 
+101:	from all iif awdl0 lookup 250 
+11000:	from all iif lo oif dummy0 uidrange 0-0 lookup dummy0 
+11000:	from all iif lo oif rmnet_data0 uidrange 0-0 lookup rmnet_data0 
+11000:	from all iif lo oif rmnet_data1 uidrange 0-0 lookup rmnet_data1 
+11000:	from all iif lo oif rmnet_data3 uidrange 0-0 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10138-10138 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10194-10194 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10252-10252 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10370-10370 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10376-10376 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10380-10380 lookup rmnet_data3 
+15040:	from all fwmark 0x1006d/0x1ffff iif lo uidrange 10395-10395 lookup rmnet_data3 
+16000:	from all fwmark 0x10063/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x10062/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x12328/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x12329/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0xd0001/0xdffff iif lo lookup rmnet_data0 
+16000:	from all fwmark 0xd0065/0xdffff iif lo lookup rmnet_data1 
+=== AIRDROPCTL STATUS ===
+{"driver_loaded":true,"awdl_enabled":true,"awdl_status":"enabled=1 mon=awdlmon0 up=1 mon_vdev=3 ndi_vdev=2 freq=5745 mac=02:17:f2:60:00:02 tx_acc=10840 tx_sub=10840 tx_cmp=10840 tx_drop=0 tx_pend=0 tx_amsdu=0 tx_st=0 rx_flt=1/1(1)","standalone_running":true,"standalone_pid":20878,"receive_running":true,"receive_pid":20920,"daemon_running":true,"discoverable":true,"mode":"auto","preferred_mode":"auto","device_name":"Xiaomi 17 Ultra","download_dir":"/sdcard/Download/AirDrop","channel":149,"freq":5745,"mac":"02:17:f2:60:00:02","auto_start":false,"pending_request":"","last_error":"","peers":[{"mac":"56:f3:93:3d:0a:06","name":"","rssi":null},{"mac":"fe:e0:ad:16:59:29","name":"\"iPhone 8 mất vân tay\" (\"iPhone\")","rssi":null}]}
+=== DOWNLOAD/AIRDROP ===
+total 7223
+drwxrws--- 2 u0_a255 media_rw    3452 2026-12-05 04:04 .owly-staging-nuT7ro
+-rw-rw---- 1 u0_a255 media_rw  429692 2026-12-05 04:03 IMG_3580 (1).PNG
+-rw-rw---- 1 u0_a255 media_rw  429692 2026-12-05 04:03 IMG_3580.PNG
+-rw-rw---- 1 u0_a255 media_rw 2039038 2026-12-05 04:00 TrueShot_1796302045 (1).jpg
+-rw-rw---- 1 u0_a255 media_rw 2039038 2026-12-05 03:59 TrueShot_1796302045.jpg
+-rw-rw---- 1 u0_a255 media_rw 2453433 2026-12-05 03:59 TrueShot_1796407573.jpg
+=== AWDL DIR ===
+total 66339
+-rw-r--r-- 1 root root     3598 2026-12-05 04:04 recent_session_diag.txt
+-rw-r--r-- 1 root root      737 2026-12-05 04:04 state.json
+-rw-r--r-- 1 root root       36 2026-12-05 04:04 peers.txt
+-rw-r--r-- 1 root root    31857 2026-12-05 04:04 standalone.log
+-rw-r--r-- 1 root root      683 2026-12-05 04:04 receive.log
+-rw-rw-rw- 1 root root     2207 2026-12-05 04:04 airdropd.log
+-rw-r--r-- 1 root root        6 2026-12-05 04:01 receive.pid
+-rw-r--r-- 1 root root        6 2026-12-05 04:01 standalone.pid
+-rw-r--r-- 1 root root       55 2026-12-05 04:00 peer_names.tsv
+-rw-r--r-- 1 root root    43492 2026-12-05 03:48 hyperos4_diag.txt
+-rw-rw-rw- 1 root root        6 2026-12-05 03:34 airdropd.pid
+drwxrwxrwx 2 root root     3452 2026-12-05 03:34 ipc
+-rw-rw-rw- 1 root root      339 2026-12-05 03:34 service.log
+-rw-r--r-- 1 root root      140 2026-12-05 03:10 owly.log
+-rw-rw-rw- 1 root root 25287864 2026-12-05 03:08 qca_cld3_peach_v2-awdl.ko
+-rw-r--r-- 1 root root  1048564 2026-12-05 02:26 profile3_ramoops.txt
+-rw-r--r-- 1 root root  2097152 2026-12-05 02:18 bench_2m.bin
+-rw-r--r-- 1 root root    65536 2026-12-05 02:11 nezha_gate3_test.bin
+-rwxr-xr-x 1 root root 12950256 2026-12-05 01:44 owly-aarch64-musl
+-rw-rw-rw- 1 root root 25222712 2026-12-05 00:22 qca_cld3_peach_v2-baseline.ko
+-rw-r--r-- 1 root root  1048620 2026-12-04 23:39 gate1a_last_kmsg.txt
+-rwxr-xr-x 1 root root     1542 2026-12-04 22:40 awdl_up.sh
+=== SEND.OUT FILES ===
+(none)
+=== AIRDROPD.LOG ===
+2026-12-05 03:34:21 [airdropd] started pid=10349 (auto-off=600s)
+2026-12-05 03:37:13 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 03:47:18 [airdropd] auto-off: idle discoverable for 600s (>= 600s); running set-mode off
+2026-12-05 03:56:07 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 03:56:24 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 03:59:19 [airdropd] incoming prompt #1: "iPhone 8 mất vân tay" ("iPhone") wants to send: "TrueShot_1796407573.jpg" public.jpeg 2453433 bytes
+2026-12-05 03:59:46 [airdropd] peer_names: fe:e0:ad:16:59:29 => "iPhone 8 mất vân tay" ("iPhone")
+2026-12-05 03:59:46 [airdropd] incoming prompt #2: "iPhone 8 mất vân tay" ("iPhone") wants to send: "TrueShot_1796302045.jpg" public.jpeg 2039038 bytes
+2026-12-05 04:00:21 [airdropd] peer_names: fe:e0:ad:16:59:29 => "iPhone 8 mất vân tay" ("iPhone")
+2026-12-05 04:00:21 [airdropd] incoming prompt #3: "iPhone 8 mất vân tay" ("iPhone") wants to send: "TrueShot_1796302045.jpg" public.jpeg 2039038 bytes
+2026-12-05 04:01:07 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 04:01:24 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 04:03:06 [airdropd] auto-mode incoming: sender='"iPhone 8 mất vân tay" ("iPhone")' file='"IMG_3580.PNG" public.png 429692 bytes'
+2026-12-05 04:03:06 [airdropd] transfer total_bytes=429692
+2026-12-05 04:03:07 [airdropd] auto-mode incoming: sender='"iPhone 8 mất vân tay" ("iPhone")' file='"IMG_3580.PNG" public.png 429692 bytes'
+2026-12-05 04:03:07 [airdropd] transfer total_bytes=429692
+2026-12-05 04:03:22 [airdropd] auto-mode incoming: sender='"iPhone 8 mất vân tay" ("iPhone")' file='"IMG_3580.PNG" public.png 429692 bytes'
+2026-12-05 04:03:22 [airdropd] transfer total_bytes=429692
+2026-12-05 04:03:23 [airdropd] auto-mode incoming: sender='"iPhone 8 mất vân tay" ("iPhone")' file='"IMG_3580.PNG" public.png 429692 bytes'
+2026-12-05 04:03:23 [airdropd] transfer total_bytes=429692
+2026-12-05 04:04:37 [airdropd] auto-mode incoming: sender='"iPhone 8 mất vân tay" ("iPhone")' file='"IMG_3580.PNG" public.png 429692 bytes'
+2026-12-05 04:04:37 [airdropd] transfer total_bytes=429692
+=== RECEIVE.LOG ===
+announcing 3 times 350 ms apart, every 3 s
+receiving as "Xiaomi 17 Ultra" (25e79750cba0) on [fe80::17:f2ff:fe60:2]:8771, flags 0x89
+seen by [fe80::fce0:adff:fe16:5929%50]:59538
+seen by [fe80::54f3:93ff:fe3d:a06%50]:61203
+seen by [fe80::fce0:adff:fe16:5929%50]:52550
+"iPhone 8 mất vân tay" ("iPhone") wants to send:
+  "IMG_3580.PNG" public.png 429692 bytes
+/sdcard/Download/AirDrop/IMG_3580.PNG
+"iPhone 8 mất vân tay" ("iPhone") wants to send:
+  "IMG_3580.PNG" public.png 429692 bytes
+/sdcard/Download/AirDrop/IMG_3580 (1).PNG
+seen by [fe80::fce0:adff:fe16:5929%50]:52560
+"iPhone 8 mất vân tay" ("iPhone") wants to send:
+  "TrueShot_1796308075.jpg" public.jpeg 2232114 bytes
+=== STANDALONE.LOG (LAST 80) ===
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-34)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-23))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-23))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-20))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-36)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-36)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-38)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-36)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-25))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-38)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-23))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-34)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-23))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-34)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-34)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-24))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-35)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-37)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-26))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-38)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-20))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-32)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-22))
+peers: 56:f3:93:3d:0a:06 (fe80::54f3:93ff:fe3d:a06%awdl0, name="390038bf-614f-43b3-b4c5-3c706d3429f0", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="59b1b505-457d-4dd5-8680-cfd7fcdfdce5", rssi=Some(-21))
+=== DMESG (RECENT AWDL / WLAN / SSR / AVC / ERRORS) ===
+[ 1642.479860] type=1400 audit(1796418082.468:3403): avc:  denied  { getopt } for  comm="FinalizerDaemon" path="/dev/socket/usap_pool_primary" scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:r:zygote:s0 tclass=unix_stream_socket permissive=0 app=com.th0rgal.razrairdrop
+[ 1643.160762] AWDLMON: enabled OTHER_BSS saved_flags=0x0
+[ 1643.164252] AWDL: ready mon=awdlmon0 ndi=awdlndi0 ndi_vdev=2 freq=5745 mac=02:17:f2:60:00:02 ndi_mac=02:17:f2:60:80:02 (bring up with: ip link set awdlmon0 up)
+[ 1643.226264] AWDLRXFILTER: set vdev=2 freq=5745 mac=02:17:f2:60:00:02 status=0
+[ 1643.232657] AWDLRXFILTER: reply vdev=2 status=1
+[ 1643.232784] AWDL: synced channel freq=5745 MHz
+[ 1643.233011] AWDLBRIDGE: started ndi_vdev=2 mon=awdlmon0 freq=5745
+[ 1643.233123] AWDLRXFILTER: clear vdev=2 freq=5745 mac=02:17:f2:60:00:02 status=0
+[ 1643.233143] AWDLRXFILTER: set vdev=2 freq=5745 mac=02:17:f2:60:00:02 status=0
+[ 1643.233677] AWDLRXFILTER: reply vdev=2 status=1
+[ 1643.233714] AWDL: awdlmon0 UP on freq=5745 MHz mac=02:17:f2:60:00:02
+[ 1643.270222] type=1400 audit(1796418083.260:3404): avc:  denied  { ioctl } for  comm="owly" path="socket:[1312716]" dev="sockfs" ino=1312716 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[ 1643.273340] type=1400 audit(1796418083.264:3405): avc:  denied  { ioctl } for  comm="owly" path="socket:[1312786]" dev="sockfs" ino=1312786 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[ 1643.617139] type=1400 audit(1796418083.608:3406): avc:  denied  { ioctl } for  comm="owly" path="socket:[1313802]" dev="sockfs" ino=1313802 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[ 1650.057437] [schedu][0x768ed7c63][21:01:30.053037] peach_v2: [19074:I:CMN_MLME] [21:01:23.570000] [ROAM_TRIGGER]: VDEV[0] Reason: "BACKGROUND SCAN" 
+[ 1650.057451] [schedu][0x768ed7d67][21:01:30.053050] peach_v2: [19074:I:CMN_MLME] [21:01:23.570000] [ROAM_SCAN]: VDEV[0] Scan_type: NO SCAN  
+[ 1650.057488] [schedu][0x768ed8036][21:01:30.053088] peach_v2: [19074:I:CMN_MLME] [21:01:30.049000] [ROAM_RESULT]: VDEV[0] FAILED Reason: NO AP FOUND
+[ 1650.057810] [schedu][0x768ed985d][21:01:30.053410] peach_v2: [19074:I:CMN_MLME] [ROAM INIT INFO]: VDEV[0], roam_full_scan_count: 0, rssi_th: -78, cu_th: 0, fw_cancel_timer_bitmap: 0
+[ 1662.944827] [kworke][0x777ad168b][21:01:42.940426] peach_v2: [32041:E:DATA] __hdd_nud_failure_work: Data stall due to NUD failure
+[ 1663.155948] [schedu][0x777eaf088][21:01:43.151545] peach_v2: [19074:I:CMN_MLME] [21:01:42.943000] [ROAM_TRIGGER]: VDEV[0] Reason: "FORCED SCAN" 
+[ 1663.155980] [schedu][0x777eaf2ff][21:01:43.151578] peach_v2: [19074:I:CMN_MLME] [21:01:42.943000] [ROAM_SCAN]: VDEV[0] Scan_type: PARTIAL  {5260 }
+[ 1663.156067] [schedu][0x777eaf985][21:01:43.151665] peach_v2: [19074:I:CMN_MLME] [21:01:43.147000] [ROAM_RESULT]: VDEV[0] FAILED Reason: NO AP FOUND
+[ 1663.156659] [schedu][0x777eb25ec][21:01:43.152257] peach_v2: [19074:I:CMN_MLME] [ROAM INIT INFO]: VDEV[0], roam_full_scan_count: 0, rssi_th: -78, cu_th: 0, fw_cancel_timer_bitmap: 0
+[ 1669.555591] [schedu][0x77f3dd5cf][21:01:49.551189] peach_v2: [19074:E:CMN_MLME] mlo_add_all_link_probe_rsp_to_scan_db: Per STA profile parsing failed
+[ 1670.112678] [schedu][0x77fe10b55][21:01:50.108276] peach_v2: [19074:E:CMN_MLME] cm_fw_roam_ser_cb: vdev 0 cm_id 0xf000002: Active command timeout
+[ 1672.049402] type=1400 audit(1796418112.040:3547): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1672.102740] type=1400 audit(1796418112.092:3548): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1672.151769] type=1400 audit(1796418112.140:3549): avc:  denied  { ioctl } for  comm="owly" path="socket:[1277785]" dev="sockfs" ino=1277785 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[ 1672.576552] [wpa_su][0x782b2e1f5][21:01:52.572151] peach_v2: [19131:E:OSIF] wlan_cfg80211_mc_cp_stats_get_peer_stats_ext: wait failed or timed out ret: -110
+[ 1672.576566] [wpa_su][0x782b2e30e][21:01:52.572166] peach_v2: [19131:E:HDD] wlan_hdd_get_sta_tx_rate_stats: Failed to get peer_stats
+[ 1672.966989] [kworke][0x783254486][21:01:52.962586] peach_v2: [1098:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1673.630197] [schedu][0x783e79152][21:01:53.625796] peach_v2: [19074:I:CMN_MLME] [21:01:43.185000] [ROAM_TRIGGER]: VDEV[0] Reason: "FORCED SCAN" 
+[ 1673.630236] [schedu][0x783e79443][21:01:53.625835] peach_v2: [19074:I:CMN_MLME] [21:01:43.185000] [ROAM_SCAN]: VDEV[0] Scan_type: FULL  
+[ 1673.630321] [schedu][0x783e79aa5][21:01:53.625920] peach_v2: [19074:I:CMN_MLME] [21:01:53.622000] [ROAM_RESULT]: VDEV[0] FAILED Reason: Disconnect received during handoff
+[ 1673.630395] [schedu][0x783e7a02d][21:01:53.625994] peach_v2: [19074:I:CMN_MLME] [ROAM INIT INFO]: VDEV[0], roam_full_scan_count: 0, rssi_th: -78, cu_th: 0, fw_cancel_timer_bitmap: 0
+[ 1673.644954] [schedu][0x783ebe422][21:01:53.640553] peach_v2: [19074:E:WMA] wma_peer_assoc_conf_handler: Failed to lookup request message for vdev 0
+[ 1673.649256] [schedu][0x783ed26ce][21:01:53.644856] peach_v2: [19074:E:WMA] wma_handle_roam_reason_ho_failed: LFR3:Hand-Off Failed for vdevid 0
+[ 1673.652470] [schedu][0x783ee17cf][21:01:53.648069] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3 locally-generated disconnect fc:b6:d6:**:**:28 cmid 0xd000003 src 8 reason:1  vendor:1 QCA_DISCONNECT_REASON_INTERNAL_ROAM_FAILURE
+[ 1673.652755] [ipa_lo][0x783ee2d28][21:01:53.648354] peach_v2: [19077:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1673.757345] [schedu][0x7840cd16b][21:01:53.752944] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1674.208627] [wpa_su][0x784910764][21:01:54.204224] peach_v2: [19131:E:OSIF] wlan_cfg80211_mc_cp_stats_get_peer_stats_ext: wait failed or timed out ret: -110
+[ 1674.208654] [wpa_su][0x784910992][21:01:54.204253] peach_v2: [19131:E:HDD] wlan_hdd_get_sta_tx_rate_stats: Failed to get peer_stats
+[ 1677.039546] [schedu][0x787ce6687][21:01:57.035145] peach_v2: [19074:I:CMN_MLME] cm_roam_switch_to_init: dual_sta_roam_active:1, sta concurrency on different mac:0, state:0
+[ 1681.041383] [schedu][0x78c62d03e][21:02:01.036982] peach_v2: [19074:I:MLO_MGR] mlo_mgr_link_switch_defer_disconnect_req: Link switch not in progress
+[ 1681.047961] [schedu][0x78c64bd9b][21:02:01.043560] peach_v2: [19074:E:HDD] hdd_get_roam_scan_ch_cb: Invalid len
+[ 1681.081017] [schedu][0x78c6e6cd8][21:02:01.076616] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3  disconnect fc:b6:d6:**:**:28 cmid 0xd000005 src 6 reason:23 REASON_1X_AUTH_FAILURE vendor:0 
+[ 1681.081302] [schedu][0x78c6e823a][21:02:01.076901] peach_v2: [19074:I:IPA] __wlan_ipa_wlan_evt: Evt: 9, STA already disconnected
+[ 1681.081312] [ipa_lo][0x78c6e82f8][21:02:01.076911] peach_v2: [19077:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1681.081503] [schedu][0x78c6e9159][21:02:01.077103] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1682.242616] [schedu][0x78dc2bcb5][21:02:02.238214] peach_v2: [19074:I:CMN_MLME] cm_roam_switch_to_init: dual_sta_roam_active:1, sta concurrency on different mac:0, state:0
+[ 1682.967792] [kworke][0x78e9730af][21:02:02.963388] peach_v2: [1098:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1686.244415] [schedu][0x7925723b3][21:02:06.240014] peach_v2: [19074:I:MLO_MGR] mlo_mgr_link_switch_defer_disconnect_req: Link switch not in progress
+[ 1686.249476] [schedu][0x792589f4c][21:02:06.245076] peach_v2: [19074:E:HDD] hdd_get_roam_scan_ch_cb: Invalid len
+[ 1686.301851] [schedu][0x79267f76b][21:02:06.297451] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3  disconnect fc:b6:d6:**:**:28 cmid 0xd000007 src 6 reason:23 REASON_1X_AUTH_FAILURE vendor:0 
+[ 1686.302158] [schedu][0x792680e74][21:02:06.297758] peach_v2: [19074:I:IPA] __wlan_ipa_wlan_evt: Evt: 9, STA already disconnected
+[ 1686.302169] [ipa_lo][0x792680f3a][21:02:06.297768] peach_v2: [19077:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1686.302341] [schedu][0x792681c2e][21:02:06.297941] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1687.378612] type=1400 audit(1796418127.364:3551): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1689.171313] [schedu][0x795b0a110][21:02:09.166913] peach_v2: [19074:I:CMN_MLME] cm_roam_switch_to_init: dual_sta_roam_active:1, sta concurrency on different mac:0, state:0
+[ 1692.968640] [kworke][0x79a09207e][21:02:12.964238] peach_v2: [27035:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1693.172185] [schedu][0x79a44c276][21:02:13.167784] peach_v2: [19074:I:MLO_MGR] mlo_mgr_link_switch_defer_disconnect_req: Link switch not in progress
+[ 1693.176986] [schedu][0x79a462a89][21:02:13.172585] peach_v2: [19074:E:HDD] hdd_get_roam_scan_ch_cb: Invalid len
+[ 1693.212323] type=1400 audit(1796418133.200:3552): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1693.230176] [schedu][0x79a55bfc5][21:02:13.225775] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3  disconnect fc:b6:d6:**:**:28 cmid 0xd000009 src 6 reason:23 REASON_1X_AUTH_FAILURE vendor:0 
+[ 1693.230445] [schedu][0x79a55d3f1][21:02:13.226044] peach_v2: [19074:I:IPA] __wlan_ipa_wlan_evt: Evt: 9, STA already disconnected
+[ 1693.230749] [schedu][0x79a55eac0][21:02:13.226348] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1693.300320] type=1400 audit(1796418133.288:3553): avc:  denied  { ioctl } for  comm="owly" path="socket:[1388378]" dev="sockfs" ino=1388378 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[ 1694.494809] [schedu][0x79bc83f1d][21:02:14.490407] peach_v2: [19074:I:CMN_MLME] cm_roam_switch_to_init: dual_sta_roam_active:1, sta concurrency on different mac:0, state:0
+[ 1698.495501] [schedu][0x7a05c530a][21:02:18.491099] peach_v2: [19074:I:MLO_MGR] mlo_mgr_link_switch_defer_disconnect_req: Link switch not in progress
+[ 1698.500461] [schedu][0x7a05dc703][21:02:18.496059] peach_v2: [19074:E:HDD] hdd_get_roam_scan_ch_cb: Invalid len
+[ 1698.554534] [schedu][0x7a06d9e91][21:02:18.550133] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3  disconnect fc:b6:d6:**:**:28 cmid 0xd00000b src 6 reason:23 REASON_1X_AUTH_FAILURE vendor:0 
+[ 1698.554773] [schedu][0x7a06db083][21:02:18.550372] peach_v2: [19074:I:IPA] __wlan_ipa_wlan_evt: Evt: 9, STA already disconnected
+[ 1698.554783] [ipa_lo][0x7a06db147][21:02:18.550382] peach_v2: [19077:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1698.554980] [schedu][0x7a06dc012][21:02:18.550579] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1699.778293] [schedu][0x7a1d4247b][21:02:19.773891] peach_v2: [19074:I:CMN_MLME] cm_roam_switch_to_init: dual_sta_roam_active:1, sta concurrency on different mac:0, state:0
+[ 1702.970756] [kworke][0x7a57b6efe][21:02:22.966352] peach_v2: [27035:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1703.778163] [schedu][0x7a667faa9][21:02:23.773761] peach_v2: [19074:I:MLO_MGR] mlo_mgr_link_switch_defer_disconnect_req: Link switch not in progress
+[ 1703.787691] [schedu][0x7a66ac550][21:02:23.783289] peach_v2: [19074:E:HDD] hdd_get_roam_scan_ch_cb: Invalid len
+[ 1703.817942] [schedu][0x7a673a23e][21:02:23.813542] peach_v2: [19074:I:OSIF] wlan0(vdevid-0): 8a:6b:a3:**:**:e3  disconnect fc:b6:d6:**:**:28 cmid 0xd00000d src 6 reason:23 REASON_1X_AUTH_FAILURE vendor:0 
+[ 1703.818252] [schedu][0x7a673b97f][21:02:23.813852] peach_v2: [19074:I:IPA] __wlan_ipa_wlan_evt: Evt: 9, STA already disconnected
+[ 1703.818263] [ipa_lo][0x7a673ba4b][21:02:23.813862] peach_v2: [19077:E:HDD] nl_srv_bcast: send msg to cld80211 fails for app id 30
+[ 1703.818390] [schedu][0x7a673c3ce][21:02:23.813989] peach_v2: [19074:E:CFR] hdd_cfr_disconnect: CFR private object is NULL
+[ 1721.622014] type=1400 audit(1796418161.612:3557): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1721.639494] type=1400 audit(1796418161.628:3558): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1725.880277] type=1400 audit(1796418165.868:3560): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1732.304255] type=1400 audit(1796418172.292:3571): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1822.201922] type=1400 audit(1796418262.192:3604): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1826.921309] type=1400 audit(1796418266.912:3617): avc:  denied  { getattr } for  comm="RenderThread" path="/sys/module/mist/parameters/mist_set_uid" dev="sysfs" ino=110939 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:sysfs_migt:s0 tclass=file permissive=0 app=com.th0rgal.razrairdrop
+[ 1827.851540] type=1400 audit(1796418267.840:3620): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[ 1830.725476] type=1400 audit(1796418270.716:3629): avc:  denied  { getattr } for  comm="RenderThread" path="/sys/module/mist/parameters/mist_set_uid" dev="sysfs" ino=110939 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:sysfs_migt:s0 tclass=file permissive=0 app=com.th0rgal.razrairdrop
+[ 1839.636969] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.636974] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.636978] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.636982] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.636986] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.645153] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.645352] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.645360] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.645366] AWDLTX: submit fail vdev=2 fc=0088 status=1
+[ 1839.645369] AWDLTX: submit fail vdev=2 fc=0088 status=1
+=== LOGCAT (RAZRAIRDROP APP, LAST 120 FILTERED) ===
+--------- beginning of main
+12-05 04:04:29.825  8823  8823 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10283/pid_8823
+12-05 04:04:29.825  8823  8823 E Zygote  : process_name_ptr:8823 com.th0rgal.razrairdrop
+12-05 04:04:29.825  8823  8823 E Zygote  : SetMemoryProtected process_name_ptr:8823 com.th0rgal.razrairdrop
+12-05 04:04:29.834  8823  8823 I Zygote  : Process 8823 created for com.th0rgal.razrairdrop
+12-05 04:04:29.834  8823  8823 I gal.razrairdrop: Late-enabling -Xcheck:jni
+12-05 04:04:29.850  8823  8823 I gal.razrairdrop: Using generational CollectorTypeCC GC.
+12-05 04:04:29.859  8823  8823 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+--------- beginning of system
+12-05 04:04:29.861  8823  8823 I ActivityThread: Current dynamic renderEngine type=0
+12-05 04:04:29.872  8823  8845 D MiuiDownscaleImpl: set override inverted scale : 1.0
+12-05 04:04:29.873  8823  8823 I HardwareRenderer: Process RenderPipelineType: 2
+12-05 04:04:29.873  8823  8823 I RENDER_TURBO: onActivityThreadCreate not in white list, pkg=com.th0rgal.razrairdrop, renderType=2
+12-05 04:04:29.899  8823  8823 D ActivityThread: setEmbeddedParam packageName=com.th0rgal.razrairdrop processName=com.th0rgal.razrairdrop isEmbedded=false isIsolated=false
+12-05 04:04:30.003  8823  8823 D nativeloader: Configuring clns-10 for other apk /data/app/~~1x2zw9dCFUt4M4cDe-Q2UA==/com.th0rgal.razrairdrop-A40JssHteq1fBRjyyZ5Dmg==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~1x2zw9dCFUt4M4cDe-Q2UA==/com.th0rgal.razrairdrop-A40JssHteq1fBRjyyZ5Dmg==/lib/arm64:/data/app/~~1x2zw9dCFUt4M4cDe-Q2UA==/com.th0rgal.razrairdrop-A40JssHteq1fBRjyyZ5Dmg==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.th0rgal.razrairdrop
+12-05 04:04:30.004  8823  8823 D CompatChangeReporter: Compat change id reported: 202956589; UID 10283; state: ENABLED
+12-05 04:04:30.006  8823  8823 D MiuiMonitorThread: Shared singleton Thread for stability monitor start
+12-05 04:04:30.006  8823  8823 I Perf    : Connecting to perf service.
+12-05 04:04:30.008  8823  8823 I ActivityThread: TrafficStats init done
+12-05 04:04:30.009  8823  8823 I ForceDarkHelperStubImpl: initialize for com.th0rgal.razrairdrop , ForceDarkOrigin
+12-05 04:04:30.009  8823  8823 D nativeloader: Load libforcedarkimpl.so using system ns (caller=/system_ext/framework/miui-framework.jar): ok
+12-05 04:04:30.009  8823  8823 I MiuiForceDarkConfig: setConfig density:2.718750, mainRule:0, secondaryRule:0, tertiaryRule:0
+12-05 04:04:30.011  8823  8823 D nativeloader: Load libmirim_jni.so using system ns (caller=/system_ext/framework/miui-framework.jar): ok
+12-05 04:04:30.011  8823  8823 I ComputilityLevel: getComputilityLevel(): 6
+12-05 04:04:30.012  8823  8823 I ActivityThread: Miui Feature Init done
+12-05 04:04:30.013  8823  8823 D ResMonitorStub: The current process type is: third_party_app, process name is: com.th0rgal.razrairdrop
+12-05 04:04:30.013  8823  8823 D MIUIAutoUIManagerImpl: AutoUI app init: pkg = com.th0rgal.razrairdrop is disabled by system
+12-05 04:04:30.022  8823  8823 I ComputilityLevel: getComputilityLevelV2(): 4
+12-05 04:04:30.028  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:30.031  8823  8823 W libc    : Access denied finding property "vendor.boostfwk.frameprefetcher"
+12-05 04:04:30.032  8823  8823 D UnionPowerNotifier: check_union_power_ioctl -1
+12-05 04:04:30.032  8823  8823 D FramePredict: FramePredict init: false
+12-05 04:04:30.035  8823  8823 D AirDropIsland: Cutout: centerY=116.8125 diameter=54.375 (rect=Rect(566, 0 - 634, 144))
+12-05 04:04:30.036  8823  8823 D gal.razrairdrop: blurUtils, initBackgroundBlurMinInterval processName(com.th0rgal.razrairdrop), inWhiteLists(0)
+12-05 04:04:30.037  8823  8823 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 04:04:30.042  8823  8823 D RenderLite: trim renderNode enable: false
+12-05 04:04:30.044  8823  8823 D CompatChangeReporter: Compat change id reported: 349153669; UID 10283; state: ENABLED
+12-05 04:04:30.047  8823  8823 E MI-PreRender: init cloud whiteList failed
+12-05 04:04:30.048  8823  8823 W libc    : Access denied finding property "ro.vendor.qos.v1.enable"
+12-05 04:04:30.049  8823  8823 I DisplayManager: Implicitly registering for refresh rate
+12-05 04:04:30.051  8823  8867 D qdgralloc: Fetching IMapper5 from QtiMapper5
+12-05 04:04:30.058  8823  8823 D FirstFrameSpeedUp: bls: [com.xcj.hm.kangfuyixue, jp.co.jibunbank.jibunmain]
+12-05 04:04:30.087  8823  8871 W libc    : Access denied finding property "vendor.mivk.log.debug"
+12-05 04:04:30.087  8823  8871 W libc    : Access denied finding property "vendor.mivk.dfx.debug"
+12-05 04:04:30.090  8823  8871 D vulkan  : searching for layers in '/data/app/~~1x2zw9dCFUt4M4cDe-Q2UA==/com.th0rgal.razrairdrop-A40JssHteq1fBRjyyZ5Dmg==/lib/arm64'
+12-05 04:04:30.090  8823  8871 D vulkan  : searching for layers in '/data/app/~~1x2zw9dCFUt4M4cDe-Q2UA==/com.th0rgal.razrairdrop-A40JssHteq1fBRjyyZ5Dmg==/base.apk!/lib/arm64-v8a'
+12-05 04:04:30.094  8823  8871 I AdrenoVK-0: ===== BEGIN DUMP OF OVERRIDDEN SETTINGS =====
+12-05 04:04:30.094  8823  8871 I AdrenoVK-0: ===== END DUMP OF OVERRIDDEN SETTINGS =====
+12-05 04:04:30.095  8823  8871 I AdrenoVK-0: ===== BEGIN DUMP OF OVERRIDDEN SETTINGS =====
+12-05 04:04:30.095  8823  8871 I AdrenoVK-0: ===== END DUMP OF OVERRIDDEN SETTINGS =====
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: QUALCOMM build          : c68cddd35e, I5623c5269d
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Build Date              : 07/30/26
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Shader Compiler Version : E031.50.19.29
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Local Branch            : 
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.16.2.0.11.00.00.1195.619
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Remote Branch           : NONE
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Reconstruct Branch      : NOTHING
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Build Config            : C P 20.0.0 AArch64
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Driver Version          : 0842.44.1
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: PFP                     : 0x01510103
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: ME                      : 0x01510025
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Application Name    : android framework
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Process Name        : com.th0rgal.razrairdrop
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Application Version : 0x00000000
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Engine Name         : android framework
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Engine Version      : 0x00000000
+12-05 04:04:30.099  8823  8871 I AdrenoVK-0: Api Version         : 0x00401000
+12-05 04:04:30.102  8823  8871 I libEGL  : shader cache num entries: 37
+12-05 04:04:30.102  8823  8871 D SKIA    : [Skia] EnhanceVkPipelineCache is true
+12-05 04:04:30.103  8823  8871 I AdrenoUtils: <ReadGpuID:1333>: Reading chip ID through GSL
+12-05 04:04:30.110  8823  8871 D SKIA    : [Skia] MiPipelineUploadCounter restored: 0 bytes
+12-05 04:04:30.110  8823  8871 I SKIA    : [Skia] ARCHI_PipelineCache, buildType: user, version: OS4.0.7.0.XPACNXM, is user build: true
+12-05 04:04:30.110  8823  8871 I SKIA    : [Skia] ARCHI_PipelineCache, version: OS4.0.7.0.XPACNXM, buildType: user, is stable: true, isUserBuild: true
+12-05 04:04:30.110  8823  8871 D SKIA    : [Skia] MiIsPipelineUploaderEnabled: false (external release)
+12-05 04:04:30.110  8823  8871 D SKIA    : [MiSha256] Using ARM SHA-256 hardware acceleration
+12-05 04:04:30.111  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.29 ms.
+12-05 04:04:30.111  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.19 ms.
+12-05 04:04:30.111  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.18 ms.
+12-05 04:04:30.111  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.12 ms.
+12-05 04:04:30.112  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.15 ms.
+12-05 04:04:30.112  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.14 ms.
+12-05 04:04:30.112  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.11 ms.
+12-05 04:04:30.575  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:30.720  8823  8871 E LB      : fail to open node: No such file or directory
+12-05 04:04:30.716  8823  8823 W RenderThread: type=1400 audit(0.0:3629): avc:  denied  { getattr } for  path="/sys/module/mist/parameters/mist_set_uid" dev="sysfs" ino=110939 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:sysfs_migt:s0 tclass=file permissive=0 app=com.th0rgal.razrairdrop
+12-05 04:04:31.125  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:31.720  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:32.227  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:33.334  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:33.929  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:34.486  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:35.075  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:35.107  8823  8871 E gal.razrairdrop: FrameInsert open fail: No such file or directory
+12-05 04:04:35.519  8823  9248 D ProfileInstaller: Installing profile for com.th0rgal.razrairdrop
+12-05 04:04:35.577  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:36.708  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:37.763  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=-1 detail=
+12-05 04:04:37.767  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.26 ms.
+12-05 04:04:37.767  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.14 ms.
+12-05 04:04:37.768  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.16 ms.
+12-05 04:04:37.768  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.19 ms.
+12-05 04:04:37.768  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.14 ms.
+12-05 04:04:37.769  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.21 ms.
+12-05 04:04:37.769  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.20 ms.
+12-05 04:04:37.769  8823  8871 I SKIA    : CreateGraphicsPipeline pipeline cache hit. elapsed time: 0.22 ms.
+12-05 04:04:37.823  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:38.362  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:38.920  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="IMG_3580.PNG" public.png 429692 bytes pct=1 detail=0 B / 0.4 MB
+12-05 04:04:39.912  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="TrueShot_1796308075.jpg" public.jpeg 2232114 bytes pct=-1 detail=
+12-05 04:04:39.943  8823  8823 I AirDropReceiver: Transfer progress: stage=transfer sender="iPhone 8 mất vân tay" ("iPhone") file="TrueShot_1796308075.jpg" public.jpeg 2232114 bytes pct=1 detail=0 B / 2.1 MB
