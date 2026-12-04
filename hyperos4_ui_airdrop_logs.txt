@@ -1,0 +1,263 @@
+=== TIMESTAMP ===
+Sat Dec  5 03:48:10 +07 2026
+=== DEVICE ===
+nezha
+Xiaomi/nezha/nezha:17/CP2A.260605.016/OS4.0.7.0.XPACNXM:user/release-keys
+Linux localhost 6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k #1 SMP PREEMPT Tue Sep  8 15:08:49 UTC 2026 aarch64 Toybox
+=== AWDL PARAMS ===
+awdl_amsdu=0
+awdl_amsdu_bytes=7935
+awdl_amsdu_max=5
+awdl_attempts=3
+awdl_bw=20
+awdl_collect_us=1000
+awdl_enable=0
+awdl_freq=2437
+awdl_home_channel=N
+awdl_mac=02:17:f2:60:00:02
+awdl_mcs=8
+awdl_mo_data_rx=Y
+awdl_nss=1
+awdl_phy=0
+awdl_rate_mbps=54
+awdl_raw_mgmt_tx=Y
+awdl_rx_filter_enable=Y
+awdl_sta_regular_rx=Y
+awdl_status=enabled=0 mon=none up=0 mon_vdev=-1 ndi_vdev=-1 freq=2437 mac=02:17:f2:60:00:02 tx_acc=35482 tx_sub=35482 tx_cmp=35482 tx_drop=0 tx_pend=0 tx_amsdu=0 tx_st=0 rx_flt=0/0(1)
+awdl_tx_capacity=256
+awdl_tx_stats=tx_acc=35482 tx_sub=35482 tx_cmp=35482 tx_drop=0 tx_pend=0 tx_amsdu=0 tx_st=0 rx_flt=0/0(1)
+=== WLAN0 & AWDL0 ===
+Connected to fc:b6:d6:5e:71:28 (on wlan0)
+	SSID: Thai Binh
+	freq: 5260.0
+	RX: 4373741 bytes (4927 packets)
+	TX: 600975 bytes (2673 packets)
+	signal: -77 dBm
+	rx bitrate: 288.2 MBit/s 80MHz HE-MCS 3 HE-NSS 2 HE-GI 0 HE-DCM 0
+	tx bitrate: 216.1 MBit/s 80MHz HE-MCS 2 HE-NSS 2 HE-GI 0 HE-DCM 0
+wlan0            UP             192.168.1.59/24 2405:4803:a0a2:4e20:51ee:6a9a:4871:4530/64 2405:4803:a0a2:4e20:886b:a3ff:fe97:ce3/64 fe80::886b:a3ff:fe97:ce3/64 
+Device "awdl0" does not exist.
+0:	from all lookup local 
+11000:	from all iif lo oif dummy0 uidrange 0-0 lookup dummy0 
+11000:	from all iif lo oif rmnet_data0 uidrange 0-0 lookup rmnet_data0 
+11000:	from all iif lo oif rmnet_data1 uidrange 0-0 lookup rmnet_data1 
+11000:	from all iif lo oif wlan0 uidrange 0-0 lookup wlan0 
+11000:	from all iif lo oif rmnet_data3 uidrange 0-0 lookup rmnet_data3 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10138-10138 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10194-10194 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10252-10252 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10370-10370 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10376-10376 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10380-10380 lookup wlan0 
+15040:	from all fwmark 0x10066/0x1ffff iif lo uidrange 10395-10395 lookup wlan0 
+16000:	from all fwmark 0x10063/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x10062/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x12328/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0x12329/0x1ffff iif lo lookup local_network 
+16000:	from all fwmark 0xd0001/0xdffff iif lo lookup rmnet_data0 
+16000:	from all fwmark 0xd0065/0xdffff iif lo lookup rmnet_data1 
+16000:	from all fwmark 0x10066/0x1ffff iif lo lookup wlan0 
+16000:	from all fwmark 0x10067/0x1ffff iif lo lookup rmnet_data3 
+17000:	from all iif lo oif dummy0 lookup dummy0 
+17000:	from all fwmark 0xc0000/0xc0000 iif lo oif rmnet_data0 lookup rmnet_data0 
+17000:	from all fwmark 0xc0000/0xc0000 iif lo oif rmnet_data1 lookup rmnet_data1 
+17000:	from all iif lo oif wlan0 lookup wlan0 
+=== AIRDROPCTL STATUS ===
+{"driver_loaded":true,"awdl_enabled":false,"awdl_status":"enabled=0 mon=none up=0 mon_vdev=-1 ndi_vdev=-1 freq=2437 mac=02:17:f2:60:00:02 tx_acc=35482 tx_sub=35482 tx_cmp=35482 tx_drop=0 tx_pend=0 tx_amsdu=0 tx_st=0 rx_flt=0/0(1)","standalone_running":false,"standalone_pid":0,"receive_running":false,"receive_pid":0,"daemon_running":true,"discoverable":false,"mode":"off","preferred_mode":"ask","device_name":"Xiaomi 17 Ultra","download_dir":"/sdcard/Download/AirDrop","channel":6,"freq":2437,"mac":"02:17:f2:60:00:02","auto_start":false,"pending_request":"","last_error":"","peers":[]}
+=== OWLY BROWSE (MACBOOK + IPHONE) ===
+owly: awdl0: ENODEV: No such device
+=== SERVICE.LOG ===
+2026-12-05 03:34:06 [service] Waiting for sys.boot_completed=1
+2026-12-05 03:34:16 [service] Boot completed (waited 10s)
+2026-12-05 03:34:16 [service] Loading RAM-only qca_cld3_peach_v2-awdl.ko
+Loaded /data/adb/modules/razr-airdrop/qca_cld3_peach_v2-awdl.ko in RAM (stock /vendor untouched)
+2026-12-05 03:34:21 [service] Starting airdropd
+=== AIRDROPD.LOG ===
+2026-12-05 03:34:21 [airdropd] started pid=10349 (auto-off=600s)
+2026-12-05 03:37:13 [airdropd] discoverable timer started (timeout=600s)
+2026-12-05 03:47:18 [airdropd] auto-off: idle discoverable for 600s (>= 600s); running set-mode off
+=== RECEIVE.LOG ===
+announcing 3 times 350 ms apart, every 3 s
+receiving as "Xiaomi 17 Ultra" (5ab5acf8064c) on [fe80::17:f2ff:fe60:2]:8771, flags 0x89
+seen by [fe80::e470:f7ff:fec8:1d17%33]:61035
+=== STANDALONE.LOG (LAST 40) ===
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-20))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-21))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-21))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-20))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-21))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-20))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-21))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-17))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-19))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30)), fe:e0:ad:16:59:29 (fe80::fce0:adff:fe16:5929%awdl0, name="65c8a1da-5161-4eb2-bc65-50461a719d97", rssi=Some(-18))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-29))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-31))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-28))
+peers: e6:70:f7:c8:1d:17 (fe80::e470:f7ff:fec8:1d17%awdl0, name="32dfebf7-78bf-4894-8288-5cfbebb5ffd4", rssi=Some(-30))
+stopping awdl0...
+=== SEPOLICY.RULE ===
+# Minimal SELinux policy rules for Razr 60 Ultra Native AirDrop (AWDL / owly)
+# Loaded in RAM by Magisk / KernelSU at boot (zero /vendor or /boot edits).
+# Audited live under SELinux Enforcing on Razr 60 Ultra (Android 15, SM8750).
+# Note: TCP/8771 and UDP/5353 binds require no additional policy rules.
+
+# 1. AWDL kernel module sysfs parameters (awdl_enable, awdl_freq, awdl_mac, awdl_status)
+allow { su magisk shell } sysfs file { read write open getattr }
+
+# 2. TUN/TAP device (/dev/tun -> awdl0)
+allow { su magisk shell } tun_device chr_file { read write open ioctl }
+allow { su magisk shell } self tun_socket { create read write ioctl getattr setattr attach_queue }
+
+# 3. Netlink route sockets (Android IPv6 RPDB table 250 + link configuration)
+allow { su magisk shell } self netlink_route_socket { create bind read write getattr nlmsg_read nlmsg_write }
+
+# 4. Interface-index lookup ioctl on UDP / Unix datagram sockets
+allow { su magisk shell } self udp_socket { ioctl }
+allow { su magisk shell } self unix_dgram_socket { ioctl }
+
+# 5. AF_PACKET monitor socket on awdlmon0
+allow { su magisk shell } self packet_socket { create bind read write ioctl getopt setopt }
+
+# 6. Network config directory search
+allow { su magisk shell } net_data_file dir { search }
+
+# 7. Required network capabilities
+allow { su magisk shell } self capability { net_admin net_raw }
+
+# 8. Allow companion Android app to read state.json and use /data/local/tmp/awdl/ipc/ rootless IPC
+allow untrusted_app shell_data_file dir { search read write open getattr add_name remove_name }
+allow untrusted_app shell_data_file file { create read write open getattr rename unlink setattr }
+=== DMESG (AWDL + AVC + ERRORS) ===
+[  329.620571] type=1400 audit(1796416769.608:2072): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  336.428425] type=1400 audit(1796416776.416:2076): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  336.486705] type=1400 audit(1796416776.476:2077): avc:  denied  { ioctl } for  comm="owly" path="socket:[393208]" dev="sockfs" ino=393208 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  406.143362] type=1400 audit(1796416846.132:2084): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  436.653757] type=1400 audit(1796416876.644:2210): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  457.995645] type=1400 audit(1796416897.984:2213): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  458.072964] type=1400 audit(1796416898.064:2214): avc:  denied  { ioctl } for  comm="owly" path="socket:[477893]" dev="sockfs" ino=477893 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  482.768307] type=1400 audit(1796416922.756:2219): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  493.686706] type=1400 audit(1796416933.672:2337): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  535.524866] type=1400 audit(1796416975.512:2340): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  535.589332] type=1400 audit(1796416975.580:2341): avc:  denied  { ioctl } for  comm="owly" path="socket:[533818]" dev="sockfs" ino=533818 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  691.309659] type=1400 audit(1796417131.300:2390): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  715.579085] type=1400 audit(1796417155.564:2520): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  715.642909] type=1400 audit(1796417155.632:2521): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  724.078474] type=1400 audit(1796417164.068:2524): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  724.153518] type=1400 audit(1796417164.144:2525): avc:  denied  { ioctl } for  comm="owly" path="socket:[660661]" dev="sockfs" ino=660661 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  725.898401] type=1400 audit(1796417165.888:2528): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  728.550772] type=1400 audit(1796417168.540:2642): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  728.598301] type=1400 audit(1796417168.588:2643): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  728.639693] type=1400 audit(1796417168.628:2644): avc:  denied  { ioctl } for  comm="owly" path="socket:[665980]" dev="sockfs" ino=665980 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  736.125759] type=1400 audit(1796417176.116:2647): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  736.191273] type=1400 audit(1796417176.180:2648): avc:  denied  { ioctl } for  comm="owly" path="socket:[676456]" dev="sockfs" ino=676456 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+[  757.505102] type=1400 audit(1796417197.496:2651): avc:  denied  { write } for  comm="DefaultDispatch" name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+[  801.284269] [flowtrack]: NETDEV_DOWN: awdl0 - clearing flow entries
+[  801.404264] AWDLRXFILTER: clear vdev=3 freq=2437 mac=02:17:f2:60:00:02 status=0
+[  801.404338] AWDLBRIDGE: stopped vdev=3 accepted=35482 submitted=35482 completed=35482 dropped=0
+[  801.418977] [flowtrack]: NETDEV_DOWN: awdlmon0 - clearing flow entries
+[  801.460775] AWDLMON: restored mon_flags=0x0
+[  801.493353] AWDL: disabled
+[  852.219221] type=1400 audit(1796417292.208:2661): avc:  denied  { ioctl } for  comm="owly" path="socket:[748763]" dev="sockfs" ino=748763 ioctlcmd=0x8933 scontext=u:r:ksu:s0 tcontext=u:r:ksu:s0 tclass=unix_dgram_socket permissive=1
+=== LOGCAT (RAZRAIRDROP APP) ===
+--------- beginning of system
+12-05 03:36:59.137 28441 28441 I ActivityThread: Current dynamic renderEngine type=0
+12-05 03:36:59.142 28441 29591 D MiuiDownscaleImpl: set override inverted scale : 1.0
+12-05 03:36:59.225 28441 29593 I ActivityThread: TrafficStats init done
+12-05 03:36:59.231 28441 29593 I ActivityThread: Miui Feature Init done
+12-05 03:36:59.233 28441 28441 D MIUIAutoUIImpl: MIUIAutoUIImpl has been initialized !!
+12-05 03:36:59.273 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:36:59.279 28441 28441 D FramePredict: FramePredict init: false
+12-05 03:36:59.332 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.MainActivity$onCreate$3.invoke$lambda$1$lambda$0:110 com.th0rgal.razrairdrop.MainActivity$onCreate$3.$r8$lambda$jCWJQXJPkBkcJEzuVVZo7ExNKcs:0 com.th0rgal.razrairdrop.MainActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:37:10.838 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:37:10.849 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:466204b7: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:37:29.024 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:b9808ac9: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:37:38.478 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:37:38.514 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:bfc224ad: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:37:50.653 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:37:50.684 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:27150a9c: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:37:57.474 28441 28441 D Activity: Activity = ActivityInfo{b26b0d3 com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:37:57.487 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:37:57.588 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:9aafd950: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:38:04.888 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:39:02.961 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:39:02.995 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:a5df606f: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:39:12.547 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:39:12.575 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:ab9bf1dc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:39:29.588 28441 28441 D Activity: Activity = ActivityInfo{c04db49 com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:39:29.603 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:39:29.699 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:18f727cf: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:39:36.427 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:41:16.626 28441 28441 D Activity: Activity = ActivityInfo{db09871 com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:41:16.637 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:41:16.731 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:df57d4dc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:41:37.998 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:42:13.654 28441 28441 D Activity: Activity = ActivityInfo{2b61e0 com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:42:13.666 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:42:13.765 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:1bfbfad0: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:42:55.525 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:44:06.141 28441 28441 D Activity: Activity = ActivityInfo{4fe99f5 com.th0rgal.razrairdrop.MainActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:44:06.178 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:59ee41e1: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+--------- beginning of main
+12-05 03:45:55.542 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising stopped
+12-05 03:45:55.545 28441 28441 D Activity: Activity = ActivityInfo{ccb7b9f com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:45:55.557 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:45:55.562 28441 28441 I Surface : Creating surface for consumer unnamed-28441-15 with slotExpansion=1 for 64 slots
+12-05 03:45:55.569 28441 29585 I gal.razrairdrop: This is non sticky GC, maxfree is 33554432 minfree is 8388608
+12-05 03:45:55.573 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising started (low-latency/high)
+12-05 03:45:55.564 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2520): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:45:55.632 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2521): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:45:55.656 28441 28441 I HandWritingStubImpl: refreshLastKeyboardType: 1
+12-05 03:45:55.656 28441 28441 I HandWritingStubImpl: getCurrentKeyboardType: 1
+12-05 03:45:55.657 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:ad81e30b: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:46:04.072 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:46:04.068 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2524): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:46:04.082 28441 28441 I Surface : Creating surface for consumer unnamed-28441-16 with slotExpansion=1 for 64 slots
+12-05 03:46:05.086 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising stopped
+12-05 03:46:05.098 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising started (balanced/medium)
+12-05 03:46:05.888 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2528): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:46:07.735 28441 29585 I gal.razrairdrop: This is non sticky GC, maxfree is 33554432 minfree is 8388608
+12-05 03:46:08.521 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising stopped
+12-05 03:46:08.524 28441 28441 D Activity: Activity = ActivityInfo{663cf88 com.th0rgal.razrairdrop.ShareActivity}, Resume onConfigurationChanged = {0.9 452mcc2mnc [en_US] ldltr sw441dp w441dp h959dp 435dpi nrml long compactNeeded hdr widecg port uimode=12 night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1200, 2608) mAppBounds=Rect(0, 0 - 1200, 2608) mMaxBounds=Rect(0, 0 - 1200, 2608) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+12-05 03:46:08.536 28441 28441 D WmSystemUiDebug: set navigation bar color,Alpha=0.0, RGB:0,0,0 caller:androidx.activity.EdgeToEdgeApi29.setUp:312 androidx.activity.EdgeToEdge.enable:93 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.invoke$lambda$1$lambda$0:84 com.th0rgal.razrairdrop.ShareActivity$onCreate$3.$r8$lambda$26nlt1yPylOJcJMB5xR_8ACbDis:0 com.th0rgal.razrairdrop.ShareActivity$onCreate$3$$ExternalSyntheticLambda0.invoke:0 androidx.compose.runtime.CompositionImpl$RememberEventDispatcher.dispatchSideEffects:1374 androidx.compose.runtime.CompositionImpl.applyChangesInLocked:993 androidx.compose.runtime.CompositionImpl.applyChanges:1013 androidx.compose.runtime.Recomposer.composeInitial$runtime_release:1150 androidx.compose.runtime.CompositionImpl.composeInitial:649 
+12-05 03:46:08.540 28441 28441 I Surface : Creating surface for consumer unnamed-28441-17 with slotExpansion=1 for 64 slots
+12-05 03:46:08.540 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2642): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:46:08.547 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising started (low-latency/high)
+12-05 03:46:08.588 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2643): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:46:08.630 28441 28441 I HandWritingStubImpl: refreshLastKeyboardType: 1
+12-05 03:46:08.630 28441 28441 I HandWritingStubImpl: getCurrentKeyboardType: 1
+12-05 03:46:08.630 28441 28441 I ImeTracker: com.th0rgal.razrairdrop:8bd7c766: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-05 03:46:16.116 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2647): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:46:16.121 28441 28441 W FloatingWindowInternalStub: enable_floating_window: false
+12-05 03:46:16.129 28441 28441 I Surface : Creating surface for consumer unnamed-28441-18 with slotExpansion=1 for 64 slots
+12-05 03:46:17.147 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising stopped
+12-05 03:46:17.156 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising started (balanced/medium)
+12-05 03:46:19.797 28441 29585 I gal.razrairdrop: This is non sticky GC, maxfree is 33554432 minfree is 8388608
+12-05 03:46:37.496 28441 28441 W DefaultDispatch: type=1400 audit(0.0:2651): avc:  denied  { write } for  name="ipc" dev="dm-62" ino=468344 scontext=u:r:untrusted_app_34:s0:c27,c257,c512,c768 tcontext=u:object_r:shell_data_file:s0 tclass=dir permissive=0 app=com.th0rgal.razrairdrop
+12-05 03:47:21.218 28441 29837 W gal.razrairdrop: Long monitor contention with owner DefaultDispatcher-worker-1 (29832) at int java.io.BufferedInputStream.read(byte[], int, int)(BufferedInputStream.java:340) waiters=0 in void java.lang.UNIXProcess$ProcessPipeInputStream.processExited() for 608.177s
+12-05 03:47:22.047 28441 28441 I AirDropBleWake: Apple AirDrop BLE wake advertising stopped
