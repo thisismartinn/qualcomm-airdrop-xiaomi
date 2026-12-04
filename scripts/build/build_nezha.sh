@@ -153,8 +153,8 @@ open(p, "w").write(s.replace(marker, open(inc).read() + marker))
 PY
 }
 
-gen_and_make() {  # $1=src root containing qcacld-3.0
-  local root="$1"
+gen_and_make() {  # $1=src root containing qcacld-3.0, remaining args passed to gen_ddk_kbuild.py
+  local root="$1"; shift
   prepare_ipa_inc
   [[ -f "$WORK_DIR/vendor.symvers" ]] || stage_vendor_symvers
   python3 "$REPO_ROOT/scripts/build/gen_ddk_kbuild.py" \
@@ -164,7 +164,7 @@ gen_and_make() {  # $1=src root containing qcacld-3.0
     --kernel-version "6.12.$ACK_SUBLEVEL" --target canoe --variant gki --chipset peach-v2 \
     --extra-cflag="-I$SRC/xsoc/include" --extra-cflag="-I$SRC/xsoc/include/uapi" \
     --extra-cflag="-DCONFIG_QCOM_IOMMU_UTIL=1" \
-    --disable-panic-on-bug ${GEN_ARGS:-}
+    --disable-panic-on-bug ${GEN_ARGS:-} "$@"
   "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$WORK_DIR/vendor.symvers" -j"$JOBS" modules
 }
 
@@ -191,8 +191,13 @@ stage_awdl() {
   done
   ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/awdl/qcacld-3.0/cmn"
   ln -sfn ../fw-api "$WORK_DIR/awdl/qcacld-3.0/api"
-  gen_and_make "$WORK_DIR/awdl"
+  gen_and_make "$WORK_DIR/awdl" --config-override CONFIG_FEATURE_MONITOR_MODE_SUPPORT=y
   finish "$WORK_DIR/awdl" qca_cld3_peach_v2-awdl
+  # Sanity-check that the AWDL controller and sysfs parameters were actually compiled in.
+  for sym in awdl_enable awdl_status awdl_bw awdlmon; do
+    strings "$OUT_DIR/qca_cld3_peach_v2-awdl.ko" | grep -q "$sym" \
+      || { echo "ERROR: $sym missing from qca_cld3_peach_v2-awdl.ko (FEATURE_MONITOR_MODE_SUPPORT not active?)" >&2; exit 1; }
+  done
 }
 
 has fetch && stage_fetch
