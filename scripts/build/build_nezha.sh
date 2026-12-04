@@ -30,8 +30,8 @@ XSOC_BRANCH="${XSOC_BRANCH:-shuntian-x-oss}"                         # vendor so
 IPA_URL="${IPA_URL:-https://github.com/MotorolaMobilityLLC/kernel-msm-techpack-dataipa}"
 IPA_TAG="${IPA_TAG:-MMI-V2VL35.42-60-14}"                            # headers only; not Xiaomi's (unavailable)
 
-# Toolchain. Device module was built with Android clang 19.0.1 r536225 (not reachable from this
-# sandbox); Ubuntu clang-19 is used as the closest substitute unless CLANG_DIR points at AOSP clang.
+# Toolchain. Device module was built with Android clang 19.0.1 r536225. CI downloads it and sets CLANG_DIR;
+# without CLANG_DIR (e.g. a sandbox that cannot reach googlesource) Ubuntu clang-19 is the fallback.
 CLANG_DIR="${CLANG_DIR:-/usr/lib/llvm-19}"
 export PATH="$CLANG_DIR/bin:$PATH"
 

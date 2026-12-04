@@ -5,7 +5,7 @@ name: nezha-build
 # NOTHING here touches a phone; the .ko is UNVERIFIED on device (see docs/NEZHA.md).
 on:
   push:
-    branches: [nezha-port]
+    branches: [nezha-port, nezha-clang-r536225]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +25,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-19 lld-19 llvm-19 bison flex bc libssl-dev libelf-dev libdw-dev zlib1g-dev dwarves python3
+      - name: Android clang r536225 (same compiler as the stock module)
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/clang-r536225"
+          curl -fSL --retry 3 "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r536225.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/clang-r536225"
+          "$RUNNER_TEMP/clang-r536225/bin/clang" --version | tee clang-version.txt
+          grep -q "r536225" clang-version.txt
       - name: Build kernel reference + baseline + awdl modules
         env:
+          CLANG_DIR: ${{ runner.temp }}/clang-r536225
           WORK_DIR: ${{ github.workspace }}/work-nezha
           OUT_DIR: ${{ github.workspace }}/out
         run: scripts/build/build_nezha.sh
