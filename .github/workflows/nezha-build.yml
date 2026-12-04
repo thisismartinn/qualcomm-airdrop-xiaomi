@@ -24,7 +24,16 @@ jobs:
       - name: Toolchain deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-19 lld-19 llvm-19 bison flex bc libssl-dev libelf-dev libdw-dev zlib1g-dev dwarves python3
+          sudo apt-get install -y clang-19 lld-19 llvm-19 bison flex bc libssl-dev libelf-dev libdw-dev zlib1g-dev cmake ninja-build python3
+      - name: Build pahole v1.29 (required for 6.12 CONFIG_DEBUG_INFO_BTF=y)
+        run: |
+          set -e
+          git clone --depth 1 --branch v1.29 --recurse-submodules https://github.com/acmel/dwarves "$RUNNER_TEMP/dwarves"
+          cmake -S "$RUNNER_TEMP/dwarves" -B "$RUNNER_TEMP/dwarves/build" -G Ninja -D__LIB=lib -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --build "$RUNNER_TEMP/dwarves/build" -j"$(nproc)"
+          sudo cmake --install "$RUNNER_TEMP/dwarves/build"
+          sudo ldconfig
+          pahole --version
       - name: Android clang r536225 (same compiler as the stock module)
         run: |
           set -e
