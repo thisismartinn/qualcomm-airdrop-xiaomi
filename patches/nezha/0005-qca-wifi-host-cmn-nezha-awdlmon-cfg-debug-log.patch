@@ -1,0 +1,35 @@
+diff --git a/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c b/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c
+index 1986a20..176a285 100644
+--- a/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c
++++ b/qca-wifi-host-cmn/dp/wifi3.0/monitor/dp_mon_filter.c
+@@ -422,6 +422,15 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
+ 	dp_mon_filter_info("%pK: srng type %d Max_mac_rings %d ",
+ 			   soc, srng_type, max_mac_rings);
+ 
++	/* AWDL coexistence debug (Gate 2: wlan0 unicast RX stall while awdlmon0 is up). */
++	pr_info("AWDLMON_CFG: srng=%d tgt=%u rxdma1_en=%d awdl_lmac=%d max_mac_rings=%d pkt_tlv=%u mon_pkt_tlv=%u coexist=%d mon_flags=0x%x status=%d fp=%u/%u/%u mo=%u md=%u pkt=%u\n",
++		srng_type, target_type, soc->wlan_cfg_ctx->rxdma1_enable, awdl_lmac,
++		max_mac_rings, soc->rx_pkt_tlv_size, soc->rx_mon_pkt_tlv_size,
++		hdd_awdl_mon_coexist_owned(), (unsigned int)soc->mon_flags,
++		status, tlv_filter->enable_fp, tlv_filter->fp_data_filter,
++		tlv_filter->fp_mgmt_filter, tlv_filter->enable_mo,
++		tlv_filter->enable_md, tlv_filter->packet);
++
+ 	/*
+ 	 * Loop through all MACs per radio and set the filter to the individual
+ 	 * macs. For MCL
+@@ -433,8 +442,13 @@ dp_mon_ht2_rx_ring_cfg(struct dp_soc *soc,
+ 		int hal_ring_type, ring_buf_size;
+ 		hal_ring_handle_t hal_ring_hdl;
+ 
+-		if (awdl_lmac >= 0 && lmac_id != awdl_lmac)
++		if (awdl_lmac >= 0 && lmac_id != awdl_lmac) {
++			pr_info("AWDLMON_CFG: srng=%d skip mac_id=%d lmac=%d (awdl_lmac=%d)\n",
++				srng_type, mac_id, lmac_id, awdl_lmac);
+ 			continue;
++		}
++		pr_info("AWDLMON_CFG: srng=%d program mac_id=%d lmac=%d\n",
++			srng_type, mac_id, lmac_id);
+ 
+ 		switch (srng_type) {
+ 		case DP_MON_FILTER_SRNG_TYPE_RXDMA_BUF:

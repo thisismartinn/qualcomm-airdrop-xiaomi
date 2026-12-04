@@ -1,0 +1,59 @@
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+index 7565790..6df04c3 100644
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -84,6 +84,15 @@ MODULE_PARM_DESC(awdl_attempts, "AWDL unicast WMI TX attempts (1..7, default 3)"
+ module_param(awdl_phy, uint, 0644);
+ MODULE_PARM_DESC(awdl_phy, "AWDL QoS Data PHY override: 0=OFDM, 2=HT, 3=VHT, 4=HE");
+ 
++/*
++ * On-device (Xiaomi 17 Ultra / WCN7851, Gate 3): awdl_bw=80 triggers a firmware SSR that
++ * ended in a kernel panic during vdev teardown, and awdl_amsdu>0 triggers a firmware SSR.
++ * Refuse those settings unless awdl_allow_unsafe=1 is set first.
++ */
++static unsigned int awdl_allow_unsafe;
++module_param(awdl_allow_unsafe, uint, 0644);
++MODULE_PARM_DESC(awdl_allow_unsafe, "Allow awdl_bw>40 and awdl_amsdu>0 (known to crash WCN7851 firmware; default 0)");
++
+ static int awdl_bw_set(const char *val, const struct kernel_param *kp)
+ {
+ 	unsigned int bw;
+@@ -93,6 +102,10 @@ static int awdl_bw_set(const char *val, const struct kernel_param *kp)
+ 		return rc;
+ 	if (bw != 20 && bw != 40 && bw != 80 && bw != 160)
+ 		return -EINVAL;
++	if (bw > 40 && !READ_ONCE(awdl_allow_unsafe)) {
++		pr_warn("AWDL: awdl_bw=%u refused (firmware SSR/panic on WCN7851); set awdl_allow_unsafe=1 to override\n", bw);
++		return -EPERM;
++	}
+ 	WRITE_ONCE(*(unsigned int *)kp->arg, bw);
+ 	return 0;
+ }
+@@ -121,7 +134,26 @@ module_param(awdl_mcs, uint, 0644);
+ MODULE_PARM_DESC(awdl_mcs, "AWDL QoS Data MCS index when awdl_phy!=0 (0..9)");
+ module_param(awdl_nss, uint, 0644);
+ MODULE_PARM_DESC(awdl_nss, "AWDL QoS Data spatial streams when awdl_phy!=0 (1..2)");
+-module_param(awdl_amsdu, uint, 0644);
++static int awdl_amsdu_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int v;
++	int rc = kstrtouint(val, 0, &v);
++
++	if (rc)
++		return rc;
++	if (v > 2)
++		return -EINVAL;
++	if (v && !READ_ONCE(awdl_allow_unsafe)) {
++		pr_warn("AWDL: awdl_amsdu=%u refused (firmware SSR on WCN7851); set awdl_allow_unsafe=1 to override\n", v);
++		return -EPERM;
++	}
++	WRITE_ONCE(*(unsigned int *)kp->arg, v);
++	return 0;
++}
++static const struct kernel_param_ops awdl_amsdu_ops = {
++	.set = awdl_amsdu_set, .get = param_get_uint,
++};
++module_param_cb(awdl_amsdu, &awdl_amsdu_ops, &awdl_amsdu, 0644);
+ MODULE_PARM_DESC(awdl_amsdu, "AWDL A-MSDU aggregation: 0=off, 1=single, 2=multi-MSDU");
+ module_param(awdl_amsdu_max, uint, 0644);
+ MODULE_PARM_DESC(awdl_amsdu_max, "AWDL A-MSDU max subframes (1..5)");

@@ -88,8 +88,9 @@ Existing knobs (from the Razr patch, all runtime module parameters): `awdl_rate_
 `awdl_phy` (0 OFDM / 2 HT / 3 VHT / 4 HE), `awdl_mcs`, `awdl_nss`, `awdl_amsdu` (0/1/2), `awdl_amsdu_bytes`,
 `awdl_attempts`. New: `awdl_bw`. Defaults are conservative because they were tuned for correctness on Razr.
 **No throughput has been measured on any Xiaomi device**, so "native speed" is not claimed. A candidate profile to *try*
-on-device (untested): `awdl_freq=5745 awdl_bw=80 awdl_phy=4 awdl_mcs=7..11 awdl_nss=2 awdl_amsdu=2`; step the settings up
-one at a time and watch `awdl_status` TX completion/drop counters.
+on-device: see the measured profiles in `gate3_nezha_throughput_report.md` (branch `bug-report`): `awdl_freq=5745 awdl_bw=20 awdl_phy=3 awdl_mcs=8
+awdl_nss=2 awdl_amsdu=0` ran about 20x faster than baseline with 0 drops. **`awdl_bw=80` and `awdl_amsdu>0` crash the WCN7851 firmware** (SSR; `bw=80`
+also panicked the kernel during teardown). Patch 0006 refuses them unless `awdl_allow_unsafe=1`.
 
 Reference projects looked at (read-only):
 - `34306/AirDropVivoCN`: Vivo X300 Ultra, root + KernelSU scripts; its README says nothing about drivers, bands or throughput. Nothing was transferable.
@@ -231,6 +232,6 @@ All tests loaded strictly in RAM from `/data/local/tmp/awdl/` (`/vendor`, `/vend
 
 ## What remains
 
-1. **Throughput tuning:** benchmark and step up `awdl_bw=80`, `awdl_phy=3/4`, `awdl_mcs`, `awdl_nss=2`, `awdl_amsdu=2` on 5 GHz.
-2. **2.4 GHz `wlan0` + `awdlmon0` coexistence:** inspect `AWDLMON_CFG:` logs to fix unicast STA RX stall when `wlan0` is on 2.4 GHz.
+1. **Throughput tuning:** `awdl_bw=80` and `awdl_amsdu>0` are known to crash the firmware (see above); `awdl_bw=40` was crash-free but the iPhone did not answer `/Discover`. Root-cause the A-MSDU and 80 MHz SSRs before enabling them.
+2. **2.4 GHz `wlan0` + `awdlmon0` coexistence:** patch 0005 re-adds `AWDLMON_CFG:` logging in `dp_mon_ht2_rx_ring_cfg()` (earlier version was dropped when 0002 was rewritten). Collect `dmesg | grep AWDLMON_CFG` with `wlan0` on 2.4 GHz and on 5 GHz before changing any code. Also: `airdropctl` forces AWDL to 2437 MHz when `wlan0` is on a different 5 GHz channel (avoids MCC; branch `claude-test`).
 3. **Daily-driver packaging:** update `magisk-module` defaults (`Xiaomi 17 Ultra`) and package a flashable KernelSU/Magisk zip + companion APK in CI.
