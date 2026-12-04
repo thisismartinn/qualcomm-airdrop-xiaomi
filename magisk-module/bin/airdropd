@@ -460,6 +460,13 @@ check_incoming_prompt() {
         terminal_in_offer=1
         terminal_line="$line"
         in_offer=0
+      elif printf '%s' "$line" | grep -q '^/'; then
+        # Auto-mode receive prints only the saved path when a file is done (no "delivered"
+        # line). Treat it as terminal so a finished offer is not re-announced while the
+        # next offer is arriving.
+        terminal_in_offer=1
+        terminal_line="delivered $line"
+        in_offer=0
       else
         trimmed="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         if [ -n "$trimmed" ]; then

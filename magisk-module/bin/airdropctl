@@ -194,6 +194,16 @@ radio_up() {
   fi
 
   if ! is_awdl_enabled; then
+    # Avoid 5 GHz multi-channel concurrency: wlan0 on one 5 GHz channel plus AWDL on a
+    # different 5 GHz channel made the firmware time-slice (MCC) and wlan0 hit NUD failure /
+    # roam failure / 1X_AUTH_FAILURE disconnects. Same-band different-channel => use 2.4 GHz
+    # ch 6 (DBS, verified); wlan0 on 2.4 GHz => keep a 5 GHz AWDL channel (DBS the other way).
+    _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+    if [ -n "$_wlan_freq" ] && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null \
+       && [ "$_wlan_freq" != "$AWDL_FREQ" ]; then
+      printf '%s [airdropctl] wlan0 on %s MHz != AWDL %s MHz (would cause MCC); using 2437 MHz\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+      AWDL_CHANNEL="6"; AWDL_FREQ="2437"
+    fi
     echo "$AWDL_FREQ" > "$PARAMS/awdl_freq" || { set_error "Failed writing awdl_freq"; return 1; }
     echo "$AWDL_MAC" > "$PARAMS/awdl_mac" || { set_error "Failed writing awdl_mac"; return 1; }
     # PHY / A-MSDU / queue tuning before awdl_enable=1.

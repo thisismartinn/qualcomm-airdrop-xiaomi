@@ -1,0 +1,61 @@
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+index fffb662..7565790 100644
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -221,6 +221,8 @@ static atomic64_t awdl_tx_accepted = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_submitted = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_completed = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_dropped = ATOMIC64_INIT(0);
++static atomic64_t awdl_tx_retried = ATOMIC64_INIT(0);
++#define AWDL_TX_SUBMIT_RETRIES 6
+ static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
+ 
+@@ -556,6 +558,28 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
+ 						      NULL, awdl_bridge_complete,
+ 						      WLAN_UMAC_COMP_MLME, &mgmt);
++		/*
++		 * A transient WMI/descriptor shortage (E_FAILURE/E_RESOURCES) must not
++		 * silently drop unicast QoS data: a lost TCP ACK stalls the iPhone's
++		 * upload. Retry a few times with a short sleep (worker context).
++		 */
++		if (QDF_IS_STATUS_ERROR(status) && data[0] == 0x88 && data[1] == 0x00 &&
++		    (status == QDF_STATUS_E_FAILURE || status == QDF_STATUS_E_RESOURCES)) {
++			unsigned int try;
++
++			for (try = 0; try < AWDL_TX_SUBMIT_RETRIES; try++) {
++				usleep_range(300, 800);
++				if (!READ_ONCE(awdl_bridge_accepting) || cds_is_driver_recovering())
++					break;
++				status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
++								      NULL, awdl_bridge_complete,
++								      WLAN_UMAC_COMP_MLME, &mgmt);
++				if (QDF_IS_SUCCESS(status)) {
++					atomic64_inc(&awdl_tx_retried);
++					break;
++				}
++			}
++		}
+ 		wlan_objmgr_peer_release_ref(peer, WLAN_MGMT_NB_ID);
+ 		if (QDF_IS_STATUS_ERROR(status)) {
+ 			pr_err_ratelimited("AWDLTX: submit fail vdev=%u fc=%02x%02x status=%d\n",
+@@ -965,7 +989,7 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
+ 	spin_unlock_irqrestore(&awdl_rx_filter_lock, flags);
+ 
+ 	scnprintf(buf, len,
+-		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d)",
++		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld",
+ 		  (long long)atomic64_read(&awdl_tx_accepted),
+ 		  (long long)atomic64_read(&awdl_tx_submitted),
+ 		  (long long)atomic64_read(&awdl_tx_completed),
+@@ -973,7 +997,8 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
+ 		  (long long)atomic64_read(&awdl_tx_pending),
+ 		  (long long)atomic64_read(&awdl_tx_amsdu_frames),
+ 		  (long long)atomic64_read(&awdl_tx_last_status),
+-		  rx_armed, rx_active, rx_reply);
++		  rx_armed, rx_active, rx_reply,
++		  (long long)atomic64_read(&awdl_tx_retried));
+ }
+ 
+ static int awdl_tx_stats_get(char *buf, const struct kernel_param *kp)
