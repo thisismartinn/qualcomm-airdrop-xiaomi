@@ -19,11 +19,12 @@ Xiaomi has not published `nezha` sources. The closest published match is used:
 | Role | Source | Why |
 |---|---|---|
 | wlan driver | `MiCode/vendor_qcom_opensource_wlan` `shuntian-x-oss` @ `ef048ab` (Pad 9 Pro, Android 17) | Driver is **5.2.1.146N, identical to the phone**. The 17/17 Pro/17 Pro Max branch (`popsicle-w-oss`) is only 5.2.1.137C and lacks `DRIVER_PASSTHRU_MODE`. |
-| Kernel config | `MiCode/Xiaomi_Kernel_OpenSource` `popsicle-w-oss` (`canoe_perf.bzl` + `popsicle_perf.bzl`, 17/17 Pro/17 Pro Max, same SoC). `nezha_perf.bzl` is referenced by `kleaf-scripts/targets/nezha.bzl` but **not published**; `target_variants.bzl` maps `nezha -> canoe`. | Closest published phone config. |
-| Vendor headers | same repo, `shuntian-x-oss` (`include/`, e.g. `linux/qcom-iommu-util.h`) | Header-only, Android 17 generation. |
-| Kernel core | `aosp-mirror/kernel_common` `android16-6.12-lts` @ `914e412` = **6.12.53**, `SUBLEVEL` relabelled to 69 | The exact device commit (`43b5ab7e247d`) and 6.12.69 are not on the reachable mirror; `android.googlesource.com` is blocked from the build sandbox. |
+| Kernel config | `artifacts/nezha-stock/device_config.gz` (pulled from `/proc/config.gz` on the phone), with `MiCode/Xiaomi_Kernel_OpenSource` `popsicle-w-oss` (`canoe_perf.bzl` + `popsicle_perf.bzl`) kept as fallback if `device_config.gz` is absent | Exact device kernel config, plus minimal module-build overrides (`CFG80211=m`, `NL80211_TESTMODE=y`, `ARM_SMMU=m`, `DEBUG_INFO_BTF=n`, `MODULE_SIG_ALL/PROTECT=n`, `TRIM_UNUSED_KSYMS=n`). |
+| Vendor headers | `MiCode/Xiaomi_Kernel_OpenSource` `shuntian-x-oss` (`include/`, e.g. `linux/qcom-iommu-util.h`) | Header-only, Android 17 generation. |
+| Kernel core | `https://android.googlesource.com/kernel/common` branch `android16-6.12-2026-03` (**exact 6.12.69**) | Matches the device's `6.12.69` kernel version directly (the phone runs Xiaomi's OGKI build `6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k`). |
+| Vendor CRCs | `artifacts/nezha-stock/vendor_exports.json` (extracted from the phone's `/vendor_dlkm/lib/modules/*.ko`) | Supplies exact stock CRCs for `cfg80211`, `cnss2`, `ipam`, `cnss_utils`, `cnss_nl`, and `cnss_prealloc` via `nezha_vendor_symvers.py`. |
 | IPA headers | `MotorolaMobilityLLC/kernel-msm-techpack-dataipa` `MMI-V2VL35.42-60-14` @ `53823cd` | Xiaomi dataipa unavailable; needs a shim (below). |
-| Compiler | Android clang r536225 in CI (`nezha-build.yml` downloads it and sets `CLANG_DIR`); Ubuntu `clang 19.1.1` fallback for local runs | r536225 is on googlesource, which is blocked from the build sandbox but reachable from GitHub runners. Local sandbox builds used the Ubuntu fallback and are **not** the CI binaries. |
+| Compiler | Android clang r536225 in CI (`nezha-build.yml` downloads it and sets `CLANG_DIR`); Ubuntu `clang 19.1.1` fallback for local runs | Matches the stock module's Android clang 19.0.1 (`r536225`, commit `b3a530ec...`). |
 
 ## Build
 
@@ -34,9 +35,10 @@ scripts/build/build_nezha.sh            # STAGES="fetch kernel baseline awdl"
 ```
 
 Needs ~25 GB disk, clang-19/lld-19/llvm-19, bison, flex, libssl/libelf/libdw dev, python3, pahole.
-The reference kernel build (vmlinux, `cfg80211`, `rfkill`) takes ~1-2 h on 4 cores; it supplies `Module.symvers`
-(modversion CRCs) and the module build flags. CI: `.github/workflows/nezha-build.yml` builds it and attaches the
-`.ko`, ABI JSON and hashes to a **draft release** (nothing binary is committed).
+The reference kernel build (`vmlinux`, `modules_prepare`, `net/rfkill/rfkill.ko`) takes ~20–30 min in CI; it supplies
+`KOUT/Module.symvers` (`vmlinux` CRCs) and the module build flags, while vendor module CRCs come from `vendor_exports.json`.
+CI: `.github/workflows/nezha-build.yml` builds it, runs `scripts/nezha/check_vs_stock.sh` (`out/abi_diff.json`), and attaches
+the `.ko`, ABI JSONs, diff, APK, and hashes to a **draft release** (nothing binary is committed).
 
 Baseline (unpatched) result: driver `5.2.1.146N`, vermagic matches the device string exactly.
 
@@ -45,13 +47,16 @@ Baseline (unpatched) result: driver `5.2.1.146N`, vermagic matches the device st
 - `gen_ddk_kbuild.py`: `--kernel-version` (Kconfig `KERNELVERSION`, was hard-coded 6.6.46), canoe target, `_private_ipaths`,
   8th feature-grep flag (`CFG80211_SETUP_LINK_RECONFIG_SUPPORT`), `-Wno-enum-compare`, `CONFIG_IPA3=y` (Kleaf gets it from the
   `ipam` dep; without it IPA headers fall to broken stubs), optional `--wonder`.
-- Stock Razr `Module.symvers` is not available for nezha. CRCs for kernel-exported symbols come from the reference kernel
-  build; `cnss_utils`, `cnss_nl`, `cnss_prealloc` are built from the wlan platform repo to supply theirs.
-- **Kernel config:** GKI `gki_defconfig` + Xiaomi canoe/popsicle perf fragments, `NL80211_TESTMODE=y` (it changed
-  `cfg80211_ops` size on Razr), `CFG80211=m`, `LTO_NONE`, `CFI_CLANG=y` kept (modules must carry kcfi preambles),
-  `DEBUG_INFO_BTF` **off** (see below).
+- Stock Razr `Module.symvers` is not available for nezha. CRCs for `vmlinux`-exported symbols come from the reference kernel
+  build (`net/rfkill/rfkill.ko` triggers `modpost` to emit `KOUT/Module.symvers` without pulling in ACK's `cfg80211.ko`), while
+  vendor module CRCs (`cfg80211`, `cnss2`, `ipam`, `cnss_utils`, `cnss_nl`, `cnss_prealloc`) are generated into
+  `KBUILD_EXTRA_SYMBOLS` from `artifacts/nezha-stock/vendor_exports.json` via `scripts/build/nezha_vendor_symvers.py`.
+- **Kernel config:** seeded from `artifacts/nezha-stock/device_config.gz`, with `NL80211_TESTMODE=y` (changed `cfg80211_ops`
+  size on Razr), `CFG80211=m`, `CONFIG_ARM_SMMU=m` (needed for `qdf_iommu_domain_get_attr`), `LTO_NONE`, `CFI_CLANG=y` kept
+  (modules must carry kcfi preambles), `MODULE_SIG_ALL/PROTECT` off, and `DEBUG_INFO_BTF` **off** (see below).
 - **IPA shim** (`scripts/build/nezha-compat/`): the Motorola IPA headers lack `ipa_wdi_get_outstanding_buffers` and
-  `struct ipa_wdi_outstanding_buffs`. A two-`u32` struct is declared. **Layout is a guess.**
+  `struct ipa_wdi_outstanding_buffs`. A two-`u32` struct is declared. **Layout is a guess** (its symbol CRC comes from stock
+  `ipam.ko` via `vendor_exports.json`, so only runtime struct layout remains unverified).
 
 ### BTF
 `pahole` 1.25 (Ubuntu 24.04) fails on 6.12 vmlinux (`Reached the limit of per-CPU variables: 4096`, `FAILED: load BTF`).
@@ -90,34 +95,36 @@ Reference projects looked at (read-only):
 - `thelok1s/mosey-extended`: Google Quick Share "wonder" interop on Pixel/Broadcom; on other phones it provides a virtual phy with
   no RF I/O. Not applicable to this approach.
 
-**Lead worth checking on-device:** the Xiaomi wlan tree contains Google's `wlan_hdd_wondertap.c` (fixed TX rate/BW up to 320 MHz,
+**Wondertap status:** the Xiaomi wlan tree contains Google's `wlan_hdd_wondertap.c` (fixed TX rate/BW up to 320 MHz,
 frame filter, set-freq via `pld_set_vendor_wonder_priv_data`), compiled only when built with `CONFIG_WONDER_SUPPORT` (default
-off here). Whether the stock nezha module includes it is unknown (`strings qca_cld3_peach_v2.ko | grep -i wonder`). If it does,
-that is likely the vendor-native route behind other phones' "native" support, and a TX-rate/BW source worth reusing.
+off here). Stock `qca_cld3_peach_v2.ko` does **not** include it (`strings | grep -i wonder` is empty; see `docs/NEZHA-CHECKS.md`),
+**however** stock `cnss2.ko` *does* export `cnss_set_vendor_wonder_priv_data` (`0x263061b2` in `vendor_exports.json`). Testing a
+`--wonder` build against stock WCN7851 firmware remains a potential future experiment once a baseline/AWDL `.ko` loads cleanly.
 
-## CI result and ABI diff (run `nezha-port` @ `dab5459`)
+## CI result and ABI diff (run `nezha-port` @ `bcfb8ab`, draft `nezha-bcfb8ab-7`)
 
-Workflow `.github/workflows/nezha-build.yml`: jobs `ko`, `apk`, `release` all succeeded; the **draft** release `nezha-dab5459-4`
-holds `qca_cld3_peach_v2-{baseline,awdl}.ko` + `.abi.json`, `kernelrelease.txt`, `sources.txt`, `SHA256SUMS`, `razr-airdrop-debug.apk`.
-No binaries are committed to git. (Earlier runs failed in `ko`: `modpost` could not see `rfkill_*` when `cfg80211.ko` was built in
-parallel or in a separate `make`; fixed by one `make -j1 net/rfkill/rfkill.ko net/wireless/cfg80211.ko`.)
+Workflow `.github/workflows/nezha-build.yml`: jobs `ko`, `apk`, `release` all succeeded; the **draft** release `nezha-bcfb8ab-7`
+holds `qca_cld3_peach_v2-{baseline,awdl}.ko` + `.abi.json`, `abi_diff.json`, `kernelrelease.txt`, `sources.txt`, `SHA256SUMS`,
+and `razr-airdrop-debug.apk`. No binaries are committed to git.
 
-`nezha_abi_dump.py --diff artifacts/nezha-stock/stock_qca_cld3_peach_v2.abi.json qca_cld3_peach_v2-awdl.abi.json`:
+`scripts/nezha/check_vs_stock.sh qca_cld3_peach_v2-awdl.abi.json`:
 
 | Check | Result |
 |---|---|
 | vermagic | match (`6.12.69-android16-6-4k SMP preempt mod_unload modversions aarch64`) |
-| `ops_object_sizes` | match |
+| `ops_object_sizes` | match (`cfg80211_ops` 1048, `wlan_drv_ops` 144/720, `pld_pcie_ops` 168) |
 | `struct module` size | 1600 vs 1600 |
-| **CRC mismatches** | **252** (e.g. `__alloc_skb`, `__cfg80211_get_bss`, `__dma_sync_single_for_cpu`) |
-| imported by stock, missing in ours | 118 (e.g. `cnss_athdiag_read`, `cnss_auto_suspend`, `cnss_device_crashed`); cause not investigated; the vendor-CRC overlay is not wired into `build_nezha.sh` |
+| `vmlinux.btf` struct sizes | all 14 compared core structs (`device`, `net_device`, `sk_buff`, `wiphy`, `wireless_dev`, `pci_dev`, etc.) match byte-for-byte |
+| Vendor module CRCs (152 symbols) | **152 / 152 matched (0 mismatches)** across `cfg80211`, `cnss2`, `ipam`, `cnss_utils`, `cnss_nl`, `cnss_prealloc` (`depends=` lists all 6) |
+| **CRC mismatches (`vmlinux`)** | **203** (down from 252; every primitive-only symbol matches, every struct-taking `vmlinux` symbol mismatches) |
+| imported by stock, missing in ours (`only_in_a`) | **24** (down from 118; mostly Xiaomi-proprietary `powerinsight_*`/`hwid`/`walt_*` plus `qmi_*`/`qcom_*`) |
 | `abi_compatible_by_these_checks` | **false** |
 
-Interpretation: `--stable` (Google's flag) and the r536225 compiler moved the count only 259 -> 252, so they are not the main cause.
-The remaining cause is most likely the kernel source: the reference tree is ACK 6.12.53 (relabelled 69) with Xiaomi/vendor and
-6.12.54-69 changes missing, plus vendor `cfg80211`. Approximating 6.12.69 by applying upstream stable diffs to the ACK tree did not
-yield a compiling tree (conflicting backports in `mm/page_alloc.c`, `fs/f2fs`, `kernel/sched`), so that approach was abandoned.
-**What unblocks it:** the exact kernel source for `6.12.69-android16-6-g43b5ab7e247d`.
+Interpretation: switching to exact ACK `6.12.69` (`android16-6.12-2026-03`), `device_config.gz`, and `vendor_exports.json`
+resolved all 152 vendor module CRCs and cut `only_in_a` from 118 to 24. The remaining 203 `vmlinux` mismatches are exclusively
+struct-taking functions (even `struct wakeup_source`, which has identical size and no OEM/KABI fields in `vmlinux.btf`, produced
+the exact same CRC `0x352be78b` on both 6.12.53 and 6.12.69 vs stock `0xdb41f19c`). Commit `e30cad8` drops
+`KBUILD_GENDWARFKSYMS_STABLE=1` to test whether the phone's `abogki` kernel was built without `--stable` (CI run `47356726047`).
 
 ## Resources
 
@@ -126,28 +133,30 @@ yield a compiling tree (conflicting backports in `mm/page_alloc.c`, `fs/f2fs`, `
 | Stock module ABI dump | `artifacts/nezha-stock/stock_qca_cld3_peach_v2.abi.json` |
 | Device kernel config, vendor export CRCs (cfg80211, cnss2, ipam, cnss_*) | `artifacts/nezha-stock/device_config.gz`, `vendor_exports.json` (+ `scripts/build/nezha_ko_exports.py`, `nezha_vendor_symvers.py`) |
 | Private device artifacts (stock + vendor `.ko`, `config.gz`, `vmlinux.btf`) | `thisismartinn/nezha-device-artifacts` (private; vendor binaries, do not publish) |
-| Android clang r536225 in CI | branch `nezha-clang-r536225` (merged into `nezha-port`) |
-| Draft release with the CI `.ko`/APK | release `nezha-dab5459-4` (draft) |
+| Android clang r536225 in CI | built directly on `nezha-port` (old `nezha-clang-r536225` branch merged & deleted) |
+| Draft releases with the CI `.ko`/APK | latest: `nezha-bcfb8ab-7` (draft; `e30cad8` build in progress) |
 | Check procedures | `docs/NEZHA-CHECKS.md`, `scripts/nezha/check_vs_stock.sh` |
-| Wondertap | `DRIVER_PASSTHRU_MODE` needs `CONFIG_WONDER_SUPPORT`; present in the source, absent in the stock module: left off (`--wonder` opts in) |
-| Reference projects | `34306/AirDropVivoCN`, `thelok1s/mosey-extended`: nothing transferable to Qualcomm/qcacld |
+| Wondertap | `DRIVER_PASSTHRU_MODE` needs `CONFIG_WONDER_SUPPORT`; present in the source, absent in stock `qca_cld3_peach_v2.ko` (though `cnss2.ko` exports `cnss_set_vendor_wonder_priv_data`); left off (`--wonder` opts in) |
+| Reference projects | `34306/AirDropVivoCN`, `thelok1s/mosey-extended`: nothing directly transferable without working Qualcomm wondertap |
 | Share sheet | the APK's `ShareActivity` handles `SEND`/`SEND_MULTIPLE` (`*/*`); read from source, not seen on a device |
 
 ## Known unverified / risks
 
-1. **ABI vs the device module.** Diffed against the stock JSON: **fails** (252 CRC mismatches, see above). Built `wlan_hdd_cfg80211_ops` = 1048 B, `net_device_ops` = 720 B,
-   `struct module` = 1600 B (Razr 6.6 values were 1032 / 664 / 1536). Compare with the stock module.
-2. **Kernel source is 6.12.53 (relabelled 69), not the device's commit.** KMI-frozen ACK, so CRCs should mostly agree; Xiaomi
-   vendor modifications and Android vendor-hook/KABI changes in 6.12.54-69 may not.
-3. **Compiler:** CI uses Android clang r536225 (same as stock); local sandbox builds used Ubuntu clang 19.1.1.
-4. **Missing CRCs (symbols imported from modules not built here):** `cnss_pci_allow_l1`, `cnss_pci_link_down`,
-   `cnss_pci_prevent_l1`, `cnss_set_fw_log_mode`, `cnss_set_pcie_gen_speed`, `cnss_wlan_hw_enable`, `cnss_wlan_pm_control`
-   (cnss2 needs the full vendor kernel config), and `ipa_get_smmu_params`, `ipa_wdi_create_smmu_mapping_per_inst`,
-   `ipa_wdi_release_smmu_mapping_per_inst` (ipam). The loader accepts symbols lacking a `__versions` entry in some configurations and
-   rejects them in others; check the load log. `depends=` is therefore short (`cfg80211,cnss_prealloc,cnss_nl,cnss_utils`).
-5. **IPA shim struct layout** is a guess; only read for stats.
-6. **Struct sizes in the JSON** (`build_kernel_structs`) come from the *build* kernel's DWARF, not the device.
-7. `MODULE_SIG=y`: the `.ko` is unsigned; fine only because signing is not forced.
+1. **ABI vs the device module.** Diffed against the stock JSON: **fails** (203 `vmlinux` CRC mismatches on `bcfb8ab`; testing
+   without `KBUILD_GENDWARFKSYMS_STABLE=1` in `e30cad8`). `wlan_hdd_cfg80211_ops` = 1048 B, `net_device_ops` = 720 B,
+   `struct module` = 1600 B, and all 14 compared `vmlinux.btf` structs match.
+2. **Kernel source is ACK `android16-6.12-2026-03` (6.12.69), not Xiaomi's unpublished OGKI commit (`43b5ab7e247d`).**
+   Struct sizes match `vmlinux.btf`, but any Xiaomi OGKI struct/KABI differences could still affect `vmlinux` CRCs.
+3. **Compiler:** CI uses Android clang 19.0.1 r536225 (same as stock); local fallback uses Ubuntu clang 19.1.1.
+4. **Remaining unversioned vendor symbols (7 of 593):** `cnss2`, `ipam`, `cfg80211`, `cnss_utils`, `cnss_nl`, and
+   `cnss_prealloc` are now covered by `vendor_exports.json` (586/593 symbols versioned). A small set of `qmi_*`/`qcom_*`
+   symbols imported by `qcacld-3.0` still lack vendor `.ko` exports in `vendor_exports.json`; check `dmesg` on first load.
+5. **IPA shim struct layout** is a guess; only read for stats (its CRC is now supplied by stock `ipam.ko` via `vendor_exports.json`).
+6. **Struct sizes in `vmlinux.btf`:** 14 core structs (`device`, `net_device`, `sk_buff`, `wiphy`, `wireless_dev`, `pci_dev`,
+   `module`, `net_device_ops`, `ethtool_ops`, `rtnl_link_ops`, `kobject`, `header_ops`, `attribute_group`, `work_struct`) have
+   been verified byte-for-byte identical between the device's `vmlinux.btf` and our build kernel.
+7. `MODULE_SIG=y` and `MODULE_SIG_PROTECT=y`: the `.ko` is unsigned (`MODULE_SIG_FORCE` is off); safe as long as
+   `qca_cld3_peach_v2` is not in the kernel's `protected_module_names_list`.
 8. Hashes depend on the toolchain and paths; the release's `SHA256SUMS` is authoritative for what CI built.
 
 ## Checking the open differences (local, with the stock module)
@@ -156,11 +165,10 @@ Run these against your stock `qca_cld3_peach_v2.ko`. Any CRC mismatch (step 1) m
 
 1. **ABI diff** (CRCs, vermagic, ops sizes, `struct module` size):
    ```bash
-   python3 scripts/build/nezha_abi_dump.py stock/qca_cld3_peach_v2.ko --out stock.abi.json
-   python3 scripts/build/nezha_abi_dump.py --diff stock.abi.json qca_cld3_peach_v2-awdl.abi.json
+   scripts/nezha/check_vs_stock.sh qca_cld3_peach_v2-awdl.abi.json
    ```
+   (Or dump a different device's stock module first with `python3 scripts/build/nezha_abi_dump.py stock/qca_cld3_peach_v2.ko --out stock.abi.json`.)
    Built values to compare: `wlan_hdd_cfg80211_ops` 1048 B, `net_device_ops` 720 B, `struct module` 1600 B.
-   Without the script: `llvm-nm -S stock/qca_cld3_peach_v2.ko | grep -E 'wlan_hdd_cfg80211_ops|wlan_drv_ops|pld_pcie_ops'` (size is hex; 1048 = `0x418`).
 2. **Device kernel struct sizes** (only if the device kernel exposes BTF):
    ```bash
    adb shell su -c 'cat /sys/kernel/btf/vmlinux' > vmlinux.btf
@@ -168,13 +176,14 @@ Run these against your stock `qca_cld3_peach_v2.ko`. Any CRC mismatch (step 1) m
    ```
    Compare with `build_kernel_structs.sizes` in our JSON. If `cfg80211_ops` differs, check `zcat /proc/config.gz | grep NL80211_TESTMODE`
    (it changed the size on Razr).
-3. **Compiler / kcfi:** `llvm-readelf -p .comment stock.ko` (ours: Ubuntu clang 19.1.1). Compare `llvm-nm stock.ko | grep -c __cfi_`
-   with ours; zero on either side is a red flag. Codegen differences are only settled by step 1 showing no CRC mismatch.
-4. **IPA shim:** `llvm-nm -u stock.ko | grep outstanding`. Absent: the shim is irrelevant (symbol appears only in `only_in_b`).
-   Present: its CRC in the diff must match, otherwise the shim struct is wrong.
-5. **Missing-CRC symbols** (`cnss2`, `ipa_*`; see risk 4): in the diff, list which of them are in `only_in_a`/`only_in_b`, and read the
-   first `insmod` log for "no symbol version" messages.
-6. **Wondertap:** `strings stock.ko | grep -i wonder`.
+3. **Compiler / kcfi:** `llvm-readelf -p .comment stock.ko` (CI builds use Android clang 19.0.1 r536225, matching stock). Compare
+   `llvm-nm stock.ko | grep -c __cfi_` with ours; zero on either side is a red flag. Codegen differences are only settled by step 1
+   showing no CRC mismatch.
+4. **IPA shim:** `llvm-nm -u stock.ko | grep outstanding`. Stock imports `ipa_wdi_get_outstanding_buffers` (`0x736eca7b`, matched
+   via `vendor_exports.json`).
+5. **Missing-CRC symbols** (`qmi_*`, `qcom_*`; see risk 4): review `only_in_a`/`only_in_b` in the diff, and read the first `insmod`
+   log for any "no symbol version" messages.
+6. **Wondertap:** `strings stock.ko | grep -i wonder` (already verified absent on stock `nezha`).
 
 ## What remains (all on-device / local, none done)
 
