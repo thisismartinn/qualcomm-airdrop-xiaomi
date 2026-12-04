@@ -22,8 +22,8 @@ WLAN_URL="${WLAN_URL:-https://github.com/MiCode/vendor_qcom_opensource_wlan}"
 WLAN_REF="${WLAN_REF:-ef048ab4bb4c0279eab6658e92a0db0e03705b57}"   # shuntian-x-oss, driver 5.2.1.146N
 XKERN_URL="${XKERN_URL:-https://github.com/MiCode/Xiaomi_Kernel_OpenSource}"
 XKERN_BRANCH="${XKERN_BRANCH:-popsicle-w-oss}"                       # Xiaomi 17/17 Pro/17 Pro Max (canoe) kernel config only
-ACK_URL="${ACK_URL:-https://github.com/aosp-mirror/kernel_common}"
-ACK_BRANCH="${ACK_BRANCH:-android16-6.12-lts}"                       # 6.12.53; device is 6.12.69 (relabelled)
+ACK_URL="${ACK_URL:-https://android.googlesource.com/kernel/common}"
+ACK_BRANCH="${ACK_BRANCH:-android16-6.12-2026-03}"                  # exact 6.12.69 ACK branch
 ACK_SUBLEVEL="${ACK_SUBLEVEL:-69}"
 LOCALVERSION_STR="${LOCALVERSION_STR:--android16-6-4k}"
 XSOC_BRANCH="${XSOC_BRANCH:-shuntian-x-oss}"                         # vendor soc-repo headers (Android 17 Xiaomi kernel overlay)
@@ -49,11 +49,12 @@ stage_fetch() {
   [[ -d $SRC/xsoc/.git ]] || git clone --depth 1 -b "$XSOC_BRANCH" "$XKERN_URL" "$SRC/xsoc"
   [[ -d $SRC/dataipa/.git ]] || git clone --depth 1 -b "$IPA_TAG" "$IPA_URL" "$SRC/dataipa"
   if [[ ! -d $ACK/.git ]]; then
-    git clone --filter=blob:none --no-checkout --single-branch -b "$ACK_BRANCH" "$ACK_URL" "$ACK"
+    git clone --depth 1 --single-branch -b "$ACK_BRANCH" "$ACK_URL" "$ACK"
+  else
+    git -C "$ACK" fetch -q --depth 1 origin "$ACK_BRANCH"
+    git -C "$ACK" checkout -q -f FETCH_HEAD
   fi
-  git -C "$ACK" fetch -q origin "$ACK_BRANCH"
-  git -C "$ACK" checkout -q -f "origin/$ACK_BRANCH"
-  # Relabel to the device's SUBLEVEL so vermagic matches (source is older; see docs/NEZHA.md).
+  # Ensure SUBLEVEL matches the device (android16-6.12-2026-03 is already 69).
   sed -i "s/^SUBLEVEL = .*/SUBLEVEL = $ACK_SUBLEVEL/" "$ACK/Makefile"
   git -C "$ACK" update-index --assume-unchanged Makefile
   ln -sfn ../qca-wifi-host-cmn "$SRC/wlan/qcacld-3.0/cmn"
@@ -66,13 +67,14 @@ stage_fetch() {
 }
 
 stage_kernel() {
-  "${MK[@]}" gki_defconfig
-  for b in canoe_perf popsicle_perf; do python3 "$REPO_ROOT/scripts/build/bzl_to_config.py" "$SRC/xkern/configs/$b.bzl"; done > "$WORK_DIR/canoe_perf.fragment"
+  local DEV_CFG="$REPO_ROOT/artifacts/nezha-stock/device_config.gz"
   cat > "$WORK_DIR/nezha.extra.fragment" <<EOF
 # CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_LOCALVERSION="$LOCALVERSION_STR"
 # CONFIG_MODULE_SIG_ALL is not set
 # CONFIG_MODULE_SIG_FORCE is not set
+# CONFIG_MODULE_SIG_PROTECT is not set
+CONFIG_MODULE_SIG_PROTECT_LIST=""
 # CONFIG_DEBUG_INFO_BTF is not set
 # CONFIG_DEBUG_INFO_BTF_MODULES is not set
 # CONFIG_TRIM_UNUSED_KSYMS is not set
@@ -80,21 +82,37 @@ CONFIG_UNUSED_KSYMS_WHITELIST=""
 CONFIG_NL80211_TESTMODE=y
 CONFIG_CFG80211=m
 EOF
-  cp "$KOUT/.config" "$KOUT/.config.gki"
-  "$ACK/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config.gki" \
-      "$WORK_DIR/canoe_perf.fragment" "$WORK_DIR/nezha.extra.fragment" >/dev/null
+  if [[ -f "$DEV_CFG" ]]; then
+    zcat "$DEV_CFG" > "$KOUT/.config.base"
+    "$ACK/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config.base" \
+        "$WORK_DIR/nezha.extra.fragment" >/dev/null
+  else
+    "${MK[@]}" gki_defconfig
+    for b in canoe_perf popsicle_perf; do python3 "$REPO_ROOT/scripts/build/bzl_to_config.py" "$SRC/xkern/configs/$b.bzl"; done > "$WORK_DIR/canoe_perf.fragment"
+    cp "$KOUT/.config" "$KOUT/.config.base"
+    "$ACK/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config.base" \
+        "$WORK_DIR/canoe_perf.fragment" "$WORK_DIR/nezha.extra.fragment" >/dev/null
+  fi
   "${MK[@]}" olddefconfig
   "${MK[@]}" syncconfig
   "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
-  # vmlinux provides the exported-symbol CRCs; cfg80211.ko is a module dependency of the wlan driver.
+  # vmlinux provides the exported-symbol CRCs; vendor modules (cfg80211/cnss2/ipam/cnss_*) come from vendor_exports.json.
   "${MK[@]}" -j"$JOBS" vmlinux modules_prepare
-  # one invocation, -j1: modpost must see rfkill and cfg80211 together, and parallel jobs raced here in CI
-  "${MK[@]}" -j1 net/rfkill/rfkill.ko net/wireless/cfg80211.ko
-  stage_platform
+  stage_vendor_symvers
 }
 
-# cnss_utils / cnss_nl / cnss_prealloc come from the wlan platform repo; building them gives the
-# CRCs of the symbols the wlan driver imports from them (best effort; cnss2/ipam/etc. not covered).
+# Generate KBUILD_EXTRA_SYMBOLS from the stock device's vendor module exports (cfg80211, cnss2, ipam, cnss_*).
+stage_vendor_symvers() {
+  local VEXP="$REPO_ROOT/artifacts/nezha-stock/vendor_exports.json"
+  if [[ -f "$VEXP" ]]; then
+    python3 "$REPO_ROOT/scripts/build/nezha_vendor_symvers.py" "$VEXP" "$WORK_DIR/vendor.symvers" \
+      cfg80211 cnss2 ipam cnss_utils cnss_nl cnss_prealloc
+  else
+    : > "$WORK_DIR/vendor.symvers"
+  fi
+}
+
+# Optional fallback: build cnss_utils / cnss_nl / cnss_prealloc from source when vendor_exports.json is absent.
 stage_platform() {
   local P="$WORK_DIR/platform"
   rm -rf "$P"; mkdir -p "$P"; git -C "$SRC/wlan" archive HEAD platform | tar -x -C "$P"
@@ -127,6 +145,7 @@ PY
 gen_and_make() {  # $1=src root containing qcacld-3.0
   local root="$1"
   prepare_ipa_inc
+  [[ -f "$WORK_DIR/vendor.symvers" ]] || stage_vendor_symvers
   python3 "$REPO_ROOT/scripts/build/gen_ddk_kbuild.py" \
     --qcacld-dir "$root/qcacld-3.0" --kernel-src "$ACK" --kernel-out "$KOUT" \
     --wlan-platform-inc "$SRC/wlan/platform/inc" \
@@ -134,7 +153,7 @@ gen_and_make() {  # $1=src root containing qcacld-3.0
     --kernel-version "6.12.$ACK_SUBLEVEL" --target canoe --variant gki --chipset peach-v2 \
     --extra-cflag="-I$SRC/xsoc/include" --extra-cflag="-I$SRC/xsoc/include/uapi" \
     --disable-panic-on-bug ${GEN_ARGS:-}
-  "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$WORK_DIR/platform.symvers" -j"$JOBS" modules
+  "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$WORK_DIR/vendor.symvers" -j"$JOBS" modules
 }
 
 finish() {  # $1=root $2=out name

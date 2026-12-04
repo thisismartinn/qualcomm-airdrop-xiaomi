@@ -39,6 +39,10 @@ jobs:
           WORK_DIR: ${{ github.workspace }}/work-nezha
           OUT_DIR: ${{ github.workspace }}/out
         run: scripts/build/build_nezha.sh
+      - name: Check ABI vs stock
+        run: |
+          scripts/nezha/check_vs_stock.sh out/qca_cld3_peach_v2-awdl.abi.json | tee out/abi_diff.json || true
+          python3 -c 'import json; d=json.load(open("out/abi_diff.json")); print("ABI_COMPAT:", d["abi_compatible_by_these_checks"], "CRC_MISMATCH:", d["crc_mismatch_count"], "ONLY_IN_A:", len(d["only_in_a"]), "ONLY_IN_B:", len(d["only_in_b"]))'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
