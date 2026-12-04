@@ -185,10 +185,14 @@ stage_baseline() {
 stage_awdl() {
   rm -rf "$WORK_DIR/awdl"; mkdir -p "$WORK_DIR/awdl"
   git -C "$SRC/wlan" archive HEAD | tar -x -C "$WORK_DIR/awdl"
+  # Isolate from parent repo .git (otherwise git apply inside $GITHUB_WORKSPACE/work-nezha/awdl silently skips all hunks!).
+  git -C "$WORK_DIR/awdl" init -q
   # patches/nezha/*.patch are relative to the wlan repo root (a/qcacld-3.0/..., a/qca-wifi-host-cmn/...)
   for p in "$REPO_ROOT"/patches/nezha/*.patch; do
-    (cd "$WORK_DIR/awdl" && git apply --whitespace=nowarn "$p") || { echo "PATCH FAILED: $p"; exit 1; }
+    git -C "$WORK_DIR/awdl" apply --whitespace=nowarn "$p" || { echo "PATCH FAILED: $p"; exit 1; }
   done
+  grep -q 'wlan_hdd_awdl.h' "$WORK_DIR/awdl/qcacld-3.0/core/hdd/src/wlan_hdd_main.c" \
+    || { echo "ERROR: patches/nezha did not apply to wlan_hdd_main.c" >&2; exit 1; }
   ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/awdl/qcacld-3.0/cmn"
   ln -sfn ../fw-api "$WORK_DIR/awdl/qcacld-3.0/api"
   gen_and_make "$WORK_DIR/awdl" --config-override CONFIG_FEATURE_MONITOR_MODE_SUPPORT=y
