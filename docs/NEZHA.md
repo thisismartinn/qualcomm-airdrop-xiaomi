@@ -112,6 +112,32 @@ that is likely the vendor-native route behind other phones' "native" support, an
 7. `MODULE_SIG=y`: the `.ko` is unsigned; fine only because signing is not forced.
 8. Hashes depend on the toolchain and paths; the release's `SHA256SUMS` is authoritative for what CI built.
 
+## Checking the open differences (local, with the stock module)
+
+Run these against your stock `qca_cld3_peach_v2.ko`. Any CRC mismatch (step 1) means **do not load**.
+
+1. **ABI diff** (CRCs, vermagic, ops sizes, `struct module` size):
+   ```bash
+   python3 scripts/build/nezha_abi_dump.py stock/qca_cld3_peach_v2.ko --out stock.abi.json
+   python3 scripts/build/nezha_abi_dump.py --diff stock.abi.json qca_cld3_peach_v2-awdl.abi.json
+   ```
+   Built values to compare: `wlan_hdd_cfg80211_ops` 1048 B, `net_device_ops` 720 B, `struct module` 1600 B.
+   Without the script: `llvm-nm -S stock/qca_cld3_peach_v2.ko | grep -E 'wlan_hdd_cfg80211_ops|wlan_drv_ops|pld_pcie_ops'` (size is hex; 1048 = `0x418`).
+2. **Device kernel struct sizes** (only if the device kernel exposes BTF):
+   ```bash
+   adb shell su -c 'cat /sys/kernel/btf/vmlinux' > vmlinux.btf
+   pahole -C cfg80211_ops,net_device_ops,wiphy,net_device vmlinux.btf
+   ```
+   Compare with `build_kernel_structs.sizes` in our JSON. If `cfg80211_ops` differs, check `zcat /proc/config.gz | grep NL80211_TESTMODE`
+   (it changed the size on Razr).
+3. **Compiler / kcfi:** `llvm-readelf -p .comment stock.ko` (ours: Ubuntu clang 19.1.1). Compare `llvm-nm stock.ko | grep -c __cfi_`
+   with ours; zero on either side is a red flag. Codegen differences are only settled by step 1 showing no CRC mismatch.
+4. **IPA shim:** `llvm-nm -u stock.ko | grep outstanding`. Absent: the shim is irrelevant (symbol appears only in `only_in_b`).
+   Present: its CRC in the diff must match, otherwise the shim struct is wrong.
+5. **Missing-CRC symbols** (`cnss2`, `ipa_*`; see risk 4): in the diff, list which of them are in `only_in_a`/`only_in_b`, and read the
+   first `insmod` log for "no symbol version" messages.
+6. **Wondertap:** `strings stock.ko | grep -i wonder`.
+
 ## What remains (all on-device / local, none done)
 
 1. **Device ABI check.** On the Mac, with the stock module:
