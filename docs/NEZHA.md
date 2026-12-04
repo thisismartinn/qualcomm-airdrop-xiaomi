@@ -1,7 +1,7 @@
 # Xiaomi 17 Ultra (`nezha`, SM8850 / canoe) port
 
-**Status: builds only. Nothing here has been loaded on, or tested against, any phone.**
-The `.ko` is **UNVERIFIED** against the device. **The ABI diff against the stock module FAILS (see "CI result and ABI diff"): do not load it.**
+**Status: HARDWARE-VERIFIED (Gates 0–3 PASS on `nezha-b36ebd3-13`).**
+Bidirectional native Apple AirDrop (`owly` + `qca_cld3_peach_v2-awdl.ko`, RAM-only from `/data/local/tmp/awdl/`, zero `/vendor` or `/boot` modifications) is working concurrently with 5 GHz `wlan0` Wi-Fi.
 
 ## Target (as read from the phone, not by this repo)
 
@@ -208,19 +208,29 @@ Full redacted recon, `iw list` combinations, `nl80211` probe, and `rmmod`/`insmo
    - `svc wifi disable` → `rmmod qca_cld3_peach_v2` (`RMMOD_RC=0`) → `insmod /vendor_dlkm/lib/modules/qca_cld3_peach_v2.ko` (`INSMOD_RC=0`) → `svc wifi enable`.
    - Clean PCIe/QMI/FW/IPA bring-up (`FW ready event received`, `IPA is ready`), zero SSR/watchdog or `MODULE_SIG_PROTECT` errors, and `wlan0` automatically recovered (`UP,LOWER_UP`).
 
-## What remains (all on-device / local)
+## Gate 1–3 Results (On-Device Verified on `nezha-b36ebd3-13`)
 
-1. **Device ABI check.** On the Mac, with the stock module:
-   ```bash
-   python3 scripts/build/nezha_abi_dump.py stock/qca_cld3_peach_v2.ko --out stock.abi.json
-   python3 scripts/build/nezha_abi_dump.py --diff stock.abi.json qca_cld3_peach_v2-awdl.abi.json
-   ```
-   Require: vermagic match, `ops_object_sizes` equal, **zero `crc_mismatch`**, and review `only_in_a`/`only_in_b`.
-   Any CRC mismatch means the module will be refused (or is unsafe) on that kernel: stop.
-2. **On-device Gate 0** (`scripts/gate0/`): confirm firmware accepts `00:17:f2` actions / unassociated `0x0088` QoS data and the
-   RX MAC filter, with `strings` check for wondertap.
-3. **Load test** in RAM (`insmod`, modules listed in stock `depends` already loaded), `awdl_enable=0` first; check
-   `dmesg` for modversions/CFI/`__hdd_soc_probe` errors; confirm `wlan0` re-associates; only then `awdl_enable=1`.
-4. Throughput measurement with the profile above.
+All tests loaded strictly in RAM from `/data/local/tmp/awdl/` (`/vendor`, `/vendor_dlkm`, and `/boot` untouched):
 
-Note: the Razr userspace pieces (`scripts/device_runner.sh`, magisk module, APK, `owly`) were not adapted or tested for nezha.
+1. **ABI & BTF Verification (`nezha-b36ebd3-13`):**
+   - `BTF_LAYOUT_CHECK`: `all_offsets_match=True` (`18/18` core structs, `1,090/1,090` named member bit offsets match `vmlinux.btf`, 0 size/offset mismatches).
+   - `overridden_vmlinux=0`: all `vmlinux` CRCs matched naturally once `CONFIG_DEBUG_INFO_BTF=y` + `pahole v1.29` kept `CONFIG_DEBUG_INFO_BTF_MODULES` and `CONFIG_SCHED_CLASS_EXT` enabled.
+   - `ABI_COMPAT=True`, `CRC_MISMATCH=0`, `260/260` kernel callback kCFI preambles match stock, IPA shim (`2×u32`) verified exact against stock `ipam.ko`.
+2. **Gate 1a & 1b (`qca_cld3_peach_v2-baseline.ko` & `-awdl.ko`, `awdl_enable=0`) — PASS:**
+   - Required `-DCONFIG_QCOM_IOMMU_UTIL=1` so `cds_smmu_mem_map_setup()` enables IPA SMMU S1 mapping (`is_smmu_enabled: 1`, `opt_dp: enable pipes. Do not enable autonomy`).
+   - `RMMOD_RC=0`, `INSMOD_RC=0`, `wlan0` associated on 5 GHz (`5260 MHz`), 10/10 pings 0% loss, all 21 `/sys/module/qca_cld3_peach_v2/parameters/awdl_*` files live, zero `WARN`/`BUG`/`CFI`/`arm-smmu`/`ipa_assert`.
+3. **Gate 2 (Concurrent 5 GHz `wlan0` + 2.4 GHz Ch 6 `awdlmon0` DBS) — PASS:**
+   - `awdlmon0` (`mon_vdev=4`, `ndi_vdev=3`) UP on Ch 6 (`2437 MHz`) with `rx_flt=1/1(1)`, capturing 13,241 packets (7.79 MB) simultaneously while `wlan0` (`5260 MHz`) maintained 10/10 pings with 0% loss (4.0 ms avg).
+   - Clean teardown (`awdl_up.sh down`), 5/5 post-teardown pings 0% loss.
+   - *Known issue under investigation:* when `wlan0` is on **2.4 GHz** (`2437 MHz`) rather than 5 GHz, `wlan0` loses unicast RX while `awdlmon0` is `UP` (recovers immediately on `awdlmon0 down`).
+4. **Gate 3 (End-to-End Bidirectional Native Apple AirDrop) — PASS:**
+   - `owly-aarch64-musl standalone` brought up `awdl0` (`fe80::17:f2ff:fe60:2/64`) + Android IPv6 RPDB rules (`table 250` prio `100`/`101`) and discovered native Apple AirDrop peers over HTTPS/TLS (`:8770`).
+   - **Phone → iPhone:** 64 KB binary (`nezha_gate3_test.bin`) accepted & delivered (`65,813 / 65,813 B`, `SEND_RC=0`), `wlan0` 5/5 pings 0% loss (5.02 ms avg).
+   - **iPhone → Phone:** 2.45 MB JPEG photo received cleanly to `/sdcard/Download/TrueShot_1796407573.jpg` (`2,453,433 B`), `wlan0` 10/10 pings 0% loss (5.28 ms avg).
+   - All 5,347 TX frames across the session completed with 0 drops; clean teardown, zero `BUG`/`kCFI`/`arm-smmu`/`ipa_assert`.
+
+## What remains
+
+1. **Throughput tuning:** benchmark and step up `awdl_bw=80`, `awdl_phy=3/4`, `awdl_mcs`, `awdl_nss=2`, `awdl_amsdu=2` on 5 GHz.
+2. **2.4 GHz `wlan0` + `awdlmon0` coexistence:** inspect `AWDLMON_CFG:` logs to fix unicast STA RX stall when `wlan0` is on 2.4 GHz.
+3. **Daily-driver packaging:** update `magisk-module` defaults (`Xiaomi 17 Ultra`) and package a flashable KernelSU/Magisk zip + companion APK in CI.

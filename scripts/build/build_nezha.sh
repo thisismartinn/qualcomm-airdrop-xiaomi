@@ -157,6 +157,7 @@ gen_and_make() {  # $1=src root containing qcacld-3.0, remaining args passed to 
   local root="$1"; shift
   prepare_ipa_inc
   [[ -f "$WORK_DIR/vendor.symvers" ]] || stage_vendor_symvers
+  [[ -x "$KOUT/tools/bpf/resolve_btfids/resolve_btfids" ]] || "${MK[@]}" -j"$JOBS" tools/bpf/resolve_btfids
   python3 "$REPO_ROOT/scripts/build/gen_ddk_kbuild.py" \
     --qcacld-dir "$root/qcacld-3.0" --kernel-src "$ACK" --kernel-out "$KOUT" \
     --wlan-platform-inc "$SRC/wlan/platform/inc" \

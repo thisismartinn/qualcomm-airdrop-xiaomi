@@ -15,7 +15,7 @@
 | Device | SoC / Wi-Fi Chip | OS / Kernel | Status | Notes |
 |---|---|---|---|---|
 | **Motorola Razr 60 Ultra** (`leap_geuw`) | SM8750 / WCN7851 (`peach_v2`) | Android 15 (`6.6.46`) | ✅ Working | [Prebuilt v1.0.0 release](../../releases) |
-| **Xiaomi 17 Ultra** (`nezha`) | SM8850 / WCN7851 (`peach_v2`) | HyperOS 4 / Android 16 (`6.12.69`) | 🚧 WIP (`nezha-port`) | Builds in CI; ABI CRC parity in progress — see [`docs/NEZHA.md`](docs/NEZHA.md) |
+| **Xiaomi 17 Ultra** (`nezha`) | SM8850 / WCN7851 (`peach_v2`) | HyperOS 4 / Android 16 (`6.12.69`) | ✅ Working | Bidirectional AirDrop verified on `nezha-port` (`nezha-b36ebd3-13`, 5 GHz `wlan0` + Ch 6 `awdlmon0` DBS) — see [`docs/NEZHA.md`](docs/NEZHA.md) |
 | *Your Qualcomm phone* | *WCN6855 / WCN7850 / WCN7851 (`qcacld-3.0`)* | *Android 13–16* | 🧪 Untested | **Run Gate 0 below & PR your device!** |
 
 ### 2-Minute Gate 0 Quickstart (Firmware Feasibility Check)
@@ -86,12 +86,12 @@ scripts/build/build_android_apk.sh
 scripts/build/package_magisk_module.sh
 ```
 
-**Xiaomi 17 Ultra (`nezha`, WIP on `nezha-port`):**
+**Xiaomi 17 Ultra (`nezha`, `nezha-port`):**
 ```sh
 scripts/build/build_nezha.sh                                # builds 6.12.69 ref kernel + baseline/awdl .ko (patches/nezha/)
-scripts/nezha/check_vs_stock.sh out/qca_cld3_peach_v2-awdl.abi.json  # must show 0 CRC mismatches before loading
+scripts/nezha/check_vs_stock.sh out/qca_cld3_peach_v2-awdl.abi.json  # verifies 0 CRC mismatches before loading
 ```
-See [`docs/NEZHA.md`](docs/NEZHA.md) and [`docs/NEZHA-CHECKS.md`](docs/NEZHA-CHECKS.md) for current ABI status, vendor symbol CRCs, and on-device bringup steps. Do **not** load a `.ko` until `check_vs_stock.sh` reports `crc_mismatch_count: 0`.
+See [`docs/NEZHA.md`](docs/NEZHA.md) and [`docs/NEZHA-CHECKS.md`](docs/NEZHA-CHECKS.md) for verified Gate 0–3 receipts, BTF struct-offset checks, and RAM-only usage.
 
 ---
 
