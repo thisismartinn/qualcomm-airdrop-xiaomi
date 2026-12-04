@@ -322,7 +322,9 @@ object AirDropController {
             else -> ""
         }
         val quotedFiles = filePaths.joinToString(" ") { shellQuote(it) }
-        val res = runCtl("send $targetArgs -- $quotedFiles", timeoutMs = 120_000L)
+        val totalBytes = filePaths.sumOf { p -> runCatching { File(p).length() }.getOrDefault(0L) }
+        val timeoutMs = ((totalBytes / 30_000L) * 1000L + 60_000L).coerceIn(180_000L, 1_800_000L)
+        val res = runCtl("send $targetArgs -- $quotedFiles", timeoutMs = timeoutMs)
         return parseSendResult(res)
     }
 

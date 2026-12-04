@@ -156,6 +156,17 @@ check_auto_off() {
       fi
     fi
 
+    # Never auto-off while an outgoing send is active; reset idle timer
+    if [ -f "$RUN_DIR/send.active" ]; then
+      spid="$(cat "$RUN_DIR/send.active" 2>/dev/null | tr -cd '0-9')"
+      if [ -n "$spid" ] && kill -0 "$spid" 2>/dev/null; then
+        discoverable_since="$NOW_SECS"
+        return 0
+      else
+        rm -f "$RUN_DIR/send.active" 2>/dev/null || true
+      fi
+    fi
+
     elapsed=$((NOW_SECS - discoverable_since))
     if [ "$DISCOVERABLE_TIMEOUT_SECS" -gt 0 ] && [ "$elapsed" -ge "$DISCOVERABLE_TIMEOUT_SECS" ]; then
       echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] auto-off: idle discoverable for ${elapsed}s (>= ${DISCOVERABLE_TIMEOUT_SECS}s); running set-mode off"

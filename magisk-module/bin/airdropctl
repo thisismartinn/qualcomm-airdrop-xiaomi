@@ -563,6 +563,8 @@ cmd_send() {
   fi
 
   out_file="$RUN_DIR/send.out.$$"
+  send_active_file="$RUN_DIR/send.active"
+  echo "$$" > "$send_active_file" 2>/dev/null || true
   rc=0
   if [ -n "$target_url" ]; then
     if [ -n "$target_mac" ]; then
@@ -587,9 +589,23 @@ cmd_send() {
         "$OWLY_BIN" send --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$secs" "$@" > "$out_file" 2>&1 || rc=$?
     fi
   fi
+  rm -f "$send_active_file"
 
   output="$(cat "$out_file" 2>/dev/null)"
+  {
+    printf '%s [send] rc=%d mac=%s to=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$rc" "$target_mac" "$target_name"
+    [ -n "$output" ] && printf '%s\n' "$output"
+  } >> "$RUN_DIR/send.log" 2>/dev/null || true
   rm -f "$out_file"
+
+  if [ "$rc" -ne 0 ]; then
+    last_line="$(printf '%s\n' "$output" | grep -v '^[[:space:]]*$' | tail -n 1)"
+    set_error "Send failed (rc=$rc): ${last_line:-no output}"
+    printf '%s [airdropctl] send failed (rc=%d mac=%s): %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$rc" "$target_mac" "${last_line:-no output}" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+    write_state
+  else
+    clear_error
+  fi
 
   if [ "$ephemeral" = "1" ] && [ ! -f "$EPHEMERAL_FLAG" ] && [ "$RECEIVE_MODE" = "off" ]; then
     stop_pidfile "$RUN_DIR/standalone.pid"
