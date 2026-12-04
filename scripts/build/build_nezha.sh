@@ -97,8 +97,11 @@ EOF
   "${MK[@]}" olddefconfig
   "${MK[@]}" syncconfig
   "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
-  # vmlinux provides the exported-symbol CRCs; vendor modules (cfg80211/cnss2/ipam/cnss_*) come from vendor_exports.json.
+  # vmlinux provides the exported-symbol CRCs; building rfkill.ko triggers modpost to emit
+  # KOUT/Module.symvers (all vmlinux CRCs, without ACK's cfg80211.ko which comes from vendor_exports.json).
   "${MK[@]}" -j"$JOBS" vmlinux modules_prepare
+  "${MK[@]}" -j1 net/rfkill/rfkill.ko
+  [[ -s "$KOUT/Module.symvers" ]] || { echo "ERROR: $KOUT/Module.symvers missing or empty" >&2; exit 1; }
   stage_vendor_symvers
 }
 
