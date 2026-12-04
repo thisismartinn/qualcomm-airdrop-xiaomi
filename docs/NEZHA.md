@@ -188,7 +188,27 @@ Run these against your stock `qca_cld3_peach_v2.ko`. Any CRC mismatch (step 1) m
    log for any "no symbol version" messages.
 6. **Wondertap:** `strings stock.ko | grep -i wonder` (already verified absent on stock `nezha`).
 
-## What remains (all on-device / local, none done)
+## Gate 0 Results (On-Device Verified)
+
+Full redacted recon, `iw list` combinations, `nl80211` probe, and `rmmod`/`insmod` logs are recorded in
+`artifacts/nezha-stock/gate0_nezha_recon.txt`.
+
+1. **ADB & Root:** `uid=0(root)` (`u:r:ksu:s0`), kernel `6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k`
+   (`ro.build.fingerprint=Xiaomi/nezha/nezha:17/CP2A.260605.016/OS4.0.7.0.XPACNXM:user/release-keys`, `SM8850` / `canoe`).
+2. **Stock Module & Firmware:**
+   - `/vendor_dlkm/lib/modules/qca_cld3_peach_v2.ko` (`21411008` B, SHA-256 `202977cadf13b330a21838f3dd222cb0886eb0649d705937a778d7da69085f75`).
+   - `vermagic`: `6.12.69-android16-6-4k SMP preempt mod_unload modversions aarch64`, `built_with: DDK`.
+   - PCIe device `0x110e`, firmware `/vendor/firmware_mnt/image/peach/amss20.bin`, regdb `peach/regdb_xiaomi.bin` (24278 B), BDF `peach/bd_p1.elf` (125280 B), INI `/vendor/etc/wifi/peach_v2/WCNSS_qcom_cfg.ini`.
+   - `iw` and `tcpdump` present in `/system/bin/`; `python3` not installed.
+   - `iw list` confirms concurrent `managed` + `NAN` + `P2P-client`/`P2P-GO` (`total <= 3, #channels <= 3`), `managed` + `AP` + `NAN` (`total <= 3, #channels <= 3`), and `monitor <= 2`.
+3. **Safe `nl80211` Probe (`scripts/gate0/nl80211_safe_probe.rs`, static `aarch64-unknown-linux-musl`):**
+   - `--mode list`: enumerated `wlan0` (`ifindex=40`, `managed`, 2437 MHz), `p2p0` (`managed`), `p2p1` (`P2P-device`), `wifi-aware0` (`NAN`).
+   - `--iface wlan0 --mode action --freqs 5220,5745,2437 --count 10`: `0/10` on all 3 channels with `ERR 107 (ENOTCONN)` and zero driver errors/panics — confirming stock `cfg80211` blocks unassociated category-127 Action frames (`00:25:00:ff:94:73`) on managed `wlan0` at the host check.
+4. **Stock `rmmod` / `insmod` Lifecycle (RAM-only):**
+   - `svc wifi disable` → `rmmod qca_cld3_peach_v2` (`RMMOD_RC=0`) → `insmod /vendor_dlkm/lib/modules/qca_cld3_peach_v2.ko` (`INSMOD_RC=0`) → `svc wifi enable`.
+   - Clean PCIe/QMI/FW/IPA bring-up (`FW ready event received`, `IPA is ready`), zero SSR/watchdog or `MODULE_SIG_PROTECT` errors, and `wlan0` automatically recovered (`UP,LOWER_UP`).
+
+## What remains (all on-device / local)
 
 1. **Device ABI check.** On the Mac, with the stock module:
    ```bash
