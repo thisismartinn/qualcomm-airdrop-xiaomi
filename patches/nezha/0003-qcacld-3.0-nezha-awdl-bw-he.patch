@@ -1,0 +1,120 @@
+diff --git a/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h b/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
+index dc45f1b..a3c639b 100644
+--- a/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
++++ b/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
+@@ -23,6 +23,7 @@ int wma_awdl_rx_filter_clear(uint8_t vdev_id);
+ bool awdl_rx_filter_reply(struct wlan_objmgr_psoc *psoc,
+ 			  uint32_t vdev_id, uint32_t status);
+ void wma_awdl_bridge_get_stats(char *buf, size_t len);
++uint32_t hdd_awdl_get_bw_mhz(void);
+ 
+ /* HDD concurrent AWDL + DP monitor coexist flags (core/hdd/src/wlan_hdd_awdl.h) */
+ bool hdd_awdl_mon_coexist_owned(void);
+diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h b/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
+index 6a991d6..53adf1a 100644
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
+@@ -100,6 +100,19 @@ static void hdd_awdl_restore_other_bss_flags(struct hdd_context *hdd_ctx)
+ 		hdd_awdl_saved_mon_flags);
+ }
+ 
++/* Monitor/NDI channel width for the current AWDL frequency (20 MHz on 2.4 GHz). */
++static enum phy_ch_width hdd_awdl_ch_width(uint32_t freq)
++{
++	if (freq < 3000)
++		return CH_WIDTH_20MHZ;
++	switch (hdd_awdl_get_bw_mhz()) {
++	case 40:  return CH_WIDTH_40MHZ;
++	case 80:  return CH_WIDTH_80MHZ;
++	case 160: return CH_WIDTH_160MHZ;
++	default:  return CH_WIDTH_20MHZ;
++	}
++}
++
+ static int hdd_awdl_arm_tx_and_filter(struct hdd_adapter *mon_adapter)
+ {
+ 	struct hdd_adapter *ndi = hdd_awdl_ndi_adapter;
+@@ -216,7 +229,7 @@ static void hdd_awdl_on_mon_open(struct hdd_adapter *adapter)
+ 	ctx = WLAN_HDD_GET_MONITOR_CTX_PTR(adapter->deflink);
+ 	if (ctx) {
+ 		ctx->freq = freq;
+-		ctx->bandwidth = CH_WIDTH_20MHZ;
++		ctx->bandwidth = hdd_awdl_ch_width(freq);
+ 		ctx->phy_mode = hdd_cfg_xlate_to_csr_phy_mode(eHDD_DOT11_MODE_11n);
+ 		ret = wlan_hdd_set_mon_chan(adapter);
+ 		if (ret)
+@@ -459,7 +472,7 @@ static int hdd_awdl_freq_set(const char *val, const struct kernel_param *kp)
+ 			ctx = WLAN_HDD_GET_MONITOR_CTX_PTR(mon->deflink);
+ 			if (ctx) {
+ 				ctx->freq = freq;
+-				ctx->bandwidth = CH_WIDTH_20MHZ;
++				ctx->bandwidth = hdd_awdl_ch_width(freq);
+ 				ret = wlan_hdd_set_mon_chan(mon);
+ 			}
+ 			osif_vdev_sync_trans_stop(sync);
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+index b3481da..fffb662 100644
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -25,7 +25,8 @@
+ 
+ /* Runtime-tunable TX parameters */
+ static unsigned int awdl_rate_mbps = 6;
+-static unsigned int awdl_phy;		/* 0=OFDM, 2=HT, 3=VHT */
++static unsigned int awdl_phy;		/* 0=OFDM, 2=HT, 3=VHT, 4=HE */
++static unsigned int awdl_bw = 20;	/* TX/monitor bandwidth MHz: 20/40/80/160 */
+ static unsigned int awdl_mcs = 8;
+ static unsigned int awdl_nss = 1;
+ static unsigned int awdl_attempts = 3;
+@@ -81,7 +82,41 @@ module_param_cb(awdl_attempts, &awdl_attempts_ops, &awdl_attempts, 0644);
+ MODULE_PARM_DESC(awdl_attempts, "AWDL unicast WMI TX attempts (1..7, default 3)");
+ 
+ module_param(awdl_phy, uint, 0644);
+-MODULE_PARM_DESC(awdl_phy, "AWDL QoS Data PHY override: 0=OFDM, 2=HT, 3=VHT");
++MODULE_PARM_DESC(awdl_phy, "AWDL QoS Data PHY override: 0=OFDM, 2=HT, 3=VHT, 4=HE");
++
++static int awdl_bw_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int bw;
++	int rc = kstrtouint(val, 0, &bw);
++
++	if (rc)
++		return rc;
++	if (bw != 20 && bw != 40 && bw != 80 && bw != 160)
++		return -EINVAL;
++	WRITE_ONCE(*(unsigned int *)kp->arg, bw);
++	return 0;
++}
++static const struct kernel_param_ops awdl_bw_ops = {
++	.set = awdl_bw_set, .get = awdl_uint_get,
++};
++module_param_cb(awdl_bw, &awdl_bw_ops, &awdl_bw, 0644);
++MODULE_PARM_DESC(awdl_bw, "AWDL channel/TX bandwidth in MHz: 20 (default), 40, 80, 160 (5 GHz only)");
++
++uint32_t hdd_awdl_get_bw_mhz(void)
++{
++	return READ_ONCE(awdl_bw);
++}
++
++/* WMI tx_send_params.bw_mask: bit2=20, bit3=40, bit4=80, bit5=160 MHz */
++static unsigned int awdl_tx_bw_mask(uint32_t freq)
++{
++	switch (freq > 3000 ? READ_ONCE(awdl_bw) : 20) {
++	case 40:  return BIT(3);
++	case 80:  return BIT(4);
++	case 160: return BIT(5);
++	default:  return BIT(2);
++	}
++}
+ module_param(awdl_mcs, uint, 0644);
+ MODULE_PARM_DESC(awdl_mcs, "AWDL QoS Data MCS index when awdl_phy!=0 (0..9)");
+ module_param(awdl_nss, uint, 0644);
+@@ -502,7 +537,7 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 			wma_update_tx_send_params(&mgmt.tx_param, awdl_rate_id());
+ 			mgmt.tx_param.frame_type = WMA_TX_SEND_DATA_TYPE;
+ 			mgmt.tx_param.retry_limit = item->attempts;
+-			mgmt.tx_param.bw_mask = BIT(2); /* 20 MHz */
++			mgmt.tx_param.bw_mask = awdl_tx_bw_mask(item->freq);
+ 			if (phy) {
+ 				mgmt.tx_param.preamble_type = BIT(phy);
+ 				mgmt.tx_param.mcs_mask = BIT(READ_ONCE(awdl_mcs));

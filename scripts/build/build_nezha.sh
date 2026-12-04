@@ -26,6 +26,7 @@ ACK_URL="${ACK_URL:-https://github.com/aosp-mirror/kernel_common}"
 ACK_BRANCH="${ACK_BRANCH:-android16-6.12-lts}"                       # 6.12.53; device is 6.12.69 (relabelled)
 ACK_SUBLEVEL="${ACK_SUBLEVEL:-69}"
 LOCALVERSION_STR="${LOCALVERSION_STR:--android16-6-4k}"
+XSOC_BRANCH="${XSOC_BRANCH:-shuntian-x-oss}"                         # vendor soc-repo headers (Android 17 Xiaomi kernel overlay)
 IPA_URL="${IPA_URL:-https://github.com/MotorolaMobilityLLC/kernel-msm-techpack-dataipa}"
 IPA_TAG="${IPA_TAG:-MMI-V2VL35.42-60-14}"                            # headers only; not Xiaomi's (unavailable)
 
@@ -45,6 +46,7 @@ stage_fetch() {
   git -C "$SRC/wlan" fetch -q origin "$WLAN_REF" 2>/dev/null || git -C "$SRC/wlan" fetch -q origin
   git -C "$SRC/wlan" checkout -q -f "$WLAN_REF"
   [[ -d $SRC/xkern/.git ]] || git clone --depth 1 -b "$XKERN_BRANCH" "$XKERN_URL" "$SRC/xkern"
+  [[ -d $SRC/xsoc/.git ]] || git clone --depth 1 -b "$XSOC_BRANCH" "$XKERN_URL" "$SRC/xsoc"
   [[ -d $SRC/dataipa/.git ]] || git clone --depth 1 -b "$IPA_TAG" "$IPA_URL" "$SRC/dataipa"
   if [[ ! -d $ACK/.git ]]; then
     git clone --filter=blob:none --no-checkout --single-branch -b "$ACK_BRANCH" "$ACK_URL" "$ACK"
@@ -58,6 +60,7 @@ stage_fetch() {
   ln -sfn ../fw-api "$SRC/wlan/qcacld-3.0/api"
   { echo "wlan  $(git -C "$SRC/wlan" rev-parse HEAD)"
     echo "xkern $(git -C "$SRC/xkern" rev-parse HEAD)"
+    echo "xsoc  $(git -C "$SRC/xsoc" rev-parse HEAD)"
     echo "ack   $(git -C "$ACK" rev-parse HEAD)"
     echo "ipa   $(git -C "$SRC/dataipa" rev-parse HEAD)"; } > "$OUT_DIR/sources.txt"
 }
@@ -84,40 +87,58 @@ EOF
   "${MK[@]}" syncconfig
   "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
   # vmlinux provides the exported-symbol CRCs; cfg80211.ko is a module dependency of the wlan driver.
-  "${MK[@]}" -j"$JOBS" vmlinux modules_prepare net/wireless/cfg80211.ko
+  "${MK[@]}" -j"$JOBS" vmlinux modules_prepare net/rfkill/rfkill.ko net/wireless/cfg80211.ko
   stage_platform
 }
 
-# cnss2 & friends come from the wlan platform repo; building them gives us their symbol CRCs.
+# cnss_utils / cnss_nl / cnss_prealloc come from the wlan platform repo; building them gives the
+# CRCs of the symbols the wlan driver imports from them (best effort; cnss2/ipam/etc. not covered).
 stage_platform() {
-  local PLAT="$SRC/wlan/platform"
-  ( cd "$PLAT" && ls; ) >/dev/null
-  echo "platform module symbol build: see build_platform() (best effort)"
-  build_platform || echo "WARN: platform symbols not built; cnss*/ipa CRCs will be missing (UNVERIFIED)"
+  local P="$WORK_DIR/platform"
+  rm -rf "$P"; mkdir -p "$P"; git -C "$SRC/wlan" archive HEAD platform | tar -x -C "$P"
+  P="$P/platform"; : > "$WORK_DIR/platform.symvers"
+  local m d c
+  for m in cnss_utils:CONFIG_CNSS_UTILS cnss_genl:CONFIG_CNSS_GENL cnss_prealloc:CONFIG_WCNSS_MEM_PRE_ALLOC; do
+    d=${m%%:*}; c=${m##*:}
+    "${MK[@]}" M="$P/$d" "$c=m" CONFIG_CNSS_OUT_OF_TREE=y WLAN_PLATFORM_ROOT="$P" \
+      KCPPFLAGS="-DCONFIG_CNSS_OUT_OF_TREE -DCONFIG_WCNSS_MEM_PRE_ALLOC" KBUILD_MODPOST_WARN=1 -j"$JOBS" modules \
+      && cat "$P/$d/Module.symvers" >> "$WORK_DIR/platform.symvers" \
+      || echo "WARN: platform module $d failed; its CRCs will be missing (UNVERIFIED)"
+  done
 }
 
-build_platform() {
-  local PLAT="$SRC/wlan/platform"
-  cat > "$PLAT/Kbuild.nezha" <<'EOF'
-EOF
-  return 1
+# Copy dataipa headers and append the compat shim (see nezha-compat/).
+prepare_ipa_inc() {
+  local dst="$WORK_DIR/ipa-inc"
+  rm -rf "$dst"; mkdir -p "$dst"
+  cp -a "$SRC/dataipa/drivers/platform/msm/include/." "$dst/"
+  python3 - "$dst/linux/ipa_wdi3.h" "$REPO_ROOT/scripts/build/nezha-compat/ipa_wdi_outstanding.h.inc" <<'PY'
+import sys
+p, inc = sys.argv[1:3]
+s = open(p).read()
+marker = "#else /* IS_ENABLED(CONFIG_IPA3) */"
+assert s.count(marker) == 1
+open(p, "w").write(s.replace(marker, open(inc).read() + marker))
+PY
 }
 
 gen_and_make() {  # $1=src root containing qcacld-3.0
   local root="$1"
+  prepare_ipa_inc
   python3 "$REPO_ROOT/scripts/build/gen_ddk_kbuild.py" \
     --qcacld-dir "$root/qcacld-3.0" --kernel-src "$ACK" --kernel-out "$KOUT" \
     --wlan-platform-inc "$SRC/wlan/platform/inc" \
-    --dataipa-inc "$SRC/dataipa/drivers/platform/msm/include" \
+    --dataipa-inc "$WORK_DIR/ipa-inc" \
     --kernel-version "6.12.$ACK_SUBLEVEL" --target canoe --variant gki --chipset peach-v2 \
+    --extra-cflag="-I$SRC/xsoc/include" --extra-cflag="-I$SRC/xsoc/include/uapi" \
     --disable-panic-on-bug ${GEN_ARGS:-}
-  "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 -j"$JOBS" modules
+  "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$WORK_DIR/platform.symvers" -j"$JOBS" modules
 }
 
 finish() {  # $1=root $2=out name
   llvm-strip --strip-debug -o "$OUT_DIR/$2.ko" "$1/qcacld-3.0/qca_cld3_peach_v2.ko"
   python3 "$REPO_ROOT/scripts/build/nezha_abi_dump.py" "$OUT_DIR/$2.ko" \
-    --kernel-out "$KOUT" --out "$OUT_DIR/$2.abi.json"
+    --kernel-out "$KOUT" --debug-ko "$1/qcacld-3.0/qca_cld3_peach_v2.ko" --out "$OUT_DIR/$2.abi.json"
   ( cd "$OUT_DIR" && sha256sum "$2.ko" "$2.abi.json" >> SHA256SUMS )
 }
 
@@ -131,12 +152,9 @@ stage_baseline() {
 stage_awdl() {
   rm -rf "$WORK_DIR/awdl"; mkdir -p "$WORK_DIR/awdl"
   git -C "$SRC/wlan" archive HEAD | tar -x -C "$WORK_DIR/awdl"
+  # patches/nezha/*.patch are relative to the wlan repo root (a/qcacld-3.0/..., a/qca-wifi-host-cmn/...)
   for p in "$REPO_ROOT"/patches/nezha/*.patch; do
-    case "$(basename "$p")" in
-      0001-*) d=qcacld-3.0;; 0002-*) d=qca-wifi-host-cmn;; *) d=qcacld-3.0;;
-    esac
-    git apply --directory="$d" -C1 --unsafe-paths "$p" -C "$WORK_DIR/awdl" 2>/dev/null \
-      || (cd "$WORK_DIR/awdl" && git apply --directory="$d" "$p")
+    (cd "$WORK_DIR/awdl" && git apply --whitespace=nowarn "$p") || { echo "PATCH FAILED: $p"; exit 1; }
   done
   ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/awdl/qcacld-3.0/cmn"
   ln -sfn ../fw-api "$WORK_DIR/awdl/qcacld-3.0/api"
@@ -146,6 +164,7 @@ stage_awdl() {
 
 has fetch && stage_fetch
 has kernel && stage_kernel
+has platform && stage_platform
 has baseline && stage_baseline
 has awdl && stage_awdl
 echo "=== DONE ==="; ls -l "$OUT_DIR"

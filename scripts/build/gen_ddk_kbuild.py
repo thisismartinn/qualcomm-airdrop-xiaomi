@@ -147,6 +147,7 @@ def write_grep_defines(out_path: Path, kernel_src: Path):
         ("NL80211_EXT_FEATURE_AUTH_AND_DEAUTH_RANDOM_TA", "include/uapi/linux/nl80211.h", "CFG80211_EXT_FEATURE_AUTH_AND_DEAUTH_RANDOM_TA"),
         ("NL80211_CMD_SET_TID_TO_LINK_MAPPING", "include/uapi/linux/nl80211.h", "WLAN_FEATURE_11BE_MLO_TTLM"),
         ("IEEE80211_CHANCTX_CHANGE_PUNCTURING", "include/net/mac80211.h", "CFG80211_RU_PUNC_CHANDEF"),
+        ("Indicates whether the add links request is initiated by", "include/net/cfg80211.h", "CFG80211_SETUP_LINK_RECONFIG_SUPPORT"),
     ]
     lines = ["/* Auto-generated grep_defines.h */"]
     for pattern, relfile, flag in feature_grep_map:
@@ -167,7 +168,9 @@ def main():
     ap.add_argument("--target", default="sun")
     ap.add_argument("--variant", default="gki")
     ap.add_argument("--chipset", default="peach-v2")
-    ap.add_argument("--no-wonder", action="store_true", help="force DRIVER_PASSTHRU_MODE=n (wondertap not built)")
+    ap.add_argument("--wonder", action="store_true",
+                    help="build Google 'wondertap' (CONFIG_WONDER_SUPPORT=1 + wlan_hdd_wondertap.c). Off by default: "
+                         "Kleaf enables it only via --define CONFIG_WONDER_SUPPORT=y; stock status on nezha UNKNOWN")
     ap.add_argument("--disable-panic-on-bug", action="store_true")
     ap.add_argument("--extra-cflag", action="append", default=[])
     ap.add_argument("--extra-src", action="append", default=[])
@@ -188,11 +191,9 @@ def main():
         "CONFIG_CNSS2_SMMU_DB_SUPPORT": "y",
         "CONFIG_CNSS2_QMI": "y",
         "CONFIG_NL80211_TESTMODE": "y",
+        # Kleaf takes CONFIG_IPA3 from the //vendor/qcom/opensource/dataipa ipam dep (stock .ko depends on ipam).
+        "CONFIG_IPA3": "y",
     }
-    if args.no_wonder:
-        # Kleaf only compiles wlan_hdd_wondertap.c when --define CONFIG_WONDER_SUPPORT=y;
-        # without it DRIVER_PASSTHRU_MODE must be off or the module has undefined refs.
-        overrides["CONFIG_DRIVER_PASSTHRU_MODE"] = "n"
     if args.disable_panic_on_bug:
         overrides["CONFIG_PANIC_ON_BUG"] = "n"
         overrides["CONFIG_WLAN_WARN_ON_ASSERT"] = "n"
@@ -227,10 +228,9 @@ def main():
             srcs.extend(cond_map[True])
         elif not is_enabled and False in cond_map:
             srcs.extend(cond_map[False])
-    if resolved.get("CONFIG_DRIVER_PASSTHRU_MODE", "n") == "y":
-        # Kleaf adds this only under :wonder_enabled; header stubs vanish when
-        # DRIVER_PASSTHRU_MODE=y so the .c is required for a consistent link.
+    if args.wonder:
         srcs.append("core/hdd/src/wlan_hdd_wondertap.c")
+        args.extra_cflag.append("-DCONFIG_WONDER_SUPPORT=1")
     srcs.extend(args.extra_src)
 
     # Deduplicate while preserving order
@@ -260,6 +260,7 @@ def main():
         f"obj-m := {modname}.o",
         "",
         "ccflags-y += -Wno-format -D__ANDROID_COMMON_KERNEL__",
+        "ccflags-y += -Wunused-but-set-parameter -Wno-enum-compare",
         "ccflags-y += -DCONFIG_IPA3=1 -DCONFIG_IPA_WDI_UNIFIED_API=1 -DCONFIG_GSI=1 -DCONFIG_CNSS2=1",
         "ccflags-y += -include $(src)/configs/ddk_autoconf.h",
         "ccflags-y += -include $(src)/configs/default_config.h",
