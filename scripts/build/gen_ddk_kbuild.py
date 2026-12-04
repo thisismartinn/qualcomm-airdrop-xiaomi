@@ -44,6 +44,7 @@ def resolve_kconfig(
     qcacld_dir: Path,
     defconfig_path: Path,
     overrides: dict[str, str],
+    kernel_version: str,
 ) -> tuple[dict[str, str], set[str]]:
     kconfig_text = (qcacld_dir / "Kconfig").read_text()
     module_syms = {
@@ -96,7 +97,7 @@ def resolve_kconfig(
             {
                 "SRCARCH": "arm64",
                 "ARCH": "arm64",
-                "KERNELVERSION": "6.6.46",
+                "KERNELVERSION": kernel_version,
                 "srctree": str(kernel_src),
                 "KCONFIG_CONFIG": str(merged_cfg),
             }
@@ -162,9 +163,11 @@ def main():
     ap.add_argument("--kernel-out", type=Path, required=True)
     ap.add_argument("--wlan-platform-inc", type=Path, required=True)
     ap.add_argument("--dataipa-inc", type=Path, required=True)
+    ap.add_argument("--kernel-version", default="6.6.46", help="x.y.z for Kconfig KERNELVERSION (nezha: 6.12.69)")
     ap.add_argument("--target", default="sun")
     ap.add_argument("--variant", default="gki")
     ap.add_argument("--chipset", default="peach-v2")
+    ap.add_argument("--no-wonder", action="store_true", help="force DRIVER_PASSTHRU_MODE=n (wondertap not built)")
     ap.add_argument("--disable-panic-on-bug", action="store_true")
     ap.add_argument("--extra-cflag", action="append", default=[])
     ap.add_argument("--extra-src", action="append", default=[])
@@ -186,6 +189,10 @@ def main():
         "CONFIG_CNSS2_QMI": "y",
         "CONFIG_NL80211_TESTMODE": "y",
     }
+    if args.no_wonder:
+        # Kleaf only compiles wlan_hdd_wondertap.c when --define CONFIG_WONDER_SUPPORT=y;
+        # without it DRIVER_PASSTHRU_MODE must be off or the module has undefined refs.
+        overrides["CONFIG_DRIVER_PASSTHRU_MODE"] = "n"
     if args.disable_panic_on_bug:
         overrides["CONFIG_PANIC_ON_BUG"] = "n"
         overrides["CONFIG_WLAN_WARN_ON_ASSERT"] = "n"
@@ -199,6 +206,7 @@ def main():
         qcacld,
         defconfig,
         overrides,
+        args.kernel_version,
     )
 
     # Also enforce overrides directly in case Kconfig didn't declare a symbol
@@ -219,6 +227,10 @@ def main():
             srcs.extend(cond_map[True])
         elif not is_enabled and False in cond_map:
             srcs.extend(cond_map[False])
+    if resolved.get("CONFIG_DRIVER_PASSTHRU_MODE", "n") == "y":
+        # Kleaf adds this only under :wonder_enabled; header stubs vanish when
+        # DRIVER_PASSTHRU_MODE=y so the .c is required for a consistent link.
+        srcs.append("core/hdd/src/wlan_hdd_wondertap.c")
     srcs.extend(args.extra_src)
 
     # Deduplicate while preserving order
@@ -237,6 +249,7 @@ def main():
         list(bzl["_chipset_header_map"][args.chipset])
         + list(bzl["_hw_header_map"][hw])
         + list(bzl["_fixed_ipaths"])
+        + list(bzl.get("_private_ipaths", []))
         + ["."]
     )
 

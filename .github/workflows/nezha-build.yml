@@ -1,0 +1,78 @@
+name: nezha-build
+
+# Builds qca_cld3_peach_v2(-awdl).ko for Xiaomi 17 Ultra (nezha) and the companion APK, then
+# attaches them (plus ABI JSON + hashes) to a DRAFT release. Nothing binary is committed to git.
+# NOTHING here touches a phone; the .ko is UNVERIFIED on device (see docs/NEZHA.md).
+on:
+  push:
+    branches: [nezha-port]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ko:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - name: Toolchain deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19 llvm-19 bison flex bc libssl-dev libelf-dev libdw-dev zlib1g-dev dwarves python3
+      - name: Build kernel reference + baseline + awdl modules
+        env:
+          WORK_DIR: ${{ github.workspace }}/work-nezha
+          OUT_DIR: ${{ github.workspace }}/out
+        run: scripts/build/build_nezha.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nezha-ko
+          path: |
+            out/
+            work-nezha/kbuild*.log
+          retention-days: 7
+
+  apk:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - run: scripts/build/build_android_apk.sh
+        env: { ANDROID_HOME: /usr/local/lib/android/sdk }
+      - uses: actions/upload-artifact@v4
+        with: { name: nezha-apk, path: build-out/*.apk }
+
+  release:
+    needs: [ko, apk]
+    if: always() && needs.ko.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dl }
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir rel; cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
+          cp dl/nezha-apk/*.apk rel/ 2>/dev/null || echo "APK missing (apk job failed)"
+          (cd rel && sha256sum * > SHA256SUMS)
+          tag="nezha-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
+          cat > notes.md <<NOTES
+          **UNVERIFIED on device.** Built in CI for Xiaomi 17 Ultra (nezha) from Xiaomi shuntian-x-oss wlan (5.2.1.146N)
+          against ACK android16-6.12 (6.12.53 relabelled 6.12.69). Not tested on any phone. Run the ABI diff from
+          docs/NEZHA.md against your stock qca_cld3_peach_v2.ko before loading anything.
+          NOTES
+          gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "nezha port $tag (draft, unverified)" --notes-file notes.md

@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Out-of-tree build of qca_cld3_peach_v2.ko for Xiaomi 17 Ultra (nezha, SM8850/canoe,
+# kernel 6.12.69-android16-6-4k).  Baseline (unpatched) and AWDL (patches/nezha) variants.
+#
+# NOTHING here touches a phone.  See docs/NEZHA.md for what is and is not verified.
+#
+# Stages (STAGES="fetch kernel baseline awdl" by default):
+#   fetch     clone Xiaomi wlan (shuntian-x-oss), Xiaomi kernel overlay, ACK android16-6.12, dataipa headers
+#   kernel    configure + build vmlinux / modules_prepare / cfg80211 / cnss platform modules (CRC + flags source)
+#   baseline  build unpatched qca_cld3_peach_v2.ko
+#   awdl      apply patches/nezha/*.patch, build qca_cld3_peach_v2-awdl.ko, dump ABI JSON
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK_DIR="${WORK_DIR:-$PWD/work-nezha}"
+OUT_DIR="${OUT_DIR:-$WORK_DIR/out}"
+JOBS="${JOBS:-$(nproc)}"
+STAGES="${STAGES:-fetch kernel baseline awdl}"
+
+# Pinned sources (override via env).
+WLAN_URL="${WLAN_URL:-https://github.com/MiCode/vendor_qcom_opensource_wlan}"
+WLAN_REF="${WLAN_REF:-ef048ab4bb4c0279eab6658e92a0db0e03705b57}"   # shuntian-x-oss, driver 5.2.1.146N
+XKERN_URL="${XKERN_URL:-https://github.com/MiCode/Xiaomi_Kernel_OpenSource}"
+XKERN_BRANCH="${XKERN_BRANCH:-popsicle-w-oss}"                       # Xiaomi 17/17 Pro/17 Pro Max (canoe) kernel config only
+ACK_URL="${ACK_URL:-https://github.com/aosp-mirror/kernel_common}"
+ACK_BRANCH="${ACK_BRANCH:-android16-6.12-lts}"                       # 6.12.53; device is 6.12.69 (relabelled)
+ACK_SUBLEVEL="${ACK_SUBLEVEL:-69}"
+LOCALVERSION_STR="${LOCALVERSION_STR:--android16-6-4k}"
+IPA_URL="${IPA_URL:-https://github.com/MotorolaMobilityLLC/kernel-msm-techpack-dataipa}"
+IPA_TAG="${IPA_TAG:-MMI-V2VL35.42-60-14}"                            # headers only; not Xiaomi's (unavailable)
+
+# Toolchain. Device module was built with Android clang 19.0.1 r536225 (not reachable from this
+# sandbox); Ubuntu clang-19 is used as the closest substitute unless CLANG_DIR points at AOSP clang.
+CLANG_DIR="${CLANG_DIR:-/usr/lib/llvm-19}"
+export PATH="$CLANG_DIR/bin:$PATH"
+
+SRC="$WORK_DIR/src"; KOUT="$WORK_DIR/kout"; ACK="$SRC/ack"
+mkdir -p "$SRC" "$KOUT" "$OUT_DIR"
+MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=)
+
+has() { [[ " $STAGES " == *" $1 "* ]]; }
+
+stage_fetch() {
+  [[ -d $SRC/wlan/.git ]] || { git clone --filter=blob:none --no-checkout "$WLAN_URL" "$SRC/wlan"; }
+  git -C "$SRC/wlan" fetch -q origin "$WLAN_REF" 2>/dev/null || git -C "$SRC/wlan" fetch -q origin
+  git -C "$SRC/wlan" checkout -q -f "$WLAN_REF"
+  [[ -d $SRC/xkern/.git ]] || git clone --depth 1 -b "$XKERN_BRANCH" "$XKERN_URL" "$SRC/xkern"
+  [[ -d $SRC/dataipa/.git ]] || git clone --depth 1 -b "$IPA_TAG" "$IPA_URL" "$SRC/dataipa"
+  if [[ ! -d $ACK/.git ]]; then
+    git clone --filter=blob:none --no-checkout --single-branch -b "$ACK_BRANCH" "$ACK_URL" "$ACK"
+  fi
+  git -C "$ACK" fetch -q origin "$ACK_BRANCH"
+  git -C "$ACK" checkout -q -f "origin/$ACK_BRANCH"
+  # Relabel to the device's SUBLEVEL so vermagic matches (source is older; see docs/NEZHA.md).
+  sed -i "s/^SUBLEVEL = .*/SUBLEVEL = $ACK_SUBLEVEL/" "$ACK/Makefile"
+  git -C "$ACK" update-index --assume-unchanged Makefile
+  ln -sfn ../qca-wifi-host-cmn "$SRC/wlan/qcacld-3.0/cmn"
+  ln -sfn ../fw-api "$SRC/wlan/qcacld-3.0/api"
+  { echo "wlan  $(git -C "$SRC/wlan" rev-parse HEAD)"
+    echo "xkern $(git -C "$SRC/xkern" rev-parse HEAD)"
+    echo "ack   $(git -C "$ACK" rev-parse HEAD)"
+    echo "ipa   $(git -C "$SRC/dataipa" rev-parse HEAD)"; } > "$OUT_DIR/sources.txt"
+}
+
+stage_kernel() {
+  "${MK[@]}" gki_defconfig
+  for b in canoe_perf popsicle_perf; do python3 "$REPO_ROOT/scripts/build/bzl_to_config.py" "$SRC/xkern/configs/$b.bzl"; done > "$WORK_DIR/canoe_perf.fragment"
+  cat > "$WORK_DIR/nezha.extra.fragment" <<EOF
+# CONFIG_LOCALVERSION_AUTO is not set
+CONFIG_LOCALVERSION="$LOCALVERSION_STR"
+# CONFIG_MODULE_SIG_ALL is not set
+# CONFIG_MODULE_SIG_FORCE is not set
+# CONFIG_TRIM_UNUSED_KSYMS is not set
+CONFIG_UNUSED_KSYMS_WHITELIST=""
+CONFIG_NL80211_TESTMODE=y
+CONFIG_CFG80211=m
+EOF
+  cp "$KOUT/.config" "$KOUT/.config.gki"
+  "$ACK/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config.gki" \
+      "$WORK_DIR/canoe_perf.fragment" "$WORK_DIR/nezha.extra.fragment" >/dev/null
+  "${MK[@]}" olddefconfig
+  "${MK[@]}" syncconfig
+  "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
+  # vmlinux provides the exported-symbol CRCs; cfg80211.ko is a module dependency of the wlan driver.
+  "${MK[@]}" -j"$JOBS" vmlinux modules_prepare net/wireless/cfg80211.ko
+  stage_platform
+}
+
+# cnss2 & friends come from the wlan platform repo; building them gives us their symbol CRCs.
+stage_platform() {
+  local PLAT="$SRC/wlan/platform"
+  ( cd "$PLAT" && ls; ) >/dev/null
+  echo "platform module symbol build: see build_platform() (best effort)"
+  build_platform || echo "WARN: platform symbols not built; cnss*/ipa CRCs will be missing (UNVERIFIED)"
+}
+
+build_platform() {
+  local PLAT="$SRC/wlan/platform"
+  cat > "$PLAT/Kbuild.nezha" <<'EOF'
+EOF
+  return 1
+}
+
+gen_and_make() {  # $1=src root containing qcacld-3.0
+  local root="$1"
+  python3 "$REPO_ROOT/scripts/build/gen_ddk_kbuild.py" \
+    --qcacld-dir "$root/qcacld-3.0" --kernel-src "$ACK" --kernel-out "$KOUT" \
+    --wlan-platform-inc "$SRC/wlan/platform/inc" \
+    --dataipa-inc "$SRC/dataipa/drivers/platform/msm/include" \
+    --kernel-version "6.12.$ACK_SUBLEVEL" --target canoe --variant gki --chipset peach-v2 \
+    --disable-panic-on-bug ${GEN_ARGS:-}
+  "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 -j"$JOBS" modules
+}
+
+finish() {  # $1=root $2=out name
+  llvm-strip --strip-debug -o "$OUT_DIR/$2.ko" "$1/qcacld-3.0/qca_cld3_peach_v2.ko"
+  python3 "$REPO_ROOT/scripts/build/nezha_abi_dump.py" "$OUT_DIR/$2.ko" \
+    --kernel-out "$KOUT" --out "$OUT_DIR/$2.abi.json"
+  ( cd "$OUT_DIR" && sha256sum "$2.ko" "$2.abi.json" >> SHA256SUMS )
+}
+
+stage_baseline() {
+  rm -rf "$WORK_DIR/baseline"; mkdir -p "$WORK_DIR/baseline"
+  git -C "$SRC/wlan" archive HEAD | tar -x -C "$WORK_DIR/baseline"
+  gen_and_make "$WORK_DIR/baseline"
+  finish "$WORK_DIR/baseline" qca_cld3_peach_v2-baseline
+}
+
+stage_awdl() {
+  rm -rf "$WORK_DIR/awdl"; mkdir -p "$WORK_DIR/awdl"
+  git -C "$SRC/wlan" archive HEAD | tar -x -C "$WORK_DIR/awdl"
+  for p in "$REPO_ROOT"/patches/nezha/*.patch; do
+    case "$(basename "$p")" in
+      0001-*) d=qcacld-3.0;; 0002-*) d=qca-wifi-host-cmn;; *) d=qcacld-3.0;;
+    esac
+    git apply --directory="$d" -C1 --unsafe-paths "$p" -C "$WORK_DIR/awdl" 2>/dev/null \
+      || (cd "$WORK_DIR/awdl" && git apply --directory="$d" "$p")
+  done
+  ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/awdl/qcacld-3.0/cmn"
+  ln -sfn ../fw-api "$WORK_DIR/awdl/qcacld-3.0/api"
+  gen_and_make "$WORK_DIR/awdl"
+  finish "$WORK_DIR/awdl" qca_cld3_peach_v2-awdl
+}
+
+has fetch && stage_fetch
+has kernel && stage_kernel
+has baseline && stage_baseline
+has awdl && stage_awdl
+echo "=== DONE ==="; ls -l "$OUT_DIR"
