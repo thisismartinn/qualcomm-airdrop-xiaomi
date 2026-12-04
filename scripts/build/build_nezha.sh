@@ -88,8 +88,8 @@ EOF
   "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
   # vmlinux provides the exported-symbol CRCs; cfg80211.ko is a module dependency of the wlan driver.
   "${MK[@]}" -j"$JOBS" vmlinux modules_prepare
-  "${MK[@]}" -j"$JOBS" net/rfkill/rfkill.ko
-  "${MK[@]}" -j"$JOBS" net/wireless/cfg80211.ko
+  # one invocation, -j1: modpost must see rfkill and cfg80211 together, and parallel jobs raced here in CI
+  "${MK[@]}" -j1 net/rfkill/rfkill.ko net/wireless/cfg80211.ko
   stage_platform
 }
 
