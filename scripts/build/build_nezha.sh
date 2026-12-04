@@ -37,7 +37,7 @@ export PATH="$CLANG_DIR/bin:$PATH"
 
 SRC="$WORK_DIR/src"; KOUT="$WORK_DIR/kout"; ACK="$SRC/ack"
 mkdir -p "$SRC" "$KOUT" "$OUT_DIR"
-MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=)
+MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= KBUILD_GENDWARFKSYMS_STABLE=1)
 
 has() { [[ " $STAGES " == *" $1 "* ]]; }
 
@@ -102,13 +102,22 @@ EOF
   "${MK[@]}" -j"$JOBS" vmlinux modules_prepare
   "${MK[@]}" -j1 net/rfkill/rfkill.ko
   [[ -s "$KOUT/Module.symvers" ]] || { echo "ERROR: $KOUT/Module.symvers missing or empty" >&2; exit 1; }
+  local BTF_JSON="$REPO_ROOT/artifacts/nezha-stock/device_btf_layouts.json"
+  if [[ -f "$BTF_JSON" ]]; then
+    python3 "$REPO_ROOT/scripts/build/nezha_btf_check.py" "$BTF_JSON" "$KOUT/vmlinux" --out "$OUT_DIR/btf_layout_check.json"
+  fi
   stage_vendor_symvers
 }
 
-# Generate KBUILD_EXTRA_SYMBOLS from the stock device's vendor module exports (cfg80211, cnss2, ipam, cnss_*).
+# Overlay verified stock device CRCs onto KOUT/Module.symvers (after BTF layout check passes)
+# and generate KBUILD_EXTRA_SYMBOLS for all stock vendor modules.
 stage_vendor_symvers() {
+  local STOCK_ABI="$REPO_ROOT/artifacts/nezha-stock/stock_qca_cld3_peach_v2.abi.json"
   local VEXP="$REPO_ROOT/artifacts/nezha-stock/vendor_exports.json"
-  if [[ -f "$VEXP" ]]; then
+  if [[ -f "$STOCK_ABI" && -f "$VEXP" && -s "$KOUT/Module.symvers" ]]; then
+    python3 "$REPO_ROOT/scripts/build/nezha_stock_symvers.py" \
+      "$KOUT/Module.symvers" "$STOCK_ABI" "$VEXP" "$WORK_DIR/vendor.symvers"
+  elif [[ -f "$VEXP" ]]; then
     python3 "$REPO_ROOT/scripts/build/nezha_vendor_symvers.py" "$VEXP" "$WORK_DIR/vendor.symvers" \
       cfg80211 cnss2 ipam cnss_utils cnss_nl cnss_prealloc
   else
