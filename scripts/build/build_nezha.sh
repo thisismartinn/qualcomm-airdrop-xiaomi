@@ -37,7 +37,7 @@ export PATH="$CLANG_DIR/bin:$PATH"
 
 SRC="$WORK_DIR/src"; KOUT="$WORK_DIR/kout"; ACK="$SRC/ack"
 mkdir -p "$SRC" "$KOUT" "$OUT_DIR"
-MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=)
+MK=(make -C "$ACK" O="$KOUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= KBUILD_GENDWARFKSYMS_STABLE=1)
 
 has() { [[ " $STAGES " == *" $1 "* ]]; }
 
@@ -87,7 +87,9 @@ EOF
   "${MK[@]}" syncconfig
   "${MK[@]}" -s kernelrelease | tee "$OUT_DIR/kernelrelease.txt"
   # vmlinux provides the exported-symbol CRCs; cfg80211.ko is a module dependency of the wlan driver.
-  "${MK[@]}" -j"$JOBS" vmlinux modules_prepare net/rfkill/rfkill.ko net/wireless/cfg80211.ko
+  "${MK[@]}" -j"$JOBS" vmlinux modules_prepare
+  "${MK[@]}" -j"$JOBS" net/rfkill/rfkill.ko
+  "${MK[@]}" -j"$JOBS" net/wireless/cfg80211.ko
   stage_platform
 }
 
