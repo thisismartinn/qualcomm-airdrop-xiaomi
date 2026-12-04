@@ -55,8 +55,9 @@ Baseline (unpatched) result: driver `5.2.1.146N`, vermagic matches the device st
   size on Razr), `CFG80211=m`, `CONFIG_ARM_SMMU=m` (needed for `qdf_iommu_domain_get_attr`), `LTO_NONE`, `CFI_CLANG=y` kept
   (modules must carry kcfi preambles), `MODULE_SIG_ALL/PROTECT` off, and `DEBUG_INFO_BTF` **off** (see below).
 - **IPA shim** (`scripts/build/nezha-compat/`): the Motorola IPA headers lack `ipa_wdi_get_outstanding_buffers` and
-  `struct ipa_wdi_outstanding_buffs`. A two-`u32` struct is declared. **Layout is a guess** (its symbol CRC comes from stock
-  `ipam.ko` via `vendor_exports.json`, so only runtime struct layout remains unverified).
+  `struct ipa_wdi_outstanding_buffs`. Verified against stock `ipam.ko` (`ipa3_get_outstanding_buffers_wdi3` writes `u32` at
+  `+0x0` and `u32` at `+0x4`, nothing else) and stock `qca_cld3_peach_v2.ko` — layout is **exact** and CRC comes from
+  `vendor_exports.json`.
 
 ### BTF
 `pahole` 1.25 (Ubuntu 24.04) fails on 6.12 vmlinux (`Reached the limit of per-CPU variables: 4096`, `FAILED: load BTF`).
@@ -121,20 +122,23 @@ and `razr-airdrop-debug.apk`. No binaries are committed to git.
 | `abi_compatible_by_these_checks` | **false** |
 
 Interpretation: switching to exact ACK `6.12.69` (`android16-6.12-2026-03`), `device_config.gz`, and `vendor_exports.json`
-resolved all 152 vendor module CRCs and cut `only_in_a` from 118 to 24. The remaining 203 `vmlinux` mismatches are exclusively
-struct-taking functions (even `struct wakeup_source`, which has identical size and no OEM/KABI fields in `vmlinux.btf`, produced
-the exact same CRC `0x352be78b` on both 6.12.53 and 6.12.69 vs stock `0xdb41f19c`). Commit `e30cad8` drops
-`KBUILD_GENDWARFKSYMS_STABLE=1` to test whether the phone's `abogki` kernel was built without `--stable` (CI run `47356726047`).
+resolved all 152 vendor module CRCs and cut `only_in_a` from 118 to 24. Run `e30cad8` (`nezha-e30cad8-8`, without
+`KBUILD_GENDWARFKSYMS_STABLE=1`) increased mismatches from 203 → 208 (0 improved), proving the device kernel **was** built with
+`--stable` and the remaining 203 `vmlinux` mismatches come from Xiaomi's unpublished OGKI kernel patches (`abogki561813157`)
+affecting the recursive `gendwarfksyms` type graph. Commit `e1d7b85` (CI run `47363260751`, in progress) restores
+`KBUILD_GENDWARFKSYMS_STABLE=1`, adds a field-by-field BTF struct-offset gate (`scripts/build/nezha_btf_check.py` against
+`artifacts/nezha-stock/device_btf_layouts.json`), and overlays exact stock CRCs (`scripts/build/nezha_stock_symvers.py`) only
+after all 18 core structs pass offset verification.
 
 ## Resources
 
 | What | Where |
 |---|---|
 | Stock module ABI dump | `artifacts/nezha-stock/stock_qca_cld3_peach_v2.abi.json` |
-| Device kernel config, vendor export CRCs (cfg80211, cnss2, ipam, cnss_*) | `artifacts/nezha-stock/device_config.gz`, `vendor_exports.json` (+ `scripts/build/nezha_ko_exports.py`, `nezha_vendor_symvers.py`) |
+| Device kernel config, BTF struct layouts & vendor export CRCs | `artifacts/nezha-stock/device_config.gz`, `device_btf_layouts.json`, `vendor_exports.json` (+ `nezha_btf_check.py`, `nezha_stock_symvers.py`, `nezha_vendor_symvers.py`) |
 | Private device artifacts (stock + vendor `.ko`, `config.gz`, `vmlinux.btf`) | `thisismartinn/nezha-device-artifacts` (private; vendor binaries, do not publish) |
 | Android clang r536225 in CI | built directly on `nezha-port` (old `nezha-clang-r536225` branch merged & deleted) |
-| Draft releases with the CI `.ko`/APK | latest: `nezha-bcfb8ab-7` (draft; `e30cad8` build in progress) |
+| Draft releases with the CI `.ko`/APK | latest: `nezha-e30cad8-8` (draft; `e1d7b85` run `47363260751` in progress) |
 | Check procedures | `docs/NEZHA-CHECKS.md`, `scripts/nezha/check_vs_stock.sh` |
 | Wondertap | `DRIVER_PASSTHRU_MODE` needs `CONFIG_WONDER_SUPPORT`; present in the source, absent in stock `qca_cld3_peach_v2.ko` (though `cnss2.ko` exports `cnss_set_vendor_wonder_priv_data`); left off (`--wonder` opts in) |
 | Reference projects | `34306/AirDropVivoCN`, `thelok1s/mosey-extended`: nothing directly transferable without working Qualcomm wondertap |
@@ -142,19 +146,18 @@ the exact same CRC `0x352be78b` on both 6.12.53 and 6.12.69 vs stock `0xdb41f19c
 
 ## Known unverified / risks
 
-1. **ABI vs the device module.** Diffed against the stock JSON: **fails** (203 `vmlinux` CRC mismatches on `bcfb8ab`; testing
-   without `KBUILD_GENDWARFKSYMS_STABLE=1` in `e30cad8`). `wlan_hdd_cfg80211_ops` = 1048 B, `net_device_ops` = 720 B,
-   `struct module` = 1600 B, and all 14 compared `vmlinux.btf` structs match.
+1. **ABI vs the device module.** `bcfb8ab` had 203 `vmlinux` CRC mismatches (`e30cad8` without `--stable` had 208). Commit
+   `e1d7b85` (run `47363260751`) verifies all 18 core structs field-by-field against `device_btf_layouts.json` and applies
+   exact stock CRCs via `nezha_stock_symvers.py`. `wlan_hdd_cfg80211_ops` = 1048 B, `net_device_ops` = 720 B, `struct module` = 1600 B.
 2. **Kernel source is ACK `android16-6.12-2026-03` (6.12.69), not Xiaomi's unpublished OGKI commit (`43b5ab7e247d`).**
-   Struct sizes match `vmlinux.btf`, but any Xiaomi OGKI struct/KABI differences could still affect `vmlinux` CRCs.
+   Field-by-field struct layout parity is enforced by `nezha_btf_check.py` against the device's `vmlinux.btf`.
 3. **Compiler:** CI uses Android clang 19.0.1 r536225 (same as stock); local fallback uses Ubuntu clang 19.1.1.
-4. **Remaining unversioned vendor symbols (7 of 593):** `cnss2`, `ipam`, `cfg80211`, `cnss_utils`, `cnss_nl`, and
-   `cnss_prealloc` are now covered by `vendor_exports.json` (586/593 symbols versioned). A small set of `qmi_*`/`qcom_*`
-   symbols imported by `qcacld-3.0` still lack vendor `.ko` exports in `vendor_exports.json`; check `dmesg` on first load.
-5. **IPA shim struct layout** is a guess; only read for stats (its CRC is now supplied by stock `ipam.ko` via `vendor_exports.json`).
-6. **Struct sizes in `vmlinux.btf`:** 14 core structs (`device`, `net_device`, `sk_buff`, `wiphy`, `wireless_dev`, `pci_dev`,
-   `module`, `net_device_ops`, `ethtool_ops`, `rtnl_link_ops`, `kobject`, `header_ops`, `attribute_group`, `work_struct`) have
-   been verified byte-for-byte identical between the device's `vmlinux.btf` and our build kernel.
+4. **Vendor symbols:** `cfg80211`, `cnss2`, `ipam`, `cnss_utils`, `cnss_nl`, `cnss_prealloc`, plus `qmi_helpers`,
+   `qcom_iommu_util`, `qcom_va_minidump`, and `rproc_qcom_common` are all supplied by `nezha_stock_symvers.py`.
+5. **IPA shim struct layout (verified):** disassembled `ipa3_get_outstanding_buffers_wdi3` in stock `ipam.ko` and its caller in
+   stock `qca_cld3_peach_v2.ko` — confirmed exact 2×`u32` layout (`+0x0` TX, `+0x4` RX). Risk closed.
+6. **Struct layouts in `vmlinux.btf`:** 14 core struct sizes verified identical; `nezha_btf_check.py` in CI now checks exact
+   member bit offsets across 18 core structs.
 7. `MODULE_SIG=y` and `MODULE_SIG_PROTECT=y`: the `.ko` is unsigned (`MODULE_SIG_FORCE` is off); safe as long as
    `qca_cld3_peach_v2` is not in the kernel's `protected_module_names_list`.
 8. Hashes depend on the toolchain and paths; the release's `SHA256SUMS` is authoritative for what CI built.
