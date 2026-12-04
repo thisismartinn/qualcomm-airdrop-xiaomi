@@ -163,6 +163,7 @@ gen_and_make() {  # $1=src root containing qcacld-3.0
     --dataipa-inc "$WORK_DIR/ipa-inc" \
     --kernel-version "6.12.$ACK_SUBLEVEL" --target canoe --variant gki --chipset peach-v2 \
     --extra-cflag="-I$SRC/xsoc/include" --extra-cflag="-I$SRC/xsoc/include/uapi" \
+    --extra-cflag="-DCONFIG_QCOM_IOMMU_UTIL=1" \
     --disable-panic-on-bug ${GEN_ARGS:-}
   "${MK[@]}" M="$root/qcacld-3.0" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$WORK_DIR/vendor.symvers" -j"$JOBS" modules
 }
