@@ -90,12 +90,12 @@ cd "$APP_DIR"
 
 APK_SRC="$APP_DIR/app/build/outputs/apk/debug/app-debug.apk"
 mkdir -p "$BUILD_OUT"
-APK_DST="$BUILD_OUT/razr-airdrop-debug.apk"
+APK_DST="$BUILD_OUT/airdrop-debug.apk"
 cp "$APK_SRC" "$APK_DST"
 
 # R8-shrunk release build (signed with the debug key); same applicationId as the debug APK, so install one or the other.
 REL_SRC="$APP_DIR/app/build/outputs/apk/release/app-release.apk"
-REL_DST="$BUILD_OUT/razr-airdrop.apk"
+REL_DST="$BUILD_OUT/airdrop.apk"
 cp "$REL_SRC" "$REL_DST"
 
 sha256sum "$APK_DST" "$REL_DST"
