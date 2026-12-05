@@ -1,0 +1,44 @@
+# Advertise two-stream HT (MCS 0-15, short GI) in the AWDL HT Capabilities TLV so peers may use 2 spatial streams to us.
+# Adapted from metroid-airdrop (MIT, https://github.com/namvunhatle/metroid-airdrop), userspace/patches/upstream/0008-owly-advertise-two-stream-ht.patch
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index fdb7f76..80742bd 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -180,7 +180,7 @@ pub struct Stats {
+ /// Announced in the Version TLV: macOS, as legacy announced.
+ const DEVCLASS: u8 = tlv::devclass::MACOS;
+ /// What the HT Capabilities TLV announces.
+-const HT: HtCapabilities = HtCapabilities::ONE_STREAM;
++const HT: HtCapabilities = HtCapabilities::TWO_STREAM;
+ /// PSFs every 110 TU (§3.2).
+ const PSF_INTERVAL_TU: u16 = 110;
+ /// Peers unheard for this long are dropped: 5 s, as legacy patch `owl-07`
+diff --git a/crates/owly-awdl/src/tlv.rs b/crates/owly-awdl/src/tlv.rs
+index 03695f8..b2e2141 100644
+--- a/crates/owly-awdl/src/tlv.rs
++++ b/crates/owly-awdl/src/tlv.rs
+@@ -185,6 +185,14 @@ impl HtCapabilities {
+         rx_mcs: 0xff,
+     };
+ 
++    /// Two spatial streams (MCS 0-15) with short GI at 20 MHz: what a node
++    /// here announces .
++    pub const TWO_STREAM: HtCapabilities = HtCapabilities {
++        capabilities: 0x11ee,
++        ampdu_params: 0x1b,
++        rx_mcs: 0xffff,
++    };
++
+     /// The mask may be longer than one byte; bits past MCS 31 are
+     /// dropped.
+     pub fn parse(value: &[u8]) -> Result<HtCapabilities, Error> {
+@@ -446,6 +454,9 @@ pub fn put_ht_capabilities(out: &mut Vec<u8>, ht: &HtCapabilities) {
+         v.le16(ht.capabilities);
+         v.u8(ht.ampdu_params);
+         v.u8(ht.rx_mcs as u8);
++        if ht.rx_mcs > 0xff {
++            v.u8((ht.rx_mcs >> 8) as u8);
++        }
+         v.le16(0);
+     });
+ }

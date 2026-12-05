@@ -1,0 +1,51 @@
+# OPTIONAL, NOT APPLIED BY THE BUILD. Advertises a VHT80 capabilities container (TLV 17). Only safe once the driver runs the
+# monitor + NDI vdevs at 80 MHz; with a 20 MHz radio, peers would send VHT80 frames we cannot receive.
+# Adapted from metroid-airdrop (MIT, https://github.com/namvunhatle/metroid-airdrop), userspace/patches/upstream/0009-owly-advertise-vht80-container.patch
+diff --git a/crates/owly-awdl/src/tlv.rs b/crates/owly-awdl/src/tlv.rs
+index b2e2141..dd9c90a 100644
+--- a/crates/owly-awdl/src/tlv.rs
++++ b/crates/owly-awdl/src/tlv.rs
+@@ -461,6 +461,17 @@ pub fn put_ht_capabilities(out: &mut Vec<u8>, ht: &HtCapabilities) {
+     });
+ }
+ 
++/// IEEE 802.11 Container TLV (17) holding a VHT Capabilities element:
++/// 80 MHz, short GI at 80 MHz, two spatial streams MCS 0-9. The bytes are
++/// those a Mac announces in its own PSFs and MIFs.
++pub fn put_vht_container(out: &mut Vec<u8>) {
++    tlv(out, kind::IEEE80211_CONTAINER, |v| {
++        v.extend_from_slice(&[
++            0xbf, 0x0c, 0x32, 0x00, 0x80, 0x03, 0xfa, 0xff, 0x00, 0x00, 0xfa, 0xff, 0x00, 0x00,
++        ]);
++    });
++}
++
+ /// Data Path State with legacy's flags (`0x8f24`), country `X0`, the master
+ /// channel in the social channel map, and our AWDL address.
+ pub fn put_data_path_state(out: &mut Vec<u8>, own: &Own) {
+@@ -509,6 +520,7 @@ pub fn put_all(out: &mut Vec<u8>, own: &Own, mif: bool) {
+     put_service_params(out);
+     if let Some(ht) = &own.ht {
+         put_ht_capabilities(out, ht);
++        put_vht_container(out);
+     }
+     if mif {
+         put_arpa(out, own.name);
+@@ -555,7 +567,7 @@ mod tests {
+     fn our_tlvs_parse_back() {
+         let body = own_frame(true);
+         let kinds: Vec<u8> = tlvs(&body).map(|t| t.unwrap().kind).collect();
+-        assert_eq!(kinds, vec![4, 5, 18, 24, 6, 7, 16, 12, 21]);
++        assert_eq!(kinds, vec![4, 5, 18, 24, 6, 7, 17, 16, 12, 21]);
+         let a = Advert::parse(&body).unwrap();
+         let sync = a.sync.unwrap();
+         assert_eq!(
+@@ -575,7 +587,7 @@ mod tests {
+         // PSFs leave out only the name.
+         let psf = own_frame(false);
+         let kinds: Vec<u8> = tlvs(&psf).map(|t| t.unwrap().kind).collect();
+-        assert_eq!(kinds, vec![4, 5, 18, 24, 6, 7, 12, 21]);
++        assert_eq!(kinds, vec![4, 5, 18, 24, 6, 7, 17, 12, 21]);
+         let psf = Advert::parse(&psf).unwrap();
+         assert_eq!((psf.name, psf.ht), (None, Some(HtCapabilities::ONE_STREAM)));
+     }
