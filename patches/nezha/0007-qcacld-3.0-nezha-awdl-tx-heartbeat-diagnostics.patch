@@ -1,0 +1,146 @@
+From: claude-test <noreply@anthropic.com>
+Subject: [PATCH] qcacld-3.0: nezha: AWDL TX heartbeat diagnostics (AWDLHB)
+
+Instrumentation only, no behaviour change. While frames flow, print one
+"AWDLHB:" line every ~5 s with queue depth, NETDEV_TX_BUSY count, first-submit
+failure types (E_RESOURCES / E_FAILURE), enqueue-to-worker wait and the
+wlan_mgmt_txrx_mgmt_frame_tx() call duration. Window values reset each print.
+
+---
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -259,6 +259,71 @@
+ static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
+ 
++/*
++ * TX diagnostics (instrumentation only, no behaviour change): one "AWDLHB:" line
++ * every ~5 s while frames are flowing. Window values are reset on every print.
++ */
++static atomic64_t awdl_hb_busy = ATOMIC64_INIT(0);	/* NETDEV_TX_BUSY returns */
++static atomic64_t awdl_hb_e_res = ATOMIC64_INIT(0);	/* first submit E_RESOURCES */
++static atomic64_t awdl_hb_e_fail = ATOMIC64_INIT(0);	/* first submit E_FAILURE */
++static atomic64_t awdl_hb_e_other = ATOMIC64_INIT(0);	/* first submit other error */
++static atomic64_t awdl_hb_pend_max = ATOMIC64_INIT(0);
++static atomic64_t awdl_hb_frames = ATOMIC64_INIT(0);
++static atomic64_t awdl_hb_wait_sum_ns = ATOMIC64_INIT(0); /* enqueue -> worker */
++static atomic64_t awdl_hb_wait_max_ns = ATOMIC64_INIT(0);
++static atomic64_t awdl_hb_sub_sum_ns = ATOMIC64_INIT(0);  /* mgmt_frame_tx() call */
++static atomic64_t awdl_hb_sub_max_ns = ATOMIC64_INIT(0);
++static atomic64_t awdl_hb_last_ns = ATOMIC64_INIT(0);
++#define AWDL_HB_PERIOD_NS (5LL * NSEC_PER_SEC)
++
++static void awdl_hb_max(atomic64_t *v, s64 x)
++{
++	s64 old = atomic64_read(v);
++
++	while (x > old) {
++		s64 prev = atomic64_cmpxchg(v, old, x);
++
++		if (prev == old)
++			break;
++		old = prev;
++	}
++}
++
++static void awdl_hb_maybe(void)
++{
++	s64 now = (s64)ktime_get_ns();
++	s64 last = atomic64_read(&awdl_hb_last_ns);
++	s64 frames, wsum, ssum;
++
++	if (!last) {
++		atomic64_cmpxchg(&awdl_hb_last_ns, 0, now);
++		return;
++	}
++	if (now - last < AWDL_HB_PERIOD_NS)
++		return;
++	if (atomic64_cmpxchg(&awdl_hb_last_ns, last, now) != last)
++		return;
++
++	frames = atomic64_xchg(&awdl_hb_frames, 0);
++	wsum = atomic64_xchg(&awdl_hb_wait_sum_ns, 0);
++	ssum = atomic64_xchg(&awdl_hb_sub_sum_ns, 0);
++	pr_info("AWDLHB: freq=%u frames=%lld pend=%lld pend_max=%lld busy=%lld e_res=%lld e_fail=%lld e_oth=%lld retry=%lld drop=%lld wait_avg_us=%lld wait_max_us=%lld sub_avg_us=%lld sub_max_us=%lld\n",
++		(unsigned int)READ_ONCE(awdl_bridge_freq),
++		(long long)frames,
++		(long long)atomic64_read(&awdl_tx_pending),
++		(long long)atomic64_xchg(&awdl_hb_pend_max, 0),
++		(long long)atomic64_xchg(&awdl_hb_busy, 0),
++		(long long)atomic64_xchg(&awdl_hb_e_res, 0),
++		(long long)atomic64_xchg(&awdl_hb_e_fail, 0),
++		(long long)atomic64_xchg(&awdl_hb_e_other, 0),
++		(long long)atomic64_read(&awdl_tx_retried),
++		(long long)atomic64_read(&awdl_tx_dropped),
++		(long long)(frames ? wsum / frames / 1000 : 0),
++		(long long)(atomic64_xchg(&awdl_hb_wait_max_ns, 0) / 1000),
++		(long long)(frames ? ssum / frames / 1000 : 0),
++		(long long)(atomic64_xchg(&awdl_hb_sub_max_ns, 0) / 1000));
++}
++
+ static void awdl_bridge_worker(struct work_struct *work);
+ static DECLARE_WORK(awdl_bridge_work, awdl_bridge_worker);
+ static struct hrtimer awdl_collect_timer;
+@@ -469,9 +534,11 @@
+ 	QDF_STATUS status;
+ 	bool accepting;
+ 	u64 delay_ns;
++	s64 hb_t0, hb_dt;
+ 
+ 	(void)work;
+ 	for (;;) {
++		awdl_hb_maybe();
+ 		nfol = 0;
+ 		spin_lock_irqsave(&awdl_bridge_lock, flags);
+ 		if (list_empty(&awdl_bridge_queue)) {
+@@ -491,6 +558,11 @@
+ 		accepting = awdl_bridge_accepting;
+ 		spin_unlock_irqrestore(&awdl_bridge_lock, flags);
+ 
++		hb_dt = (s64)(ktime_get_ns() - item->enqueued_ns);
++		atomic64_add(hb_dt, &awdl_hb_wait_sum_ns);
++		awdl_hb_max(&awdl_hb_wait_max_ns, hb_dt);
++		atomic64_inc(&awdl_hb_frames);
++
+ 		wma = cds_get_context(QDF_MODULE_ID_WMA);
+ 		id = wlan_vdev_get_id(item->vdev);
+ 		if (!accepting || !wma || id >= wma->max_bssid ||
+@@ -588,9 +660,21 @@
+ 		mgmt.use_6mbps = item->freq > 3000;
+ 		mgmt.tx_type = GENERIC_NODOWLOAD_ACK_COMP_INDEX;
+ 
++		hb_t0 = (s64)ktime_get_ns();
+ 		status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
+ 						      NULL, awdl_bridge_complete,
+ 						      WLAN_UMAC_COMP_MLME, &mgmt);
++		hb_dt = (s64)ktime_get_ns() - hb_t0;
++		atomic64_add(hb_dt, &awdl_hb_sub_sum_ns);
++		awdl_hb_max(&awdl_hb_sub_max_ns, hb_dt);
++		if (QDF_IS_STATUS_ERROR(status)) {
++			if (status == QDF_STATUS_E_RESOURCES)
++				atomic64_inc(&awdl_hb_e_res);
++			else if (status == QDF_STATUS_E_FAILURE)
++				atomic64_inc(&awdl_hb_e_fail);
++			else
++				atomic64_inc(&awdl_hb_e_other);
++		}
+ 		/*
+ 		 * A transient WMI/descriptor shortage (E_FAILURE/E_RESOURCES) must not
+ 		 * silently drop unicast QoS data: a lost TCP ACK stalls the iPhone's
+@@ -952,6 +1036,7 @@
+ 			netif_tx_stop_all_queues(dev);
+ 		}
+ 		spin_unlock_irqrestore(&awdl_bridge_lock, flags);
++		atomic64_inc(&awdl_hb_busy);
+ 		return NETDEV_TX_BUSY;
+ 	}
+ 	vdev = awdl_bridge_vdev;
+@@ -994,6 +1079,7 @@
+ 	item->freq = awdl_bridge_freq;
+ 	atomic64_inc(&awdl_tx_pending);
+ 	atomic64_inc(&awdl_tx_accepted);
++	awdl_hb_max(&awdl_hb_pend_max, atomic64_read(&awdl_tx_pending));
+ 	if (atomic64_read(&awdl_tx_pending) >= cap && !awdl_bridge_queue_stopped && dev) {
+ 		awdl_bridge_queue_stopped = true;
+ 		netif_tx_stop_all_queues(dev);
