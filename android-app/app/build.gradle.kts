@@ -6,6 +6,13 @@ plugins {
 
 android {
     namespace = "com.th0rgal.razrairdrop"
+
+    // Lint is not part of the shipped APK; skipping the release lint pass avoids pulling
+    // ~100 extra Maven artifacts in CI (which hit Maven Central 429 rate limits).
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     compileSdk = 35
 
     defaultConfig {
