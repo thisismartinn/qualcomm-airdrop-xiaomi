@@ -30,6 +30,20 @@ mkdir -p "$STAGE_DIR/bin"
 cp "$KO_PATH" "$STAGE_DIR/qca_cld3_peach_v2-awdl.ko"
 cp "$OWLY_PATH" "$STAGE_DIR/bin/owly"
 
+# Compatibility gate data: airdropctl refuses to insmod unless the running kernel and the
+# stock module's vermagic match what this .ko was built against.
+KREL_FILE="${KERNELRELEASE_FILE:-$(dirname "$KO_PATH")/kernelrelease.txt}"
+KREL=""
+[[ -f "$KREL_FILE" ]] && KREL="$(tr -d '[:space:]' < "$KREL_FILE")"
+KO_VERMAGIC="$(strings -a "$KO_PATH" 2>/dev/null | sed -n 's/^vermagic=//p' | head -n1)"
+{
+  echo "KERNELRELEASE=\"$KREL\""
+  echo "KO_VERMAGIC=\"$KO_VERMAGIC\""
+  echo "KO_SHA256=\"$(sha256sum "$KO_PATH" | cut -d' ' -f1)\""
+} > "$STAGE_DIR/compat.env"
+echo "compat.env: KERNELRELEASE='$KREL' KO_VERMAGIC='$KO_VERMAGIC'"
+if [[ -z "$KREL" ]]; then echo "WARNING: no kernelrelease.txt; compat gate will only check vermagic" >&2; fi
+
 chmod 0755 \
   "$STAGE_DIR/META-INF/com/google/android/update-binary" \
   "$STAGE_DIR/customize.sh" \
@@ -42,11 +56,12 @@ chmod 0644 \
   "$STAGE_DIR/META-INF/com/google/android/updater-script" \
   "$STAGE_DIR/module.prop" \
   "$STAGE_DIR/sepolicy.rule" \
-  "$STAGE_DIR/qca_cld3_peach_v2-awdl.ko"
+  "$STAGE_DIR/qca_cld3_peach_v2-awdl.ko" \
+  "$STAGE_DIR/compat.env"
 
 (
   cd "$STAGE_DIR"
-  sha256sum qca_cld3_peach_v2-awdl.ko bin/owly bin/airdropctl bin/airdropd service.sh sepolicy.rule > SHA256SUMS.txt
+  sha256sum compat.env qca_cld3_peach_v2-awdl.ko bin/owly bin/airdropctl bin/airdropd service.sh sepolicy.rule > SHA256SUMS.txt
 )
 chmod 0644 "$STAGE_DIR/SHA256SUMS.txt"
 

@@ -597,8 +597,11 @@ dispatch_ctl_line() {
   rc_file="$3"
   rc=0
   case "$req" in
-    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel)
+    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|compat|restart)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
+      ;;
+    restart\ --full)
+      "$CTL" restart --full > "$out_file" 2>&1 || rc=$?
       ;;
     load|load\ --force)
       if [ "$req" = "load --force" ]; then

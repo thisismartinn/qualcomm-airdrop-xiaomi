@@ -845,6 +845,25 @@ private fun AirDropSettingsScreen(
                 }
             }
 
+            FilledTonalButton(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        feedback = "Restarting AirDrop…"
+                        applyState(AirDropController.restart(context = context), syncInputs = false)
+                        feedback = if (state.lastError.isBlank()) "AirDrop restarted" else state.lastError
+                        busy = false
+                    }
+                },
+                enabled = !busy && state.moduleInstalled && state.rootAvailable,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Restart AirDrop", fontSize = 14.sp)
+            }
+
             }
         }
     }

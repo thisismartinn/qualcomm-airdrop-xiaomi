@@ -185,6 +185,13 @@ object AirDropController {
         return parseCommandState(res)
     }
 
+    /** Bounce the AirDrop stack (receiver + owly + awdl0). [full] also reloads the driver. */
+    suspend fun restart(full: Boolean = false, context: Context? = null): AirDropState {
+        val res = runCtl(if (full) "restart --full" else "restart", timeoutMs = 60_000L)
+        context?.let { requestTileSync(it) }
+        return parseCommandState(res)
+    }
+
     suspend fun toggle(context: Context? = null): AirDropState {
         val res = runCtl("toggle")
         context?.let { requestTileSync(it) }
