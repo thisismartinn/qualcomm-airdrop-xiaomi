@@ -86,12 +86,17 @@ echo "  JAVA_HOME=$JAVA_HOME"
 echo "  GRADLE_BIN=$GRADLE_BIN"
 
 cd "$APP_DIR"
-"$GRADLE_BIN" --no-daemon "${EXTRA_GRADLE_ARGS[@]}" assembleDebug
+"$GRADLE_BIN" --no-daemon "${EXTRA_GRADLE_ARGS[@]}" assembleDebug assembleRelease
 
 APK_SRC="$APP_DIR/app/build/outputs/apk/debug/app-debug.apk"
 mkdir -p "$BUILD_OUT"
 APK_DST="$BUILD_OUT/razr-airdrop-debug.apk"
 cp "$APK_SRC" "$APK_DST"
 
-sha256sum "$APK_DST"
-ls -lh "$APK_DST"
+# R8-shrunk release build (signed with the debug key); same applicationId as the debug APK, so install one or the other.
+REL_SRC="$APP_DIR/app/build/outputs/apk/release/app-release.apk"
+REL_DST="$BUILD_OUT/razr-airdrop.apk"
+cp "$REL_SRC" "$REL_DST"
+
+sha256sum "$APK_DST" "$REL_DST"
+ls -lh "$APK_DST" "$REL_DST"
