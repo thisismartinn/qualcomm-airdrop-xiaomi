@@ -83,6 +83,11 @@ update_now_secs() {
   esac
 }
 
+read_rx_alive() {
+  _p="$(cat "$RX_PID_FILE" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && printf '%s' "$_p"
+}
+
 file_byte_size() {
   if [ -f "$1" ]; then
     sz="$(wc -c < "$1" 2>/dev/null | tr -cd '0-9')"
@@ -743,6 +748,16 @@ process_cmd_queue() {
     esac
   done
 }
+
+# Do not replay history: after a daemon restart receive.log still holds old offers, which used to
+# be re-announced (a bogus "Receiving..." notification for a transfer from hours ago).
+# Keep replaying only when a prompt is genuinely pending with a live receiver.
+if [ -f "$PENDING_FILE" ] && [ -n "$(read_rx_alive 2>/dev/null)" ]; then
+  last_rx_bytes=0
+else
+  last_rx_bytes="$(file_byte_size "$RX_LOG")"
+  rm -f "$PENDING_FILE"
+fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] started pid=$$ (auto-off=${DISCOVERABLE_TIMEOUT_SECS}s)"
 tick=0
