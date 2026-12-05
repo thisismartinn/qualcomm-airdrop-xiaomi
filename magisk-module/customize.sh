@@ -1,9 +1,9 @@
 #!/system/bin/sh
-# Magisk / KernelSU module installer for Razr 60 Ultra Native AirDrop (RAM-only)
+# Magisk / KernelSU module installer for Native AirDrop (RAM-only)
 SKIPUNZIP=0
 
 ui_print "*************************************************"
-ui_print " Razr 60 Ultra — Native AirDrop (AWDL / owly)"
+ui_print " Native AirDrop (AWDL / owly)"
 ui_print " RAM-only module: zero /vendor or /boot edits"
 ui_print "*************************************************"
 

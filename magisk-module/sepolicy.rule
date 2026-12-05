@@ -1,6 +1,6 @@
-# Minimal SELinux policy rules for Razr 60 Ultra Native AirDrop (AWDL / owly)
+# Minimal SELinux policy rules for Native AirDrop (AWDL / owly)
 # Loaded in RAM by Magisk / KernelSU at boot (zero /vendor or /boot edits).
-# Audited live under SELinux Enforcing on Razr 60 Ultra (Android 15, SM8750).
+# Audited live under SELinux Enforcing on the target device.
 # Note: TCP/8771 and UDP/5353 binds require no additional policy rules.
 
 # 1. AWDL kernel module sysfs parameters (awdl_enable, awdl_freq, awdl_mac, awdl_status)

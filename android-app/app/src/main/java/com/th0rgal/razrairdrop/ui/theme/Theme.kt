@@ -167,7 +167,7 @@ private fun paletteFrom(cs: ColorScheme, fixed: OrbPalette): OrbPalette = fixed.
 const val DEFAULT_UI_SCALE = 1.05f
 
 @Composable
-fun RazrAirDropTheme(
+fun AirDropTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     uiScale: Float = DEFAULT_UI_SCALE,

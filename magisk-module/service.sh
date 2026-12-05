@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Razr 60 Ultra Native AirDrop — Magisk / KernelSU late_start service
+# Native AirDrop — Magisk / KernelSU late_start service
 # Strictly RAM-only: never modifies /vendor, /vendor_dlkm, or /boot.
 
 MODDIR="${0%/*}"
@@ -38,6 +38,14 @@ if [ ! -e /sys/module/qca_cld3_peach_v2/parameters/awdl_enable ]; then
   "$MODDIR/bin/airdropctl" load >> "$LOG" 2>&1 || log "WARN: module load returned $?"
 else
   log "Patched qca_cld3_peach_v2-awdl.ko already active"
+fi
+
+# 3b. Wi-Fi was turned off by AirDrop (Wi-Fi-off option) and the phone then rebooted/crashed:
+#     "svc wifi disable" persists across reboots, so restore it now.
+if [ -f "$CFG_DIR/wifi_was_on" ]; then
+  log "Stale wifi_was_on flag; restoring Wi-Fi"
+  rm -f "$CFG_DIR/wifi_was_on"
+  svc wifi enable >> "$LOG" 2>&1 || true
 fi
 
 # 4. Launch lightweight control & supervision daemon

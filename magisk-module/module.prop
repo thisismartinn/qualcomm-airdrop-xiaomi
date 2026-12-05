@@ -1,6 +1,6 @@
 id=razr-airdrop
-name=Xiaomi 17 Ultra (nezha) — Native AirDrop (AWDL / owly)
+name=Native AirDrop (AWDL / owly)
 version=1.0.0
 versionCode=100
 author=thomas / nezha-port
-description=RAM-only concurrent AWDL driver (qca_cld3_peach_v2-awdl.ko) + owly standalone & AirDrop control daemon for Xiaomi 17 Ultra (SM8850 / WCN7851, kernel 6.12.69). Zero /vendor, /vendor_dlkm, or /boot edits.
+description=RAM-only concurrent AWDL driver (qca_cld3_peach_v2-awdl.ko) + owly standalone & AirDrop control daemon for the Android device it is installed on (WCN7851). Zero /vendor, /vendor_dlkm, or /boot edits.

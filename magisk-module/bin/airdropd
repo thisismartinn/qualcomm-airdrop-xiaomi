@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Lightweight supervisor & state/event daemon for Razr 60 Ultra Native AirDrop.
+# Lightweight supervisor & state/event daemon for Native AirDrop.
 # Started in background by Magisk/KernelSU service.sh.
 #
 # Responsibilities:

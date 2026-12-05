@@ -14,9 +14,9 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RazrAirDrop">
+        android:theme="@style/Theme.AirDrop">
 
-        <!-- Motorola Razr 60 Ultra full-bleed cover screen support -->
+        <!-- Full-bleed cover/secondary screen support -->
         <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
         <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
 
@@ -25,7 +25,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.RazrAirDrop">
+            android:theme="@style/Theme.AirDrop">
             <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
             <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
             <intent-filter>
@@ -43,7 +43,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/share_label"
-            android:theme="@style/Theme.RazrAirDrop.Share">
+            android:theme="@style/Theme.AirDrop.Share">
             <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
             <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
             <intent-filter>

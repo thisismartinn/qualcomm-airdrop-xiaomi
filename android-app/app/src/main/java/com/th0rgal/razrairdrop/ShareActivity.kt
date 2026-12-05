@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.th0rgal.razrairdrop.ui.theme.LocalOrbPalette
-import com.th0rgal.razrairdrop.ui.theme.RazrAirDropTheme
+import com.th0rgal.razrairdrop.ui.theme.AirDropTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -101,7 +101,7 @@ class ShareActivity : ComponentActivity() {
             val uiScale = remember {
                 getSharedPreferences("ui_prefs", MODE_PRIVATE).getFloat("ui_scale", com.th0rgal.razrairdrop.ui.theme.DEFAULT_UI_SCALE)
             }
-            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
+            AirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 ShareSheetScreen(
                     payload = payload,
                     stageFiles = { uris -> stageContentUris(uris) },

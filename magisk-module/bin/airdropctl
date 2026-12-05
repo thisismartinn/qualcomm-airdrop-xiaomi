@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Control CLI for Razr 60 Ultra Native AirDrop (RAM-only AWDL + owly).
+# Control CLI for Native AirDrop (RAM-only AWDL + owly).
 # Compatible with Android mksh / Toybox POSIX sh.
 # Never modifies /vendor, /vendor_dlkm, or /boot.
 
@@ -33,7 +33,8 @@ OWLY_BIN="${OWLY_BIN:-$MODDIR/bin/owly}"
 [ -x "$OWLY_BIN" ] || OWLY_BIN="/data/local/tmp/awdl/owly-aarch64-musl"
 
 # Defaults
-DEVICE_NAME="Xiaomi 17 Ultra"
+DEVICE_NAME="$(getprop ro.product.model 2>/dev/null)"
+[ -n "$DEVICE_NAME" ] || DEVICE_NAME="Android"
 DOWNLOAD_DIR="/sdcard/Download/AirDrop"
 RECEIVE_MODE="off"
 PREFERRED_MODE="ask"
@@ -41,6 +42,10 @@ AWDL_CHANNEL="6"
 AWDL_FREQ="2437"
 AWDL_MAC="02:17:f2:60:00:02"
 AUTO_START="0"
+# Wi-Fi coexistence: "auto" = turn Wi-Fi off while AirDrop is on if wlan0 is on 5 GHz and
+# AWDL would run on a different channel (firmware assert / kernel panic seen in that setup).
+WIFI_OFF_MODE="auto"
+WIFI_FLAG="${CFG_DIR}/wifi_was_on"
 
 normalize_channel() {
   case "$AWDL_CHANNEL" in
@@ -74,6 +79,7 @@ save_config() {
     printf 'AWDL_FREQ=%s\n' "$(shell_quote "$AWDL_FREQ")"
     printf 'AWDL_MAC=%s\n' "$(shell_quote "$AWDL_MAC")"
     printf 'AUTO_START=%s\n' "$(shell_quote "$AUTO_START")"
+    printf 'WIFI_OFF_MODE=%s\n' "$(shell_quote "$WIFI_OFF_MODE")"
   } > "$tmp"
   mv -f "$tmp" "$CFG_FILE"
   chmod 0644 "$CFG_FILE" 2>/dev/null || true
@@ -238,6 +244,32 @@ cleanup_port8770_redirect() {
   ip6tables -t nat -D PREROUTING -i awdl0 -p tcp --dport 8770 -j REDIRECT --to-ports 8771 2>/dev/null || true
 }
 
+wifi_log() {
+  printf '%s [airdropctl] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+}
+
+wifi_suspend() {
+  # Turn Wi-Fi off for the duration of AirDrop; remember it so we can restore later
+  # (the flag lives in /data/adb so it survives a crash/reboot and boot can restore).
+  [ -f "$WIFI_FLAG" ] || : > "$WIFI_FLAG" 2>/dev/null || true
+  wifi_log "suspending Wi-Fi for AirDrop: $1"
+  svc wifi disable >/dev/null 2>&1 || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    _f="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+    [ -z "$_f" ] && break
+    sleep 0.5
+    i=$((i + 1))
+  done
+}
+
+wifi_restore() {
+  [ -f "$WIFI_FLAG" ] || return 0
+  rm -f "$WIFI_FLAG"
+  wifi_log "restoring Wi-Fi"
+  svc wifi enable >/dev/null 2>&1 || true
+}
+
 radio_up() {
   normalize_channel
 
@@ -256,10 +288,16 @@ radio_up() {
     # roam failure / 1X_AUTH_FAILURE disconnects. Same-band different-channel => use 2.4 GHz
     # ch 6 (DBS, verified); wlan0 on 2.4 GHz => keep a 5 GHz AWDL channel (DBS the other way).
     _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
-    if [ -n "$_wlan_freq" ] && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null \
-       && [ "$_wlan_freq" != "$AWDL_FREQ" ]; then
-      printf '%s [airdropctl] wlan0 on %s MHz != AWDL %s MHz (would cause MCC); using 2437 MHz\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
-      AWDL_CHANNEL="6"; AWDL_FREQ="2437"
+    if [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$_wlan_freq" != "$AWDL_FREQ" ]; then
+      # wlan0 is up on a 5 GHz channel that AWDL will not share.
+      if [ "$WIFI_OFF_MODE" = "auto" ]; then
+        wifi_suspend "wlan0 on $_wlan_freq MHz, AWDL on $AWDL_FREQ MHz"
+      elif [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
+        printf '%s [airdropctl] wlan0 on %s MHz != AWDL %s MHz (would cause MCC); using 2437 MHz\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+        AWDL_CHANNEL="6"; AWDL_FREQ="2437"
+      else
+        printf '%s [airdropctl] WARNING: wlan0 on %s MHz with AWDL on %s MHz and Wi-Fi-off disabled (firmware crash risk)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+      fi
     fi
     echo "$AWDL_FREQ" > "$PARAMS/awdl_freq" || { set_error "Failed writing awdl_freq"; return 1; }
     echo "$AWDL_MAC" > "$PARAMS/awdl_mac" || { set_error "Failed writing awdl_mac"; return 1; }
@@ -285,7 +323,7 @@ radio_up() {
     #   Increases the bridge TX queue depth from the default 64 to 256 so
     #   bursts during the AirDrop Upload phase are not back-pressured by
     #   NETDEV_TX_BUSY too early.
-    # Verified safe Xiaomi 17 Ultra (nezha / WCN7851) tuning before awdl_enable=1:
+    # Verified safe WCN7851 tuning before awdl_enable=1:
     # - Keep awdl_amsdu=0 and awdl_bw=20 (amsdu>0 and bw=80 trigger WCN7851 FW SSR).
     # - 2.4 GHz Ch 6: OFDM 54 Mbps (~96 KB/s, 5x baseline, 0% 5 GHz wlan0 loss).
     # - 5 GHz Ch 44/149: VHT MCS8 NSS2 (~394 KB/s, 20x baseline, 0 drops).
@@ -438,6 +476,7 @@ cmd_stop() {
   if is_driver_loaded && is_awdl_enabled; then
     echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
   fi
+  wifi_restore
   rm -f "$PEERS_FILE"
   RECEIVE_MODE="off"
   save_config
@@ -519,6 +558,10 @@ cmd_set_config() {
         AUTO_START="${2:-0}"
         shift 2
         ;;
+      --wifi-off)
+        case "${2:-auto}" in never|off|0) WIFI_OFF_MODE="never" ;; *) WIFI_OFF_MODE="auto" ;; esac
+        shift 2
+        ;;
       *)
         shift
         ;;
@@ -552,6 +595,7 @@ cmd_release_radio() {
     if is_driver_loaded && is_awdl_enabled; then
       echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
     fi
+    wifi_restore
     rm -f "$PEERS_FILE"
     write_state
   fi
@@ -615,6 +659,7 @@ cmd_browse() {
   if [ "$ephemeral" = "1" ] && [ ! -f "$EPHEMERAL_FLAG" ] && [ "$RECEIVE_MODE" = "off" ]; then
     stop_pidfile "$RUN_DIR/standalone.pid"
     echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
+    wifi_restore
     rm -f "$PEERS_FILE"
     write_state
   fi
@@ -703,6 +748,7 @@ cmd_send() {
   if [ "$ephemeral" = "1" ] && [ ! -f "$EPHEMERAL_FLAG" ] && [ "$RECEIVE_MODE" = "off" ]; then
     stop_pidfile "$RUN_DIR/standalone.pid"
     echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
+    wifi_restore
     rm -f "$PEERS_FILE"
     write_state
   fi
@@ -834,6 +880,8 @@ emit_state_json() {
   printf '"freq":%s,' "$AWDL_FREQ"
   printf '"mac":"%s",' "$(json_escape "$AWDL_MAC")"
   printf '"auto_start":%s,' "$([ "$AUTO_START" = "1" ] && echo true || echo false)"
+  printf '"wifi_off_mode":"%s",' "$WIFI_OFF_MODE"
+  printf '"wifi_suspended":%s,' "$([ -f "$WIFI_FLAG" ] && echo true || echo false)"
   printf '"pending_request":"%s",' "$(json_escape "$pending")"
   printf '"last_error":"%s",' "$(json_escape "$last_err")"
   printf '"peers":'

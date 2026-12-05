@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "RazrAirDrop"
+rootProject.name = "AirDrop"
 include(":app")

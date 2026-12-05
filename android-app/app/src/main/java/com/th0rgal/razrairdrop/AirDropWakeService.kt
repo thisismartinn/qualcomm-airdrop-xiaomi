@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 
 /**
  * Foreground service (connectedDevice) that keeps Apple Continuity BLE wake
- * advertising alive while the Razr is Discoverable, preventing Android 15 /
+ * advertising alive while this device is Discoverable, preventing Android 15 /
  * Motorola's app freezer from freezing the process and tearing down BLE.
  */
 class AirDropWakeService : Service() {
@@ -84,7 +84,7 @@ class AirDropWakeService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setContentTitle("AirDrop Discoverable")
-            .setContentText("Nearby Apple devices can find and send files to Razr 60 Ultra")
+            .setContentText("Nearby Apple devices can find and send files to this device")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openIntent)

@@ -75,12 +75,14 @@ data class AirDropState(
     val discoverable: Boolean = false,
     val mode: ReceiveMode = ReceiveMode.OFF,
     val preferredMode: ReceiveMode = ReceiveMode.ASK,
-    val deviceName: String = "Razr 60 Ultra",
+    val deviceName: String = android.os.Build.MODEL,
     val downloadDir: String = "/sdcard/Download/AirDrop",
     val channel: Int = 6,
     val freq: Int = 2437,
     val mac: String = "02:17:f2:60:00:02",
     val autoStart: Boolean = false,
+    val wifiOffAuto: Boolean = true,
+    val wifiSuspended: Boolean = false,
     val pendingRequest: String = "",
     val lastError: String = "",
     val peers: List<AirDropPeer> = emptyList(),
@@ -209,14 +211,16 @@ object AirDropController {
         downloadDir: String,
         channel: Int,
         autoStart: Boolean,
+        wifiOffAuto: Boolean = true,
         context: Context? = null,
     ): AirDropState {
         val cmd = buildString {
             append("set-config")
-            append(" --name ").append(shellQuote(deviceName.trim().ifBlank { "Razr 60 Ultra" }))
+            append(" --name ").append(shellQuote(deviceName.trim().ifBlank { android.os.Build.MODEL }))
             append(" --dir ").append(shellQuote(downloadDir.trim().ifBlank { "/sdcard/Download/AirDrop" }))
             append(" --channel ").append(channel)
             append(" --auto-start ").append(if (autoStart) "1" else "0")
+            append(" --wifi-off ").append(if (wifiOffAuto) "auto" else "never")
         }
         val res = runCtl(cmd)
         context?.let { requestTileSync(it) }
@@ -471,12 +475,14 @@ object AirDropController {
             discoverable = obj.optBoolean("discoverable", false),
             mode = ReceiveMode.fromWire(obj.optString("mode", "off")),
             preferredMode = ReceiveMode.fromWire(obj.optString("preferred_mode", "ask")),
-            deviceName = obj.optString("device_name", "Razr 60 Ultra"),
+            deviceName = obj.optString("device_name", android.os.Build.MODEL),
             downloadDir = obj.optString("download_dir", "/sdcard/Download/AirDrop"),
             channel = obj.optInt("channel", 6),
             freq = obj.optInt("freq", 2437),
             mac = obj.optString("mac", "02:17:f2:60:00:02"),
             autoStart = obj.optBoolean("auto_start", false),
+            wifiOffAuto = obj.optString("wifi_off_mode", "auto") != "never",
+            wifiSuspended = obj.optBoolean("wifi_suspended", false),
             pendingRequest = obj.optString("pending_request", ""),
             lastError = obj.optString("last_error", ""),
             peers = peers,

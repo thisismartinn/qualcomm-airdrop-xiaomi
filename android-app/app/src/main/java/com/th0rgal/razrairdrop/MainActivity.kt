@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.th0rgal.razrairdrop.ui.theme.DEFAULT_UI_SCALE
 import com.th0rgal.razrairdrop.ui.theme.LocalOrbPalette
-import com.th0rgal.razrairdrop.ui.theme.RazrAirDropTheme
+import com.th0rgal.razrairdrop.ui.theme.AirDropTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
             val uiPrefs = remember { getSharedPreferences("ui_prefs", MODE_PRIVATE) }
             var dynamicColor by remember { mutableStateOf(uiPrefs.getBoolean("dynamic_color", true)) }
             var uiScale by remember { mutableStateOf(uiPrefs.getFloat("ui_scale", DEFAULT_UI_SCALE)) }
-            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
+            AirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 AirDropSettingsScreen(
                     onRequestAddTile = { requestAddQuickSettingsTile() },
                     uiScale = uiScale,
@@ -183,6 +183,7 @@ private fun AirDropSettingsScreen(
     var dirDisplayInput by remember { mutableStateOf(formatFriendlyStoragePath(state.downloadDir)) }
     var channelInput by remember { mutableIntStateOf(state.channel) }
     var autoStartInput by remember { mutableStateOf(state.autoStart) }
+    var wifiOffInput by remember { mutableStateOf(state.wifiOffAuto) }
     var configDirty by remember { mutableStateOf(false) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -195,6 +196,7 @@ private fun AirDropSettingsScreen(
             dirDisplayInput = formatFriendlyStoragePath(s.downloadDir)
             channelInput = s.channel
             autoStartInput = s.autoStart
+            wifiOffInput = s.wifiOffAuto
         }
     }
 
@@ -777,6 +779,30 @@ private fun AirDropSettingsScreen(
                             )
                         }
 
+                        // Wi-Fi coexistence
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Turn Wi-Fi off while AirDrop is on",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Only when Wi-Fi is on 5 GHz. Running both caused Wi-Fi firmware crashes. Wi-Fi comes back when AirDrop turns off.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = wifiOffInput,
+                                onCheckedChange = { wifiOffInput = it; configDirty = true },
+                            )
+                        }
+
                         if (configDirty) {
                             Button(
                                 onClick = {
@@ -788,6 +814,7 @@ private fun AirDropSettingsScreen(
                                                 downloadDir = dirInput,
                                                 channel = channelInput,
                                                 autoStart = autoStartInput,
+                                                wifiOffAuto = wifiOffInput,
                                                 context = context,
                                             ),
                                             syncInputs = false,
@@ -977,7 +1004,7 @@ private fun DebugPanel(
     val context = LocalContext.current
 
     fun report(): String = buildString {
-        appendLine("Razr/Xiaomi AirDrop debug report")
+        appendLine("AirDrop debug report")
         appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}")
         appendLine("kernel=${System.getProperty("os.version").orEmpty()}")
         appendLine("module=${state.moduleInstalled} root=${state.rootAvailable} driver_loaded=${state.driverLoaded} awdl=${state.awdlEnabled}")
