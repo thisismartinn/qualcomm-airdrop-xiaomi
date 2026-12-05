@@ -382,7 +382,11 @@ radio_up() {
     fi
     : > "$RUN_DIR/standalone.log"
     chmod 0644 "$RUN_DIR/standalone.log" 2>/dev/null || true
-    HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+    # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
+    _vht80=0
+    grep -q ' bw=80 ' "$PARAMS/awdl_status" 2>/dev/null && _vht80=1
+    wifi_log "owly standalone: OWLY_VHT80=$_vht80"
+    OWLY_VHT80="$_vht80" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --monitor awdlmon0 \
         --tap awdl0 \

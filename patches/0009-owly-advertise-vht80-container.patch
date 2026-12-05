@@ -1,0 +1,56 @@
+# Advertise a VHT80 capabilities container (TLV 17) in AWDL PSF/MIF, ONLY when OWLY_VHT80=1 (airdropctl sets it when the driver
+# reports bw=80). Without it nothing changes. Adapted from metroid-airdrop (MIT, https://github.com/namvunhatle/metroid-airdrop).
+diff --git a/crates/owly-awdl/src/tlv.rs b/crates/owly-awdl/src/tlv.rs
+index b2e2141..9fcebf5 100644
+--- a/crates/owly-awdl/src/tlv.rs
++++ b/crates/owly-awdl/src/tlv.rs
+@@ -461,6 +461,25 @@ pub fn put_ht_capabilities(out: &mut Vec<u8>, ht: &HtCapabilities) {
+     });
+ }
+ 
++/// VHT80 advertisement is opt-in: the owly CLI sets this from `OWLY_VHT80=1`. Only safe while the
++/// radio really runs 80 MHz, otherwise peers would send VHT80 frames we cannot receive.
++pub static ADVERTISE_VHT80: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
++
++fn vht80_enabled() -> bool {
++    ADVERTISE_VHT80.load(core::sync::atomic::Ordering::Relaxed)
++}
++
++/// IEEE 802.11 Container TLV (17) holding a VHT Capabilities element:
++/// 80 MHz, short GI at 80 MHz, two spatial streams MCS 0-9. The bytes are
++/// those a Mac announces in its own PSFs and MIFs.
++pub fn put_vht_container(out: &mut Vec<u8>) {
++    tlv(out, kind::IEEE80211_CONTAINER, |v| {
++        v.extend_from_slice(&[
++            0xbf, 0x0c, 0x32, 0x00, 0x80, 0x03, 0xfa, 0xff, 0x00, 0x00, 0xfa, 0xff, 0x00, 0x00,
++        ]);
++    });
++}
++
+ /// Data Path State with legacy's flags (`0x8f24`), country `X0`, the master
+ /// channel in the social channel map, and our AWDL address.
+ pub fn put_data_path_state(out: &mut Vec<u8>, own: &Own) {
+@@ -509,6 +528,9 @@ pub fn put_all(out: &mut Vec<u8>, own: &Own, mif: bool) {
+     put_service_params(out);
+     if let Some(ht) = &own.ht {
+         put_ht_capabilities(out, ht);
++        if vht80_enabled() {
++            put_vht_container(out);
++        }
+     }
+     if mif {
+         put_arpa(out, own.name);
+diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
+index c19dab9..3b10444 100644
+--- a/crates/owly-cli/src/standalone.rs
++++ b/crates/owly-cli/src/standalone.rs
+@@ -109,6 +109,9 @@ fn cleanup_android_ipv6_routes(tap: &str) {
+ }
+ 
+ pub async fn run(args: Args) -> Result<ExitCode, String> {
++    if std::env::var_os("OWLY_VHT80").is_some_and(|v| v == "1") {
++        owly_awdl::tlv::ADVERTISE_VHT80.store(true, std::sync::atomic::Ordering::Relaxed);
++    }
+     let channel = parse_channel(args.channel)?;
+     let presence = match args.presence.as_str() {
+         "fixed" => Presence::Fixed,

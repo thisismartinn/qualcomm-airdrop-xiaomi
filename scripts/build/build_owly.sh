@@ -31,6 +31,7 @@ git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0005-owly-mdns-periodic-reannounce.p
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0006-owly-upload-speed-watchdog.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0007-owly-listen-only.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0008-owly-advertise-two-stream-ht.patch"
+git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0009-owly-advertise-vht80-container.patch"
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"
