@@ -98,7 +98,10 @@ class ShareActivity : ComponentActivity() {
             val dynamicColor = remember {
                 getSharedPreferences("ui_prefs", MODE_PRIVATE).getBoolean("dynamic_color", true)
             }
-            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor) {
+            val uiScale = remember {
+                getSharedPreferences("ui_prefs", MODE_PRIVATE).getFloat("ui_scale", com.th0rgal.razrairdrop.ui.theme.DEFAULT_UI_SCALE)
+            }
+            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 ShareSheetScreen(
                     payload = payload,
                     stageFiles = { uris -> stageContentUris(uris) },

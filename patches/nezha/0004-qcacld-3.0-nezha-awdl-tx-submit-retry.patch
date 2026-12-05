@@ -1,8 +1,16 @@
 diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
-index fffb662..7565790 100644
+index fffb662..c3b66f5 100644
 --- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
 +++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
-@@ -221,6 +221,8 @@ static atomic64_t awdl_tx_accepted = ATOMIC64_INIT(0);
+@@ -6,6 +6,7 @@
+ #ifndef _WMA_AWDL_BRIDGE_H_
+ #define _WMA_AWDL_BRIDGE_H_
+ 
++#include <linux/delay.h>
+ #include <linux/workqueue.h>
+ #include <linux/hrtimer.h>
+ #include <linux/completion.h>
+@@ -221,6 +222,8 @@ static atomic64_t awdl_tx_accepted = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_submitted = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_completed = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_dropped = ATOMIC64_INIT(0);
@@ -11,7 +19,7 @@ index fffb662..7565790 100644
  static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
  
-@@ -556,6 +558,28 @@ static void awdl_bridge_worker(struct work_struct *work)
+@@ -556,6 +559,28 @@ static void awdl_bridge_worker(struct work_struct *work)
  		status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
  						      NULL, awdl_bridge_complete,
  						      WLAN_UMAC_COMP_MLME, &mgmt);
@@ -31,7 +39,7 @@ index fffb662..7565790 100644
 +				status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
 +								      NULL, awdl_bridge_complete,
 +								      WLAN_UMAC_COMP_MLME, &mgmt);
-+				if (QDF_IS_SUCCESS(status)) {
++				if (!QDF_IS_STATUS_ERROR(status)) {
 +					atomic64_inc(&awdl_tx_retried);
 +					break;
 +				}
@@ -40,7 +48,7 @@ index fffb662..7565790 100644
  		wlan_objmgr_peer_release_ref(peer, WLAN_MGMT_NB_ID);
  		if (QDF_IS_STATUS_ERROR(status)) {
  			pr_err_ratelimited("AWDLTX: submit fail vdev=%u fc=%02x%02x status=%d\n",
-@@ -965,7 +989,7 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
+@@ -965,7 +990,7 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
  	spin_unlock_irqrestore(&awdl_rx_filter_lock, flags);
  
  	scnprintf(buf, len,
@@ -49,7 +57,7 @@ index fffb662..7565790 100644
  		  (long long)atomic64_read(&awdl_tx_accepted),
  		  (long long)atomic64_read(&awdl_tx_submitted),
  		  (long long)atomic64_read(&awdl_tx_completed),
-@@ -973,7 +997,8 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
+@@ -973,7 +998,8 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
  		  (long long)atomic64_read(&awdl_tx_pending),
  		  (long long)atomic64_read(&awdl_tx_amsdu_frames),
  		  (long long)atomic64_read(&awdl_tx_last_status),

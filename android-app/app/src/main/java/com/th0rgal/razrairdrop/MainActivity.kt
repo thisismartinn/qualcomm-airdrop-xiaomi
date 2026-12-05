@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.th0rgal.razrairdrop.ui.theme.DEFAULT_UI_SCALE
 import com.th0rgal.razrairdrop.ui.theme.LocalOrbPalette
 import com.th0rgal.razrairdrop.ui.theme.RazrAirDropTheme
 import kotlinx.coroutines.delay
@@ -114,9 +115,15 @@ class MainActivity : ComponentActivity() {
 
             val uiPrefs = remember { getSharedPreferences("ui_prefs", MODE_PRIVATE) }
             var dynamicColor by remember { mutableStateOf(uiPrefs.getBoolean("dynamic_color", true)) }
-            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor) {
+            var uiScale by remember { mutableStateOf(uiPrefs.getFloat("ui_scale", DEFAULT_UI_SCALE)) }
+            RazrAirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 AirDropSettingsScreen(
                     onRequestAddTile = { requestAddQuickSettingsTile() },
+                    uiScale = uiScale,
+                    onUiScaleChange = {
+                        uiScale = it
+                        uiPrefs.edit().putFloat("ui_scale", it).apply()
+                    },
                     dynamicColor = dynamicColor,
                     onDynamicColorChange = {
                         dynamicColor = it
@@ -155,6 +162,8 @@ private fun AirDropSettingsScreen(
     onRequestAddTile: () -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    uiScale: Float,
+    onUiScaleChange: (Float) -> Unit,
 ) {
     val palette = LocalOrbPalette.current
     val context = LocalContext.current
@@ -703,6 +712,24 @@ private fun AirDropSettingsScreen(
                                         selected = channelInput == ch,
                                         onClick = { channelInput = ch; configDirty = true },
                                         label = { Text(label, fontSize = 12.sp) },
+                                    )
+                                }
+                            }
+                        }
+
+                        // UI size
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "UI size",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.fgMuted,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0.9f to "90%", 1.0f to "100%", 1.05f to "105%", 1.15f to "115%").forEach { (v, label) ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(uiScale - v) < 0.005f,
+                                        onClick = { onUiScaleChange(v) },
+                                        label = { Text(label) },
                                     )
                                 }
                             }

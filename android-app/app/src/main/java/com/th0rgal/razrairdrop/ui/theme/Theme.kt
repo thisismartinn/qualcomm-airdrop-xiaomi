@@ -9,12 +9,15 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -160,10 +163,14 @@ private fun paletteFrom(cs: ColorScheme, fixed: OrbPalette): OrbPalette = fixed.
     red = cs.error,
 )
 
+/** Default app-wide UI scale (105%): scales both layout (dp) and text (sp) on top of system settings. */
+const val DEFAULT_UI_SCALE = 1.05f
+
 @Composable
 fun RazrAirDropTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    uiScale: Float = DEFAULT_UI_SCALE,
     content: @Composable () -> Unit,
 ) {
     val fixed = if (darkTheme) DarkOrbPalette else LightOrbPalette
@@ -176,7 +183,9 @@ fun RazrAirDropTheme(
         else -> LightColorScheme
     }
     val palette = if (useDynamic) paletteFrom(colorScheme, fixed) else fixed
-    CompositionLocalProvider(LocalOrbPalette provides palette) {
+    val base = LocalDensity.current
+    val density = remember(base, uiScale) { Density(base.density * uiScale, base.fontScale * uiScale) }
+    CompositionLocalProvider(LocalOrbPalette provides palette, LocalDensity provides density) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,
