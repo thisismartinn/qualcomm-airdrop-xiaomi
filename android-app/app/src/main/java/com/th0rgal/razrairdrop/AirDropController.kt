@@ -89,6 +89,15 @@ data class AirDropState(
     val peers: List<AirDropPeer> = emptyList(),
 )
 
+/** One-line status used in notifications and the main screen. */
+fun AirDropState.statusLine(): String {
+    if (!discoverable) return "AirDrop is off"
+    val parts = mutableListOf("AirDrop is on")
+    if (wifiSuspended) parts += "Wi-Fi off"
+    if (everyoneUntil > 0L) parts += "Everyone" else parts += "Off after 10 min idle"
+    return parts.joinToString(" \u00b7 ")
+}
+
 data class SendResult(
     val ok: Boolean,
     val message: String,

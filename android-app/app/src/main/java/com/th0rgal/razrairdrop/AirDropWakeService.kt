@@ -74,22 +74,7 @@ class AirDropWakeService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setContentTitle("AirDrop Discoverable")
-            .setContentText("Nearby Apple devices can find and send files to this device")
-            .setOngoing(true)
-            .setSilent(true)
-            .setContentIntent(openIntent)
-            .build()
-    }
+    private fun buildNotification(): Notification = buildNotification(this)
 
     companion object {
         private const val TAG = "AirDropWakeService"
@@ -97,6 +82,46 @@ class AirDropWakeService : Service() {
         private const val NOTIF_ID = 4201
         private const val ACTION_STOP = "com.th0rgal.razrairdrop.WAKE_STOP"
         private const val EXTRA_LOW_POWER = "low_power"
+
+        /** Re-post the ongoing notification with fresh status text / countdown. */
+        fun refresh(context: Context) {
+            val appCtx = context.applicationContext
+            val nm = appCtx.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.activeNotifications.none { it.id == NOTIF_ID }) return
+            runCatching { nm.notify(NOTIF_ID, buildNotification(appCtx)) }
+        }
+
+        private fun buildNotification(ctx: Context): Notification {
+            val state = AirDropController.readCachedState()
+            val openIntent = PendingIntent.getActivity(
+                ctx, 0,
+                Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            fun act(title: String, action: String, code: Int) = NotificationCompat.Action.Builder(
+                0, title,
+                PendingIntent.getBroadcast(
+                    ctx, code,
+                    Intent(ctx, AirDropBroadcastReceiver::class.java).setAction(action),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            ).setAuthenticationRequired(false).build()
+            val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_qs_airdrop)
+                .setContentTitle("AirDrop")
+                .setContentText(state?.statusLine() ?: "AirDrop is on")
+                .setOngoing(true)
+                .setSilent(true)
+                .setContentIntent(openIntent)
+                .addAction(act("Turn off", AirDropBroadcastReceiver.ACTION_TURN_OFF, 11))
+            val until = state?.everyoneUntil ?: 0L
+            if (until > 0L) {
+                b.setWhen(until * 1000L).setShowWhen(true)
+                    .setUsesChronometer(true).setChronometerCountDown(true)
+                    .addAction(act("Extend 10 min", AirDropBroadcastReceiver.ACTION_EXTEND, 12))
+            }
+            return b.build()
+        }
 
         fun sync(context: Context, active: Boolean, lowPower: Boolean) {
             val appCtx = context.applicationContext

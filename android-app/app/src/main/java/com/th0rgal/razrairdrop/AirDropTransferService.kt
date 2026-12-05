@@ -262,7 +262,9 @@ class AirDropTransferService : Service() {
                 Intent(this, AirDropTransferService::class.java).setAction(ACTION_CANCEL),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            builder.addAction(0, "Cancel", cancelIntent)
+            builder.addAction(
+                NotificationCompat.Action.Builder(0, "Cancel", cancelIntent).setAuthenticationRequired(false).build()
+            )
         }
         // Android 16+: ask for a Live Update (status-bar chip) while the send is in flight.
         if (ongoing) AirDropLiveAlert.promote(builder, "Sending")

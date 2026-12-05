@@ -29,6 +29,8 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         const val ACTION_DECLINE_REQUEST = "com.th0rgal.razrairdrop.ACTION_DECLINE_REQUEST"
         /** Broadcast by airdropd for auto-mode receiving (stage=transfer|done|hide). */
         const val ACTION_TRANSFER_PROGRESS = "com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS"
+        const val ACTION_TURN_OFF = "com.th0rgal.razrairdrop.ACTION_TURN_OFF"
+        const val ACTION_EXTEND = "com.th0rgal.razrairdrop.ACTION_EXTEND_EVERYONE"
         const val ACTION_DISMISS_LIVE = "com.th0rgal.razrairdrop.ACTION_DISMISS_LIVE"
         private const val CHANNEL_ID = "airdrop_incoming"
         private const val NOTIF_ID = 8771
@@ -42,6 +44,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 if (cached != null) {
                     AirDropBleWake.setDiscoverableActive(appCtx, cached.discoverable)
                     if (!cached.discoverable) AirDropLiveAlert.hide(appCtx)
+                    else AirDropWakeService.refresh(appCtx)
                     AirDropTransferService.sweepStale(appCtx)
                     if (cached.pendingRequest.isBlank()) {
                         NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID)
@@ -88,6 +91,20 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_DISMISS_LIVE -> AirDropLiveAlert.hide(appCtx)
+            ACTION_TURN_OFF, ACTION_EXTEND -> {
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        if (intent.action == ACTION_TURN_OFF) {
+                            AirDropController.setMode(ReceiveMode.OFF, appCtx)
+                        } else {
+                            AirDropController.everyone(10, appCtx)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_ACCEPT_REQUEST -> {
                 Log.i(TAG, "User tapped Accept on incoming AirDrop notification")
                 val pending = goAsync()
@@ -116,6 +133,9 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    private fun actionNoAuth(title: String, pi: PendingIntent) =
+        NotificationCompat.Action.Builder(0, title, pi).setAuthenticationRequired(false).build()
 
     private fun showIncomingNotification(context: Context, summary: String) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -181,8 +201,8 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
             .setAutoCancel(false)   // keep alive until user acts
             .setContentIntent(openIntent)
             // Decline first (destructive), Accept second (affirmative) — mirrors Apple HIG order
-            .addAction(0, "Decline", declineIntent)
-            .addAction(0, "Accept", acceptIntent)
+            .addAction(actionNoAuth("Decline", declineIntent))
+            .addAction(actionNoAuth("Accept", acceptIntent))
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIF_ID, notif)

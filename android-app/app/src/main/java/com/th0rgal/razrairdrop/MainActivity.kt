@@ -399,6 +399,12 @@ private fun AirDropSettingsScreen(
                         }
                     }
 
+                    Text(
+                        text = state.statusLine(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.fgMuted,
+                    )
+
                     // Telemetry chips
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -419,14 +425,45 @@ private fun AirDropSettingsScreen(
                     }
 
                     // Primary Monochrome CTA
+                    val wifiPrefs = remember { context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+                    var showWifiNote by remember { mutableStateOf(false) }
+                    val doToggle: () -> Unit = {
+                        scope.launch {
+                            busy = true
+                            feedback = null
+                            applyState(AirDropController.toggle(context))
+                            busy = false
+                        }
+                    }
+                    if (showWifiNote) {
+                        AlertDialog(
+                            onDismissRequest = { showWifiNote = false },
+                            title = { Text("Wi-Fi may turn off") },
+                            text = {
+                                Text(
+                                    "If Wi-Fi is connected on 5 GHz, AirDrop turns it off while it is on, " +
+                                        "because running both has crashed the Wi-Fi firmware. " +
+                                        "Wi-Fi comes back when AirDrop turns off. " +
+                                        "You can change this in Settings."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    wifiPrefs.edit().putBoolean("wifi_note_seen", true).apply()
+                                    showWifiNote = false
+                                    doToggle()
+                                }) { Text("Got it") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showWifiNote = false }) { Text("Cancel") }
+                            },
+                        )
+                    }
                     Button(
                         onClick = {
-                            scope.launch {
-                                busy = true
-                                feedback = null
-                                applyState(AirDropController.toggle(context))
-                                busy = false
-                            }
+                            if (!state.discoverable && state.wifiOffAuto &&
+                                !wifiPrefs.getBoolean("wifi_note_seen", false)
+                            ) showWifiNote = true else doToggle()
                         },
                         enabled = !busy && state.moduleInstalled && state.rootAvailable,
                         modifier = Modifier
