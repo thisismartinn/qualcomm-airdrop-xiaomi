@@ -818,6 +818,14 @@ cmd_send() {
   return "$rc"
 }
 
+cmd_send_progress() {
+  # "<bytes_sent> <bytes_total>" of the send in flight (0 0 if none / not started).
+  _f="$(ls -t "$RUN_DIR"/send.out.* 2>/dev/null | head -n 1)"
+  [ -n "$_f" ] && [ -f "$RUN_DIR/send.active" ] || { echo "0 0"; return 0; }
+  tail -c 400 "$_f" 2>/dev/null | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
+    | awk '{ if (NF >= 3) print $1, $3; else print "0 0" }' | grep . || echo "0 0"
+}
+
 cmd_cancel() {
   # Abort an in-flight send: kill the owly sender spawned by cmd_send.
   send_active_file="$RUN_DIR/send.active"
@@ -1015,6 +1023,9 @@ case "$cmd" in
   restart)
     cmd_restart "${1:-}"
     cat "$STATE_FILE"
+    ;;
+  send-progress)
+    cmd_send_progress
     ;;
   cancel)
     cmd_cancel

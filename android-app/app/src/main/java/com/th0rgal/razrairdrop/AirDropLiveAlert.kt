@@ -55,10 +55,17 @@ object AirDropLiveAlert {
         if (!canPost(context)) return
         ensureChannel(context)
         val pct = progress.coerceIn(-1, 100)
+        val who = AirDropText.sender(sender)
+        val info = AirDropText.file(file)
+        val stats = buildList {
+            if (pct >= 0) add("$pct%")
+            AirDropText.progressDetail(detail).takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString(" \u00b7 ")
         val builder = base(context)
-            .setLargeIcon(AirDropAvatar.make(context, sender))
-            .setContentTitle("Receiving from $sender")
-            .setContentText(if (detail.isBlank()) file else "$file \u00b7 $detail")
+            .setLargeIcon(AirDropAvatar.make(context, who))
+            .setContentTitle(who)
+            .setContentText("Receiving ${info.name}")
+            .setSubText(if (stats.isBlank()) "AirDrop" else "AirDrop \u00b7 $stats")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             // Safety net: a stalled transfer must never leave this stuck. Every progress update
@@ -92,12 +99,14 @@ object AirDropLiveAlert {
         if (!canPost(context)) return
         ensureChannel(context)
         val shownDir = AirDropFolders.friendly(dir.ifBlank { "/sdcard/Download/AirDrop" })
-        val title = "Received from $sender"
-        val firstLine = if (extra.isBlank()) file else "$file  $extra"
+        val who = AirDropText.sender(sender)
+        val info = AirDropText.file(file)
+        val title = if (extra.isBlank()) "${info.name} received" else "${info.name} ${extra} received"
+        val firstLine = listOf("From $who", info.size).filter { it.isNotBlank() }.joinToString(" \u00b7 ")
         val folderIntent = AirDropFolders.openPendingIntent(context, dir, 21)
         val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setLargeIcon(AirDropAvatar.make(context, sender))
+            .setLargeIcon(AirDropAvatar.make(context, who))
             .setColor(AirDropAvatar.ACCENT)
             .setSubText("AirDrop")
             .setContentTitle(title)

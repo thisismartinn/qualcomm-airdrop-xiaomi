@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -110,6 +111,8 @@ class AirDropTransferService : Service() {
     private var largeIcon: android.graphics.Bitmap? = null
     private var sendTitle = "AirDrop"
     private var sendDetail = ""
+    private var sendPct = -1
+    private var sendStats = ""
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
@@ -132,6 +135,8 @@ class AirDropTransferService : Service() {
         }
         isRunning = true
         cancelled = false
+        sendPct = -1
+        sendStats = ""
 
         val peerId = intent.getStringExtra(EXTRA_PEER_ID) ?: ""
         val peerName = intent.getStringExtra(EXTRA_PEER_NAME) ?: ""
@@ -169,6 +174,24 @@ class AirDropTransferService : Service() {
         }
         startFg(sendDetail.ifBlank { "Sending\u2026" })
 
+        val poller = scope.launch {
+            // Real progress: owly prints "sent / total bytes"; airdropctl exposes the latest line.
+            while (true) {
+                delay(1000)
+                val p = AirDropController.sendProgress() ?: continue
+                val pct = (p.first * 100 / p.second).toInt().coerceIn(0, 99)
+                if (pct != sendPct) {
+                    sendPct = pct
+                    sendStats = "$pct% \u00b7 " + AirDropText.progressDetail(
+                        "${AirDropText.humanSize(p.first)} / ${AirDropText.humanSize(p.second)}"
+                    )
+                    runCatching {
+                        NotificationManagerCompat.from(this@AirDropTransferService)
+                            .notify(NOTIF_ID, buildProgressNotif(sendDetail.ifBlank { "Sending\u2026" }, ongoing = true))
+                    }
+                }
+            }
+        }
         scope.launch {
             val result = when {
                 filePaths != null -> AirDropController.sendFiles(peer, filePaths)
@@ -176,6 +199,7 @@ class AirDropTransferService : Service() {
                 else -> SendResult(false, "No payload")
             }
 
+            poller.cancel()
             // Clean up staging dir now that transfer is complete
             runCatching { stagingDir?.deleteRecursively() }
             runCatching { AirDropController.releaseRadio() }
@@ -271,12 +295,12 @@ class AirDropTransferService : Service() {
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setLargeIcon(largeIcon)
             .setColor(AirDropAvatar.ACCENT)
-            .setSubText("AirDrop")
+            .setSubText(if (ongoing && sendStats.isNotBlank()) "AirDrop \u00b7 $sendStats" else "AirDrop")
             .setContentTitle(if (ongoing) sendTitle else "AirDrop")
             .setContentText(contentText)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
-            .setProgress(0, 0, ongoing)        // indeterminate while in-flight
+            .setProgress(100, sendPct.coerceAtLeast(0), ongoing && sendPct < 0)  // indeterminate until the first byte count
             .setContentIntent(tapIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -292,7 +316,7 @@ class AirDropTransferService : Service() {
             )
         }
         // Android 16+: ask for a Live Update (status-bar chip) while the send is in flight.
-        if (ongoing) AirDropLiveAlert.promote(builder, "Sending")
+        if (ongoing) AirDropLiveAlert.promote(builder, if (sendPct >= 0) "$sendPct%" else "Sending")
         return builder.build()
     }
 }

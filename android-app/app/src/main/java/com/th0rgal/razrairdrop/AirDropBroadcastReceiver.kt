@@ -201,14 +201,14 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val senderForAvatar = formatIncomingParts(summary).first
+        val senderForAvatar = AirDropText.sender(formatIncomingParts(summary).first)
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setLargeIcon(AirDropAvatar.make(context, senderForAvatar))
             .setColor(AirDropAvatar.ACCENT)
             .setSubText("AirDrop")
             .setContentTitle(notifTitle)
-            .setContentText(notifBody)
+            .setContentText(notifBody.substringBefore('\n'))
             .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -231,8 +231,12 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
      *   Body:  the file name / description, or the full summary if parsing fails
      */
     private fun formatIncomingTitle(summary: String): Pair<String, String> {
-        val (sender, file) = formatIncomingParts(summary)
-        return "\u201c$sender\u201d would like to share" to file
+        val (rawSender, rawFile) = formatIncomingParts(summary)
+        val who = AirDropText.sender(rawSender)
+        val info = AirDropText.file(rawFile)
+        val line = listOf("Wants to share ${AirDropText.article(info.kind)}", info.size)
+            .filter { it.isNotBlank() }.joinToString(" \u00b7 ")
+        return who to "$line\n${info.name}"
     }
 
     /**

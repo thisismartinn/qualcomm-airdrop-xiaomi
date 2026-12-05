@@ -646,7 +646,7 @@ dispatch_ctl_line() {
   rc_file="$3"
   rc=0
   case "$req" in
-    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|compat|restart|everyone)
+    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|compat|restart|everyone)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
       ;;
     restart\ --full)

@@ -396,6 +396,15 @@ object AirDropController {
         return parseSendResult(res)
     }
 
+    /** Bytes (sent, total) of the send in flight, or null when unknown. */
+    suspend fun sendProgress(): Pair<Long, Long>? {
+        val res = runCatching { runCtl("send-progress", timeoutMs = 4_000L) }.getOrNull() ?: return null
+        val parts = res.stdout.trim().lines().lastOrNull()?.trim()?.split(Regex("\\s+")) ?: return null
+        val sent = parts.getOrNull(0)?.toLongOrNull() ?: return null
+        val total = parts.getOrNull(1)?.toLongOrNull() ?: return null
+        return if (total > 0) sent to total else null
+    }
+
     /** Abort an in-flight send (kills owly in the module). */
     suspend fun cancelSend() {
         runCatching { runCtl("cancel", timeoutMs = 10_000L) }
