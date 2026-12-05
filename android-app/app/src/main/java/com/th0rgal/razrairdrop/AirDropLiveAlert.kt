@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 object AirDropLiveAlert {
     private const val CHANNEL_ID = "airdrop_live"
     const val NOTIF_ID = 8773
+    private const val STALL_TIMEOUT_MS = 30_000L
 
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
@@ -49,7 +50,19 @@ object AirDropLiveAlert {
             .setContentTitle("Receiving from $sender")
             .setContentText(file)
             .setOngoing(true)
+            // Safety net: a stalled transfer must never leave this stuck. Every progress update
+            // re-posts the notification and so refreshes the timeout.
+            .setTimeoutAfter(STALL_TIMEOUT_MS)
             .setProgress(100, pct.coerceAtLeast(0), pct < 0)
+            .addAction(
+                0, "Dismiss",
+                PendingIntent.getBroadcast(
+                    context, 3,
+                    Intent(context, AirDropBroadcastReceiver::class.java)
+                        .setAction(AirDropBroadcastReceiver.ACTION_DISMISS_LIVE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            )
         builder.addExtras(
             Bundle().apply {
                 putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)

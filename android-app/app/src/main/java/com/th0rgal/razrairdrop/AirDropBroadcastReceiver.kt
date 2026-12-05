@@ -29,6 +29,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         const val ACTION_DECLINE_REQUEST = "com.th0rgal.razrairdrop.ACTION_DECLINE_REQUEST"
         /** Broadcast by airdropd for auto-mode receiving (stage=transfer|done|hide). */
         const val ACTION_TRANSFER_PROGRESS = "com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS"
+        const val ACTION_DISMISS_LIVE = "com.th0rgal.razrairdrop.ACTION_DISMISS_LIVE"
         private const val CHANNEL_ID = "airdrop_incoming"
         private const val NOTIF_ID = 8771
     }
@@ -40,6 +41,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 val cached = AirDropController.readCachedState()
                 if (cached != null) {
                     AirDropBleWake.setDiscoverableActive(appCtx, cached.discoverable)
+                    if (!cached.discoverable) AirDropLiveAlert.hide(appCtx)
                     if (cached.pendingRequest.isBlank()) {
                         NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID)
                     }
@@ -49,6 +51,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                         try {
                             val state = AirDropController.getStatus()
                             AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
+                            if (!state.discoverable) AirDropLiveAlert.hide(appCtx)
                             if (state.pendingRequest.isBlank()) {
                                 NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID)
                             }
@@ -83,6 +86,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                     else -> AirDropLiveAlert.hide(appCtx)  // "hide" or unknown
                 }
             }
+            ACTION_DISMISS_LIVE -> AirDropLiveAlert.hide(appCtx)
             ACTION_ACCEPT_REQUEST -> {
                 Log.i(TAG, "User tapped Accept on incoming AirDrop notification")
                 val pending = goAsync()

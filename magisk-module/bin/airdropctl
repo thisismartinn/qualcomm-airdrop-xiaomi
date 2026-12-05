@@ -386,6 +386,10 @@ cmd_stop() {
   save_config
   write_state
   notify_app_state
+  # Clear any stuck receive-progress notification.
+  am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+    -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+    --es stage hide >/dev/null 2>&1 || true
 }
 
 cmd_toggle() {
