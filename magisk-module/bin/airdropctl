@@ -251,6 +251,12 @@ cleanup_port8770_redirect() {
   ip6tables -t nat -D PREROUTING -i awdl0 -p tcp --dport 8770 -j REDIRECT --to-ports 8771 2>/dev/null || true
 }
 
+# Run a command with a hard time limit when toybox `timeout` exists (svc can stall).
+run_to() {
+  _t="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$_t" "$@"; else "$@"; fi
+}
+
 wifi_log() {
   printf '%s [airdropctl] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
 }
@@ -260,7 +266,7 @@ wifi_suspend() {
   # (the flag lives in /data/adb so it survives a crash/reboot and boot can restore).
   [ -f "$WIFI_FLAG" ] || : > "$WIFI_FLAG" 2>/dev/null || true
   wifi_log "suspending Wi-Fi for AirDrop: $1"
-  svc wifi disable >/dev/null 2>&1 || true
+  run_to 10 svc wifi disable >/dev/null 2>&1 || wifi_log "svc wifi disable did not return in 10s"
   i=0
   while [ "$i" -lt 10 ]; do
     _f="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
@@ -274,7 +280,7 @@ wifi_restore() {
   [ -f "$WIFI_FLAG" ] || return 0
   rm -f "$WIFI_FLAG"
   wifi_log "restoring Wi-Fi"
-  svc wifi enable >/dev/null 2>&1 || true
+  run_to 10 svc wifi enable >/dev/null 2>&1 || wifi_log "svc wifi enable did not return in 10s"
 }
 
 radio_up() {
@@ -468,6 +474,8 @@ awdl_health_check() {
 }
 
 cmd_start() {
+  _t0="$(date +%s)"
+  wifi_log "start: begin (mode=${1:-$PREFERRED_MODE})"
   target_mode="${1:-$PREFERRED_MODE}"
   [ "$target_mode" = "off" ] && target_mode="ask"
   case "$target_mode" in
@@ -476,9 +484,11 @@ cmd_start() {
       RECEIVE_MODE="$target_mode"
       PREFERRED_MODE="$target_mode"
       save_config
-      radio_up || { write_state; return 1; }
+      radio_up || { wifi_log "start: radio_up failed after $(( $(date +%s) - _t0 ))s"; write_state; return 1; }
+      wifi_log "start: radio_up ok after $(( $(date +%s) - _t0 ))s"
       start_receiver "$target_mode"
       awdl_health_check || true
+      wifi_log "start: done after $(( $(date +%s) - _t0 ))s"
       ;;
     send-only)
       radio_up || { write_state; return 1; }

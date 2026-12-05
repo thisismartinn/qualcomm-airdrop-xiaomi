@@ -127,6 +127,9 @@ object AirDropController {
      * Rootless IPC via airdropd (/data/local/tmp/awdl/ipc/<id>.req -> .resp/.rc).
      * Returns null if the IPC directory is unavailable/unwritable or airdropd doesn't reply.
      */
+    /** Set when airdropd accepted the request but did not answer in time (it may still be running it). */
+    private val ipcTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private suspend fun runViaIpc(subcommand: String, timeoutMs: Long = 20_000L): ExecOutput? =
         withContext(Dispatchers.IO) {
             val ipcDir = File(IPC_DIR_PATH)
@@ -153,7 +156,11 @@ object AirDropController {
                     }
                     Thread.sleep(100)
                 }
+                // If airdropd already picked the request up (the .req file is gone) it is still
+                // executing it: do NOT run it a second time through su.
+                val consumed = !reqFile.exists()
                 reqFile.delete()
+                ipcTimedOut.set(consumed)
                 null
             } catch (_: Exception) {
                 tmpFile.delete()
@@ -162,18 +169,39 @@ object AirDropController {
             }
         }
 
-    private suspend fun runCtl(subcommand: String, timeoutMs: Long = 20_000L): ExecOutput {
-        runViaIpc(subcommand, timeoutMs)?.let { return it }
-        return runRoot(resolveCtlCommand(subcommand))
+    private fun isMutating(subcommand: String): Boolean {
+        val verb = subcommand.substringBefore(' ')
+        return verb in setOf(
+            "toggle", "start", "stop", "set-mode", "set-config", "restart", "everyone",
+            "send", "accept", "decline", "load", "cancel", "ensure-radio", "release-radio",
+        )
     }
 
-    private suspend fun runRoot(command: String): ExecOutput = withContext(Dispatchers.IO) {
+    private suspend fun runCtl(subcommand: String, timeoutMs: Long = 20_000L): ExecOutput {
+        ipcTimedOut.set(false)
+        runViaIpc(subcommand, timeoutMs)?.let { return it }
+        if (ipcTimedOut.get() && isMutating(subcommand)) {
+            return ExecOutput(
+                -2, "",
+                "AirDrop is taking longer than expected ($subcommand). It may still be working \u2014 check state or Restart AirDrop.",
+            )
+        }
+        return runRoot(resolveCtlCommand(subcommand), timeoutMs = maxOf(timeoutMs, 30_000L) + 15_000L)
+    }
+
+    private suspend fun runRoot(command: String, timeoutMs: Long = 60_000L): ExecOutput = withContext(Dispatchers.IO) {
         try {
             val proc = ProcessBuilder("su", "-c", command).start()
-            val stdout = proc.inputStream.bufferedReader().use { it.readText() }
-            val stderr = proc.errorStream.bufferedReader().use { it.readText() }
-            val code = proc.waitFor()
-            ExecOutput(code, stdout.trim(), stderr.trim())
+            val out = StringBuilder()
+            val err = StringBuilder()
+            val t1 = Thread { runCatching { out.append(proc.inputStream.bufferedReader().readText()) } }.apply { start() }
+            val t2 = Thread { runCatching { err.append(proc.errorStream.bufferedReader().readText()) } }.apply { start() }
+            if (!proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                proc.destroyForcibly()
+                return@withContext ExecOutput(-2, "", "Command timed out after ${timeoutMs / 1000}s")
+            }
+            t1.join(2000); t2.join(2000)
+            ExecOutput(proc.exitValue(), out.toString().trim(), err.toString().trim())
         } catch (e: Exception) {
             ExecOutput(-1, "", e.message ?: "Failed to invoke su")
         }
@@ -206,19 +234,19 @@ object AirDropController {
 
     /** "Everyone for N minutes": receive from any device, then switch off automatically. */
     suspend fun everyone(minutes: Int = 10, context: Context? = null): AirDropState {
-        val res = runCtl("everyone $minutes", timeoutMs = 45_000L)
+        val res = runCtl("everyone $minutes", timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun toggle(context: Context? = null): AirDropState {
-        val res = runCtl("toggle")
+        val res = runCtl("toggle", timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun setMode(mode: ReceiveMode, context: Context? = null): AirDropState {
-        val res = runCtl("set-mode ${mode.wire}")
+        val res = runCtl("set-mode ${mode.wire}", timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
@@ -239,13 +267,13 @@ object AirDropController {
             append(" --auto-start ").append(if (autoStart) "1" else "0")
             append(" --wifi-off ").append(if (wifiOffAuto) "auto" else "never")
         }
-        val res = runCtl(cmd)
+        val res = runCtl(cmd, timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun ensureRadio(): AirDropState {
-        val res = runCtl("ensure-radio")
+        val res = runCtl("ensure-radio", timeoutMs = 60_000L)
         return parseCommandState(res)
     }
 
@@ -257,7 +285,7 @@ object AirDropController {
     suspend fun browse(seconds: Int = 5): Pair<List<AirDropPeer>, String?> {
         val res = runCtl("browse $seconds", timeoutMs = (seconds + 15) * 1000L)
         if (res.exitCode == 127) {
-            return emptyList<AirDropPeer>() to "Magisk module razr-airdrop is not installed."
+            return emptyList<AirDropPeer>() to "The AirDrop Magisk module is not installed."
         }
         if (res.exitCode == -1) {
             return emptyList<AirDropPeer>() to "Root (su) is unavailable."
@@ -433,7 +461,7 @@ object AirDropController {
             return AirDropState(
                 moduleInstalled = false,
                 rootAvailable = true,
-                lastError = "Flash razr-airdrop-magisk zip in Magisk / KernelSU and reboot.",
+                lastError = "Flash the AirDrop module zip in Magisk / KernelSU and reboot.",
             )
         }
         val jsonLine = extractJsonLine(res.stdout)
