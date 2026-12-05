@@ -189,8 +189,12 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val senderForAvatar = formatIncomingParts(summary).first
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
+            .setLargeIcon(AirDropAvatar.make(context, senderForAvatar))
+            .setColor(AirDropAvatar.ACCENT)
+            .setSubText("AirDrop")
             .setContentTitle(notifTitle)
             .setContentText(notifBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody))

@@ -109,14 +109,14 @@ class ShareActivity : ComponentActivity() {
                 ShareSheetScreen(
                     payload = payload,
                     stageFiles = { uris -> stageContentUris(uris) },
-                    onHandOffToService = { peer, filePaths, url ->
+                    onHandOffToService = { peer, filePaths, url, thumbPath ->
                         transferHandedOff = true
                         val dir = stagingDir   // service takes ownership
                         stagingDir = null
                         if (filePaths != null) {
-                            AirDropTransferService.startSend(this, peer, filePaths, dir)
+                            AirDropTransferService.startSend(this, peer, filePaths, dir, thumbPath)
                         } else if (url != null) {
-                            AirDropTransferService.startSendUrl(this, peer, url, dir)
+                            AirDropTransferService.startSendUrl(this, peer, url, dir, thumbPath)
                         }
                     },
                     onDismiss = { finish() },
@@ -249,7 +249,7 @@ class ShareActivity : ComponentActivity() {
 private fun ShareSheetScreen(
     payload: SharePayload,
     stageFiles: suspend (List<Uri>) -> List<String>,
-    onHandOffToService: (peer: AirDropPeer, filePaths: List<String>?, url: String?) -> Unit,
+    onHandOffToService: (peer: AirDropPeer, filePaths: List<String>?, url: String?, thumbPath: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -393,7 +393,8 @@ private fun ShareSheetScreen(
                                             is SharePayload.Link -> { filePaths = null; url = payload.url }
                                             SharePayload.Empty -> { filePaths = null; url = null }
                                         }
-                                        onHandOffToService(peer, filePaths, url)
+                                        val thumbPath = withContext(Dispatchers.IO) { makeThumbFile(context, payload) }
+                                        onHandOffToService(peer, filePaths, url, thumbPath)
                                         transferStarted = true
                                     }
                                 },
@@ -438,6 +439,20 @@ private fun ShareSheetScreen(
             }
         }
     }
+}
+
+/** Small PNG thumbnail of the first shared image/video, used as the notification's large icon. */
+private fun makeThumbFile(context: android.content.Context, payload: SharePayload): String? {
+    val uri = (payload as? SharePayload.Files)?.uris?.firstOrNull() ?: return null
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+    return runCatching {
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        if (!(mime.startsWith("image/") || mime.startsWith("video/"))) return null
+        val bmp = context.contentResolver.loadThumbnail(uri, android.util.Size(256, 256), null)
+        val f = File(context.cacheDir, "notif-thumb-${System.currentTimeMillis()}.png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+        f.absolutePath
+    }.getOrNull()
 }
 
 private fun middleEllipsize(name: String, max: Int = 32): String {

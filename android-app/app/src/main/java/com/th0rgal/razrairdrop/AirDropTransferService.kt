@@ -63,14 +63,17 @@ class AirDropTransferService : Service() {
         private const val EXTRA_FILE_PATHS = "file_paths"
         private const val EXTRA_URL = "url"
         private const val EXTRA_STAGING_DIR = "staging_dir"
+        private const val EXTRA_THUMB = "thumb_path"
 
         fun startSend(
             context: Context,
             peer: AirDropPeer,
             filePaths: List<String>,
             stagingDir: File?,
+            thumbPath: String? = null,
         ) {
             val intent = buildBaseIntent(context, peer, stagingDir).apply {
+                thumbPath?.let { putExtra(EXTRA_THUMB, it) }
                 putStringArrayListExtra(EXTRA_FILE_PATHS, ArrayList(filePaths))
             }
             context.startForegroundService(intent)
@@ -81,8 +84,10 @@ class AirDropTransferService : Service() {
             peer: AirDropPeer,
             url: String,
             stagingDir: File?,
+            thumbPath: String? = null,
         ) {
             val intent = buildBaseIntent(context, peer, stagingDir).apply {
+                thumbPath?.let { putExtra(EXTRA_THUMB, it) }
                 putExtra(EXTRA_URL, url)
             }
             context.startForegroundService(intent)
@@ -102,6 +107,9 @@ class AirDropTransferService : Service() {
 
     @Volatile
     private var cancelled = false
+    private var largeIcon: android.graphics.Bitmap? = null
+    private var sendTitle = "AirDrop"
+    private var sendDetail = ""
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
@@ -149,7 +157,17 @@ class AirDropTransferService : Service() {
         val url = intent.getStringExtra(EXTRA_URL)
 
         val displayName = peerName.ifBlank { peerMac ?: peerId }
-        startFg("Sending to $displayName\u2026")
+        largeIcon = intent.getStringExtra(EXTRA_THUMB)
+            ?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it) }.getOrNull() }
+            ?: AirDropAvatar.make(this, displayName)
+        sendTitle = "Sending to $displayName"
+        sendDetail = when {
+            filePaths != null && filePaths.size == 1 -> File(filePaths[0]).name
+            filePaths != null -> "${filePaths.size} files"
+            url != null -> url
+            else -> ""
+        }
+        startFg(sendDetail.ifBlank { "Sending\u2026" })
 
         scope.launch {
             val result = when {
@@ -225,8 +243,11 @@ class AirDropTransferService : Service() {
         )
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setContentTitle("AirDrop")
-            .setContentText(text)
+            .setLargeIcon(largeIcon)
+            .setColor(AirDropAvatar.ACCENT)
+            .setSubText("AirDrop")
+            .setContentTitle(if (result.ok) "Sent" else "Couldn\u2019t send")
+            .setContentText(if (result.ok) "$sendDetail \u00b7 to $displayName" else text)
             .setAutoCancel(true)
             .setOngoing(false)
             .setTimeoutAfter(RESULT_TIMEOUT_MS)
@@ -248,7 +269,10 @@ class AirDropTransferService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setContentTitle("AirDrop")
+            .setLargeIcon(largeIcon)
+            .setColor(AirDropAvatar.ACCENT)
+            .setSubText("AirDrop")
+            .setContentTitle(if (ongoing) sendTitle else "AirDrop")
             .setContentText(contentText)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
