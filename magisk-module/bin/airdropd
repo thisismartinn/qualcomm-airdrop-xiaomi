@@ -23,6 +23,7 @@ PID_FILE="$RUN_DIR/airdropd.pid"
 STATE_FILE="$RUN_DIR/state.json"
 PENDING_FILE="$RUN_DIR/pending.txt"
 RX_LOG="$RUN_DIR/receive.log"
+EVERYONE_FILE="$RUN_DIR/everyone_until"
 RX_PID_FILE="$RUN_DIR/receive.pid"
 CMD_REQ="$RUN_DIR/cmd.req"
 CMD_RESP="$RUN_DIR/cmd.resp"
@@ -167,6 +168,28 @@ check_auto_off() {
       else
         rm -f "$RUN_DIR/send.active" 2>/dev/null || true
       fi
+    fi
+
+    # "Everyone for N minutes" window: hard stop at the deadline (unless a transfer is running),
+    # and no idle auto-off while the window is open.
+    if [ -f "$EVERYONE_FILE" ]; then
+      ev_until="$(cat "$EVERYONE_FILE" 2>/dev/null | tr -cd '0-9')"
+      [ -n "$ev_until" ] || ev_until=0
+      if [ "$NOW_SECS" -lt "$ev_until" ]; then
+        return 0
+      fi
+      if [ "$_xfer_active" = "1" ]; then
+        return 0
+      fi
+      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended; running set-mode off"
+      "$CTL" set-mode off >/dev/null 2>&1 || true
+      rm -f "$EVERYONE_FILE"
+      broadcast_state_changed
+      discoverable_since=0
+      last_rx_pid=""
+      auto_off_rx_bytes=0
+      last_prompt_key=""
+      return 0
     fi
 
     elapsed=$((NOW_SECS - discoverable_since))
@@ -597,7 +620,7 @@ dispatch_ctl_line() {
   rc_file="$3"
   rc=0
   case "$req" in
-    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|compat|restart)
+    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|compat|restart|everyone)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
       ;;
     restart\ --full)
@@ -617,6 +640,9 @@ dispatch_ctl_line() {
     set-mode\ off|set-mode\ ask|set-mode\ auto)
       mode="${req#set-mode }"
       "$CTL" set-mode "$mode" > "$out_file" 2>&1 || rc=$?
+      ;;
+    everyone\ *)
+      sh -c "exec \"$CTL\" $req" > "$out_file" 2>&1 || rc=$?
       ;;
     browse|browse\ *|set-config\ *|send\ *)
       # Safe shell-quoted subcommands from AirDropController

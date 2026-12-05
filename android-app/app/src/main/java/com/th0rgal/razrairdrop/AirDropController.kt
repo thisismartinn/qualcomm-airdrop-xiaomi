@@ -81,6 +81,7 @@ data class AirDropState(
     val freq: Int = 2437,
     val mac: String = "02:17:f2:60:00:02",
     val autoStart: Boolean = false,
+    val everyoneUntil: Long = 0L,
     val wifiOffAuto: Boolean = true,
     val wifiSuspended: Boolean = false,
     val pendingRequest: String = "",
@@ -190,6 +191,13 @@ object AirDropController {
     /** Bounce the AirDrop stack (receiver + owly + awdl0). [full] also reloads the driver. */
     suspend fun restart(full: Boolean = false, context: Context? = null): AirDropState {
         val res = runCtl(if (full) "restart --full" else "restart", timeoutMs = 60_000L)
+        context?.let { requestTileSync(it) }
+        return parseCommandState(res)
+    }
+
+    /** "Everyone for N minutes": receive from any device, then switch off automatically. */
+    suspend fun everyone(minutes: Int = 10, context: Context? = null): AirDropState {
+        val res = runCtl("everyone $minutes", timeoutMs = 45_000L)
         context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
@@ -481,6 +489,7 @@ object AirDropController {
             freq = obj.optInt("freq", 2437),
             mac = obj.optString("mac", "02:17:f2:60:00:02"),
             autoStart = obj.optBoolean("auto_start", false),
+            everyoneUntil = obj.optLong("everyone_until", 0L),
             wifiOffAuto = obj.optString("wifi_off_mode", "auto") != "never",
             wifiSuspended = obj.optBoolean("wifi_suspended", false),
             pendingRequest = obj.optString("pending_request", ""),

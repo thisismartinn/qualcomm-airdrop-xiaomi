@@ -441,9 +441,42 @@ private fun AirDropSettingsScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (state.discoverable) "Turn Off AirDrop" else "Enable AirDrop",
+                            text = if (state.discoverable) "Turn Off AirDrop" else "Everyone for 10 minutes",
                             fontWeight = FontWeight.SemiBold,
                         )
+                    }
+
+                    // "Everyone for 10 minutes" countdown + extend
+                    if (state.discoverable && state.everyoneUntil > 0L) {
+                        var nowSecs by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+                        LaunchedEffect(state.everyoneUntil) {
+                            while (true) {
+                                nowSecs = System.currentTimeMillis() / 1000
+                                kotlinx.coroutines.delay(1000)
+                            }
+                        }
+                        val left = (state.everyoneUntil - nowSecs).coerceAtLeast(0)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Everyone · %d:%02d left".format(left / 60, left % 60),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.fgStrong,
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        applyState(AirDropController.everyone(10, context), syncInputs = false)
+                                        busy = false
+                                    }
+                                },
+                                enabled = !busy,
+                            ) { Text("Extend 10 min") }
+                        }
                     }
 
                     // Error / feedback line

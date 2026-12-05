@@ -24,6 +24,7 @@ STATE_FILE="$RUN_DIR/state.json"
 PENDING_FILE="$RUN_DIR/pending.txt"
 LAST_ERR_FILE="$RUN_DIR/last_error.txt"
 EPHEMERAL_FLAG="$RUN_DIR/ephemeral_radio"
+EVERYONE_FILE="$RUN_DIR/everyone_until"
 PEER_NAMES_FILE="$RUN_DIR/peer_names.tsv"
 
 KO_PATH="${KO_PATH:-$MODDIR/qca_cld3_peach_v2-awdl.ko}"
@@ -468,7 +469,29 @@ cmd_start() {
   notify_app_state
 }
 
+cmd_everyone() {
+  # "Everyone for 10 minutes": receive from any device for a fixed window, then switch off.
+  # `everyone [minutes]` starts/extends the window, `everyone off` ends it now.
+  arg="${1:-10}"
+  if [ "$arg" = "off" ] || [ "$arg" = "0" ]; then
+    cmd_stop
+    return 0
+  fi
+  case "$arg" in ''|*[!0-9]*) arg=10 ;; esac
+  [ "$arg" -gt 60 ] && arg=60
+  mode="$PREFERRED_MODE"
+  [ "$mode" = "off" ] && mode="ask"
+  if ! read_pid "$RUN_DIR/receive.pid" >/dev/null; then
+    cmd_start "$mode" || return 1
+  fi
+  echo $(( $(date +%s) + arg * 60 )) > "$EVERYONE_FILE"
+  chmod 0644 "$EVERYONE_FILE" 2>/dev/null || true
+  write_state
+  notify_app_state
+}
+
 cmd_stop() {
+  rm -f "$EVERYONE_FILE"
   rm -f "$EPHEMERAL_FLAG"
   cleanup_port8770_redirect
   stop_receiver
@@ -509,7 +532,8 @@ cmd_toggle() {
   if read_pid "$RUN_DIR/receive.pid" >/dev/null || [ "$RECEIVE_MODE" != "off" ]; then
     cmd_stop
   else
-    cmd_start "${PREFERRED_MODE:-ask}"
+    # Turning AirDrop on from the app/tile = "Everyone for 10 minutes".
+    cmd_everyone 10
   fi
 }
 
@@ -880,6 +904,10 @@ emit_state_json() {
   printf '"freq":%s,' "$AWDL_FREQ"
   printf '"mac":"%s",' "$(json_escape "$AWDL_MAC")"
   printf '"auto_start":%s,' "$([ "$AUTO_START" = "1" ] && echo true || echo false)"
+  everyone_until=0
+  [ -f "$EVERYONE_FILE" ] && everyone_until="$(cat "$EVERYONE_FILE" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$everyone_until" ] || everyone_until=0
+  printf '"everyone_until":%s,' "$everyone_until"
   printf '"wifi_off_mode":"%s",' "$WIFI_OFF_MODE"
   printf '"wifi_suspended":%s,' "$([ -f "$WIFI_FLAG" ] && echo true || echo false)"
   printf '"pending_request":"%s",' "$(json_escape "$pending")"
@@ -947,6 +975,10 @@ case "$cmd" in
   compat)
     cmd_compat
     ;;
+  everyone)
+    cmd_everyone "${1:-10}"
+    cat "$STATE_FILE"
+    ;;
   restart)
     cmd_restart "${1:-}"
     cat "$STATE_FILE"
@@ -973,7 +1005,7 @@ case "$cmd" in
     iw dev wlan0 link 2>/dev/null | head -n 6
     ;;
   *)
-    echo "Usage: $0 {status|compat|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs}" >&2
+    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs}" >&2
     exit 1
     ;;
 esac
