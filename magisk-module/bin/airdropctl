@@ -445,6 +445,22 @@ start_receiver() {
   fi
 }
 
+awdl_health_check() {
+  # After bring-up, make sure awdl0 really exists and has carrier; otherwise tell the user
+  # (and suggest Restart AirDrop) instead of silently showing "on".
+  i=0
+  while [ "$i" -lt 8 ]; do
+    if [ -d /sys/class/net/awdl0 ] && [ "$(cat /sys/class/net/awdl0/carrier 2>/dev/null)" = "1" ]; then
+      return 0
+    fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  set_error "AWDL interface not ready after start. Try Restart AirDrop."
+  printf '%s [airdropctl] health check failed: awdl0 missing or no carrier\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+  return 1
+}
+
 cmd_start() {
   target_mode="${1:-$PREFERRED_MODE}"
   [ "$target_mode" = "off" ] && target_mode="ask"
@@ -456,6 +472,7 @@ cmd_start() {
       save_config
       radio_up || { write_state; return 1; }
       start_receiver "$target_mode"
+      awdl_health_check || true
       ;;
     send-only)
       radio_up || { write_state; return 1; }
