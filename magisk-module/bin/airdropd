@@ -327,16 +327,14 @@ parse_total_bytes_from_log() {
   printf '0'
 }
 
-# Sum the byte sizes of all .owly-staging-* files under DOWNLOAD_DIR.
+# Sum the bytes written so far into owly's staging area. owly extracts an upload into a
+# *directory* named .owly-staging-XXXX under the destination (files live inside it), so
+# look inside it; a plain file with that prefix is still counted for safety.
 staging_current_bytes() {
   dl_dir="$(resolve_download_dir)"
-  total=0
-  for f in "$dl_dir"/.owly-staging-*; do
-    [ -f "$f" ] || continue
-    sz="$(wc -c < "$f" 2>/dev/null | tr -cd '0-9')"
-    [ -n "$sz" ] && total=$((total + sz))
-  done
-  printf '%s' "$total"
+  [ -d "$dl_dir" ] || { printf '0'; return; }
+  find "$dl_dir" -maxdepth 4 -path '*/.owly-staging-*' -type f -exec stat -c %s {} + 2>/dev/null \
+    | awk '{ s += $1 } END { printf "%d", s + 0 }'
 }
 
 # Called every 0.4 s while a transfer is active to broadcast real-time % to the island.
