@@ -123,19 +123,6 @@ class AirDropTransferService : Service() {
         val displayName = peerName.ifBlank { peerMac ?: peerId }
         startFg("Sending to $displayName\u2026")
 
-        // Show Dynamic Island compact pill if overlay permission is granted
-        val island = AirDropIslandOverlay.get(applicationContext)
-        if (island.hasOverlayPermission()) {
-            island.show(
-                AirDropIslandOverlay.IslandData(
-                    sender = displayName,
-                    stage = AirDropIslandOverlay.Stage.TRANSFER,
-                    detail = "Sending to $displayName\u2026",
-                    progress = -1,
-                )
-            )
-        }
-
         scope.launch {
             val result = when {
                 filePaths != null -> AirDropController.sendFiles(peer, filePaths)
@@ -146,22 +133,6 @@ class AirDropTransferService : Service() {
             // Clean up staging dir now that transfer is complete
             runCatching { stagingDir?.deleteRecursively() }
             runCatching { AirDropController.releaseRadio() }
-
-            // Update Dynamic Island to done/failed
-            if (island.hasOverlayPermission()) {
-                if (result.ok) {
-                    island.show(
-                        AirDropIslandOverlay.IslandData(
-                            sender = displayName,
-                            stage = AirDropIslandOverlay.Stage.DONE,
-                            detail = "Sent to $displayName",
-                            progress = 100,
-                        )
-                    )
-                } else {
-                    island.hide()
-                }
-            }
 
             updateNotificationDone(displayName, result)
             stopSelf(startId)
@@ -218,7 +189,7 @@ class AirDropTransferService : Service() {
             ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setContentTitle("AirDrop")
             .setContentText(contentText)
@@ -229,6 +200,8 @@ class AirDropTransferService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
+        // Android 16+: ask for a Live Update (status-bar chip) while the send is in flight.
+        if (ongoing) AirDropLiveAlert.promote(builder, "Sending")
+        return builder.build()
     }
 }

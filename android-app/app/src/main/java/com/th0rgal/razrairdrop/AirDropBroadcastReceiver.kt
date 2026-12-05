@@ -27,7 +27,6 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         const val ACTION_INCOMING_REQUEST = "com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST"
         const val ACTION_ACCEPT_REQUEST = "com.th0rgal.razrairdrop.ACTION_ACCEPT_REQUEST"
         const val ACTION_DECLINE_REQUEST = "com.th0rgal.razrairdrop.ACTION_DECLINE_REQUEST"
-        const val ACTION_DEMO_ISLAND = "com.th0rgal.razrairdrop.ACTION_DEMO_ISLAND"
         /** Broadcast by airdropd for auto-mode receiving (stage=transfer|done|hide). */
         const val ACTION_TRANSFER_PROGRESS = "com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS"
         private const val CHANNEL_ID = "airdrop_incoming"
@@ -66,82 +65,22 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                     ?: "Incoming AirDrop transfer"
                 Log.i(TAG, "Incoming AirDrop request: $summary")
                 val (parsedSender, parsedFile) = formatIncomingParts(summary)
-                val island = AirDropIslandOverlay.get(appCtx)
-                if (island.hasOverlayPermission()) {
-                    island.show(
-                        AirDropIslandOverlay.IslandData(
-                            sender = parsedSender,
-                            fileName = parsedFile,
-                            stage = AirDropIslandOverlay.Stage.ASK,
-                        )
-                    )
-                } else {
-                    showIncomingNotification(appCtx, summary)
-                }
+                showIncomingNotification(appCtx, summary)
                 AirDropController.requestTileSync(appCtx)
-            }
-            ACTION_DEMO_ISLAND -> {
-                val stage = when (intent.getStringExtra("stage")?.lowercase()) {
-                    "ask"      -> AirDropIslandOverlay.Stage.ASK
-                    "transfer" -> AirDropIslandOverlay.Stage.TRANSFER
-                    "done"     -> AirDropIslandOverlay.Stage.DONE
-                    "hide"     -> AirDropIslandOverlay.Stage.HIDDEN
-                    else       -> AirDropIslandOverlay.Stage.HIDDEN
-                }
-                val demoProgress = intent.getIntExtra("progress", -1)
-                val demoDetail   = intent.getStringExtra("detail").orEmpty()
-                Log.i(TAG, "Demo island stage=$stage progress=$demoProgress detail=$demoDetail")
-                val island = AirDropIslandOverlay.get(appCtx)
-                if (stage == AirDropIslandOverlay.Stage.HIDDEN) {
-                    island.hide()
-                } else {
-                    island.show(
-                        AirDropIslandOverlay.IslandData(
-                            sender   = "Thomas's iPhone",
-                            fileName = "photo.jpg",
-                            stage    = stage,
-                            detail   = demoDetail.ifBlank {
-                                if (stage == AirDropIslandOverlay.Stage.TRANSFER) "Receiving…" else ""
-                            },
-                            progress = demoProgress,
-                        )
-                    )
-                }
             }
             ACTION_TRANSFER_PROGRESS -> {
                 // Fired by airdropd for auto-mode/ask-accept receiving.
-                // Drives the Dynamic Island through transfer → done → hide without user input.
+                // Drives the Live Update notification through transfer → done → hide.
                 val stage    = intent.getStringExtra("stage")?.lowercase() ?: "hide"
                 val sender   = intent.getStringExtra("sender")?.takeIf { it.isNotBlank() } ?: "Unknown"
                 val file     = intent.getStringExtra("file")?.takeIf { it.isNotBlank() } ?: "file"
                 val progress = intent.getIntExtra("progress", -1)
                 val detail   = intent.getStringExtra("detail").orEmpty()
                 Log.i(TAG, "Transfer progress: stage=$stage sender=$sender file=$file pct=$progress detail=$detail")
-                val island = AirDropIslandOverlay.get(appCtx)
                 when (stage) {
-                    "transfer" -> if (island.hasOverlayPermission()) {
-                        island.show(
-                            AirDropIslandOverlay.IslandData(
-                                sender   = sender,
-                                fileName = file,
-                                stage    = AirDropIslandOverlay.Stage.TRANSFER,
-                                detail   = detail,
-                                progress = progress,
-                            )
-                        )
-                    }
-                    "done" -> if (island.hasOverlayPermission()) {
-                        island.show(
-                            AirDropIslandOverlay.IslandData(
-                                sender   = sender,
-                                fileName = file,
-                                stage    = AirDropIslandOverlay.Stage.DONE,
-                                detail   = detail,
-                                progress = 100,
-                            )
-                        )
-                    }
-                    else -> island.hide()  // "hide" or unknown
+                    "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress)
+                    "done" -> AirDropLiveAlert.showDone(appCtx, sender, file)
+                    else -> AirDropLiveAlert.hide(appCtx)  // "hide" or unknown
                 }
             }
             ACTION_ACCEPT_REQUEST -> {

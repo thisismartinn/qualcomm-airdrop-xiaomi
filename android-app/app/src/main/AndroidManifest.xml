@@ -5,8 +5,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <!-- Dynamic Island overlay pill (grant via appops set SYSTEM_ALERT_WINDOW allow) -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Android 16 Live Updates (promoted ongoing notifications) -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -94,8 +94,6 @@
                 <action android:name="com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST" />
                 <action android:name="com.th0rgal.razrairdrop.ACTION_ACCEPT_REQUEST" />
                 <action android:name="com.th0rgal.razrairdrop.ACTION_DECLINE_REQUEST" />
-                <!-- Dynamic Island demo/test: adb shell am broadcast -a ACTION_DEMO_ISLAND -e stage ask|transfer|done|hide -->
-                <action android:name="com.th0rgal.razrairdrop.ACTION_DEMO_ISLAND" />
                 <!-- Auto-mode receive progress from airdropd: stage=transfer|done|hide -->
                 <action android:name="com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS" />
             </intent-filter>

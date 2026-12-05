@@ -1,6 +1,15 @@
 package com.th0rgal.razrairdrop.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -124,17 +133,54 @@ private val AppTypography = Typography(
     ),
 )
 
+// Material 3 shape scale (extra-small 4, small 8, medium 12, large 16, extra-large 28 dp).
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
+/**
+ * Derives the app's layout palette from a Material 3 [ColorScheme] so that screens written against
+ * [OrbPalette] follow Material You (dynamic) colors. Semantic status accents (green/blue/amber)
+ * stay fixed per light/dark so their meaning does not change with the wallpaper; error follows the
+ * scheme.
+ */
+private fun paletteFrom(cs: ColorScheme, fixed: OrbPalette): OrbPalette = fixed.copy(
+    bg = cs.surface,
+    surface = cs.surfaceContainerLow,
+    surfaceHover = cs.surfaceContainerHighest,
+    border = cs.outlineVariant,
+    fgStrong = cs.onSurface,
+    fgMuted = cs.onSurfaceVariant,
+    // Keep small secondary text above 4.5:1: a slightly softened onSurfaceVariant, not `outline`.
+    fgSubtle = lerp(cs.onSurfaceVariant, cs.surface, 0.18f),
+    red = cs.error,
+)
+
 @Composable
 fun RazrAirDropTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (darkTheme) DarkOrbPalette else LightOrbPalette
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val fixed = if (darkTheme) DarkOrbPalette else LightOrbPalette
+    val context = LocalContext.current
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = when {
+        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        useDynamic -> dynamicLightColorScheme(context)
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
+    val palette = if (useDynamic) paletteFrom(colorScheme, fixed) else fixed
     CompositionLocalProvider(LocalOrbPalette provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,
+            shapes = AppShapes,
             content = content,
         )
     }

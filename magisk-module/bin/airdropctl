@@ -804,12 +804,16 @@ case "$cmd" in
     cmd_answer "n"
     ;;
   logs)
-    for f in service.log airdropd.log standalone.log receive.log; do
+    for f in service.log airdropd.log send.log standalone.log receive.log; do
       if [ -f "$RUN_DIR/$f" ]; then
         echo "=== $f ==="
         tail -n 40 "$RUN_DIR/$f"
       fi
     done
+    echo "=== kernel (AWDL / wlan0 errors) ==="
+    dmesg 2>/dev/null | grep -E 'AWDL|AWDLTX|AWDLMON_CFG|NUD failure|locally-generated disconnect|REASON_1X_AUTH' | tail -n 50
+    echo "=== wlan0 ==="
+    iw dev wlan0 link 2>/dev/null | head -n 6
     ;;
   *)
     echo "Usage: $0 {status|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs}" >&2
