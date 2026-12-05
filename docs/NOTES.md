@@ -1,4 +1,4 @@
-# Field notes: Razr 60 Ultra (SM8750 / WCN7851)
+# Field notes: reference device (SM8750 / WCN7851)
 
 ## Verified results (2026-11-27/28)
 
@@ -7,9 +7,9 @@
 | Stock driver rebuild, ABI parity (`cfg80211_ops`=1032 B, 1,209 modversion CRCs) | pass |
 | Concurrent `wlan0` STA + `awdlndi0` (NDI) + `awdlmon0` (monitor) | pass, 0% ping loss on `wlan0` |
 | 10× `awdl_enable 0↔1` cycles (MAC-slot leak fix) | pass, under SELinux Enforcing |
-| Razr → MacBook Air (Broadcom AWDL) AirDrop, 65 KB, SHA-256 match | pass |
-| iPhone Air → Razr, `IMG_7578.MOV` 11.4 MB into `/sdcard/Download/AirDrop` | pass after the FUSE fix below |
-| iPhone 13 mini discovery from Razr share sheet | pass with the BLE wake beacon |
+| reference device → MacBook Air (Broadcom AWDL) AirDrop, 65 KB, SHA-256 match | pass |
+| iPhone Air → reference device, `IMG_7578.MOV` 11.4 MB into `/sdcard/Download/AirDrop` | pass after the FUSE fix below |
+| iPhone 13 mini discovery from reference device share sheet | pass with the BLE wake beacon |
 
 ## Notable bugs found
 
@@ -21,18 +21,18 @@
 
 ## Why it is slower than iPhone↔iPhone
 
-The observed state during an iPhone → Razr transfer was `awdl_phy=0`, `awdl_rate_mbps=6` and `tx_amsdu=0`, with RX going through `awdlmon0`:
+The observed state during an iPhone → reference device transfer was `awdl_phy=0`, `awdl_rate_mbps=6` and `tx_amsdu=0`, with RX going through `awdlmon0`:
 
 1. **No Block-Ack / A-MPDU on receive.** The frames are captured on a monitor vdev and bridged in userspace, so the firmware never sets up a BA session with the iPhone. The iPhone ends up sending (mostly) single MPDUs.
-2. **Legacy-rate replies.** TCP ACKs and the Razr's other frames go out as OFDM 6 Mbps (`awdl_phy=0`).
-3. **Partial schedule overlap.** The Razr stays on one channel (149) and isn't fully synchronized with the iPhone's AWDL channel sequence. The iPhone only sends data while it believes the Razr is awake.
-4. **Capabilities advertised.** If the Razr's AWDL frames advertise only basic rates, the iPhone picks conservative rates and widths. (Suspected, not yet confirmed.)
+2. **Legacy-rate replies.** TCP ACKs and the reference device's other frames go out as OFDM 6 Mbps (`awdl_phy=0`).
+3. **Partial schedule overlap.** The reference device stays on one channel (149) and isn't fully synchronized with the iPhone's AWDL channel sequence. The iPhone only sends data while it believes the reference device is awake.
+4. **Capabilities advertised.** If the reference device's AWDL frames advertise only basic rates, the iPhone picks conservative rates and widths. (Suspected, not yet confirmed.)
 5. **Userspace data path**: AF_PACKET, then owly, then TUN, then the kernel TCP stack. This adds CPU overhead and latency per packet.
 
-The same causes explain **slow discovery by the iPhone**: the Razr announces on a fixed timer (`64 × 16 ms every 3 s`) instead of answering the iPhone's discovery queries right away and following its schedule.
+The same causes explain **slow discovery by the iPhone**: the reference device announces on a fixed timer (`64 × 16 ms every 3 s`) instead of answering the iPhone's discovery queries right away and following its schedule.
 
 ## Roadmap (by expected gain and effort)
 
-1. `awdl_phy=3` (VHT) with a higher `awdl_mcs` for the Razr's own TX. Trivial to try, but must be checked for firmware rejection.
+1. `awdl_phy=3` (VHT) with a higher `awdl_mcs` for the reference device's own TX. Trivial to try, but must be checked for firmware rejection.
 2. owly: advertise HT/VHT 80 MHz capabilities, answer the iPhone's discovery queries right away, follow the peer's channel sequence (6 / 44 / 149) instead of staying on one channel.
 3. Driver: move AWDL data from the monitor path to the NDI vdev with a firmware peer, so firmware BA/A-MPDU, reordering and retries apply. This is the only realistic way to reach several MB/s. Full parity would need native AWDL scheduling in firmware.

@@ -497,7 +497,7 @@ index 0000000..6e8056d
 +        Some(n) => n,
 +        None => nix::unistd::gethostname()
 +            .map(|s| s.to_string_lossy().into_owned())
-+            .unwrap_or_else(|_| "Razr-60-Ultra".into()),
++            .unwrap_or_else(|_| "Android".into()),
 +    };
 +
 +    let mut cfg = Config::new(mac, &name, RadioConstraints { channel, presence });

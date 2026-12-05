@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate 0 Read-Only Reconnaissance on Motorola Razr 60 Ultra (leap_geuw)
+# Gate 0 Read-Only Reconnaissance on Motorola SM8750 reference device (leap_geuw)
 # Safety Invariant: NEVER writes to /vendor, /vendor_dlkm, or /boot.
 set -euo pipefail
 

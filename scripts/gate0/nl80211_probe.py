@@ -221,7 +221,7 @@ def build_awdl_action_psf(src_mac: bytes, seq_num: int = 1) -> bytes:
     ts = int(time.monotonic() * 1e6) & 0xFFFFFFFF
     awdl_hdr = struct.pack("<B3sBBBHII", 127, b"\x00\x17\xf2", 0x08, 0x10, 0x00, 0, ts, ts)
     # Version TLV (type=21, len=2, version=0x34, devclass=0x01) + recognizable marker in ARPA TLV (type=16)
-    marker = b"RAZR60-GATE0"
+    marker = b"GATE0"
     arpa_val = bytes([0x03, len(marker)]) + marker
     tlvs = (
         struct.pack("<BHBB", 21, 2, 0x34, 0x01)
@@ -242,7 +242,7 @@ def build_awdl_qos_data(src_mac: bytes, dst_mac: bytes, seq_num: int = 2) -> byt
     # LLC/SNAP Apple AWDL (8B) + AWDL data hdr (8B: 03 04 seq_le 00 00 86 dd) + 40B dummy IPv6 header + marker
     llc_snap = bytes([0xAA, 0xAA, 0x03, 0x00, 0x17, 0xF2, 0x08, 0x00])
     awdl_data = struct.pack("<BBHHBB", 0x03, 0x04, seq_num, 0x0000, 0x86, 0xDD)
-    payload = b"RAZR60-GATE0-DATA-PROBE"
+    payload = b"GATE0-DATA-PROBE"
     # Minimal IPv6 header (40B): v6, next=59 (No Next Header), hop=64, fe80::1 -> ff02::1
     src_ip = bytes([0xFE, 0x80] + [0] * 13 + [1])
     dst_ip = bytes([0xFF, 0x02] + [0] * 13 + [1])

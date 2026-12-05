@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # device_runner.sh — Local OpenCode (orbrouter/obliterated) runner for USB/device
-# driver & radio diagnostics on the Motorola Razr 60 Ultra.
+# driver & radio diagnostics on the Motorola SM8750 reference device.
 #
 # Keeps all low-level device interaction and raw logs isolated from the
 # orchestrating Gemini session, returning only a concise sanitized report.
@@ -79,7 +79,7 @@ REPORT_FILE="${REPORT_DIR}/${RUN_ID}.md"
 LATEST_FILE="${REPORT_DIR}/latest.md"
 
 read -r -d '' PROMPT <<EOF || true
-You are the local hardware & driver test runner on host m2air (working directory: ${ROOT_DIR}) for the Motorola Razr 60 Ultra Wi-Fi/AWDL driver bring-up project.
+You are the local hardware & driver test runner on host m2air (working directory: ${ROOT_DIR}) for the Motorola SM8750 reference device Wi-Fi/AWDL driver bring-up project.
 
 TASK:
 ${TASK}

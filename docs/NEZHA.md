@@ -42,17 +42,17 @@ the `.ko`, ABI JSONs, diff, APK, and hashes to a **draft release** (nothing bina
 
 Baseline (unpatched) result: driver `5.2.1.146N`, vermagic matches the device string exactly.
 
-## Adaptations to the build pipeline (vs the Razr `build_all.sh`)
+## Adaptations to the build pipeline (vs the reference device `build_all.sh`)
 
 - `gen_ddk_kbuild.py`: `--kernel-version` (Kconfig `KERNELVERSION`, was hard-coded 6.6.46), canoe target, `_private_ipaths`,
   8th feature-grep flag (`CFG80211_SETUP_LINK_RECONFIG_SUPPORT`), `-Wno-enum-compare`, `CONFIG_IPA3=y` (Kleaf gets it from the
   `ipam` dep; without it IPA headers fall to broken stubs), optional `--wonder`.
-- Stock Razr `Module.symvers` is not available for nezha. CRCs for `vmlinux`-exported symbols come from the reference kernel
+- Stock reference device `Module.symvers` is not available for nezha. CRCs for `vmlinux`-exported symbols come from the reference kernel
   build (`net/rfkill/rfkill.ko` triggers `modpost` to emit `KOUT/Module.symvers` without pulling in ACK's `cfg80211.ko`), while
   vendor module CRCs (`cfg80211`, `cnss2`, `ipam`, `cnss_utils`, `cnss_nl`, `cnss_prealloc`) are generated into
   `KBUILD_EXTRA_SYMBOLS` from `artifacts/nezha-stock/vendor_exports.json` via `scripts/build/nezha_vendor_symvers.py`.
 - **Kernel config:** seeded from `artifacts/nezha-stock/device_config.gz`, with `NL80211_TESTMODE=y` (changed `cfg80211_ops`
-  size on Razr), `CFG80211=m`, `CONFIG_ARM_SMMU=m` (needed for `qdf_iommu_domain_get_attr`), `LTO_NONE`, `CFI_CLANG=y` kept
+  size on reference device), `CFG80211=m`, `CONFIG_ARM_SMMU=m` (needed for `qdf_iommu_domain_get_attr`), `LTO_NONE`, `CFI_CLANG=y` kept
   (modules must carry kcfi preambles), `MODULE_SIG_ALL/PROTECT` off, and `DEBUG_INFO_BTF` **off** (see below).
 - **IPA shim** (`scripts/build/nezha-compat/`): the Motorola IPA headers lack `ipa_wdi_get_outstanding_buffers` and
   `struct ipa_wdi_outstanding_buffs`. Verified against stock `ipam.ko` (`ipa3_get_outstanding_buffers_wdi3` writes `u32` at
@@ -70,15 +70,15 @@ Paths are relative to the wlan repo root (`a/qcacld-3.0/...`, `a/qca-wifi-host-c
 
 | Patch | Origin | Port notes |
 |---|---|---|
-| `0001-qcacld-3.0-nezha-concurrent-awdl` | Razr `0001` | All hunks kept. Applied with offsets (up to +263 lines). One hunk rejected and was re-inserted by hand: the `hdd_awdl_ndi_create/destroy` block appended after `hdd_ndp_peer_departed_handler()` in `wlan_hdd_nan_datapath.c` (trailing context changed). No source change was needed to compile on 6.12 / this qcacld. |
-| `0002-qca-wifi-host-cmn-nezha-awdl-mon-coexist` | Razr `0002` | One hunk re-applied by hand in `dp_mon_filter.c`: the guard `dp_mon_skip_filter_config(soc)` is now `dp_mon_mode_local_pkt_capture(soc)`. Intent unchanged (AWDL monitor filter path on peach). |
+| `0001-qcacld-3.0-nezha-concurrent-awdl` | reference device `0001` | All hunks kept. Applied with offsets (up to +263 lines). One hunk rejected and was re-inserted by hand: the `hdd_awdl_ndi_create/destroy` block appended after `hdd_ndp_peer_departed_handler()` in `wlan_hdd_nan_datapath.c` (trailing context changed). No source change was needed to compile on 6.12 / this qcacld. |
+| `0002-qca-wifi-host-cmn-nezha-awdl-mon-coexist` | reference device `0002` | One hunk re-applied by hand in `dp_mon_filter.c`: the guard `dp_mon_skip_filter_config(soc)` is now `dp_mon_mode_local_pkt_capture(soc)`. Intent unchanged (AWDL monitor filter path on peach). |
 | `0003-qcacld-3.0-nezha-awdl-bw-he` | **new** (performance) | Adds `awdl_bw` (20/40/80/160, default **20** = old behaviour). Previously the TX `bw_mask` and monitor channel width were hard-coded to 20 MHz. Width applies on 5 GHz only. `awdl_phy=4` (HE) already works through `BIT(phy)`; description updated. |
 | `0004-qcacld-3.0-nezha-awdl-tx-submit-retry` | **new** (reliability) | Retries a failed submit (`E_FAILURE`/`E_RESOURCES`) of unicast `0x0088` QoS data up to 10 times (0.5-1.5 ms apart); adds `tx_retry=` to `awdl_status`. Not applied to Action frames. Effect on throughput/stability not established. |
 | `0005-qca-wifi-host-cmn-nezha-awdlmon-cfg-debug-log` | **new** (debug only) | `AWDLMON_CFG:` logging in `dp_mon_ht2_rx_ring_cfg()` for the 2.4 GHz unicast RX stall. No behaviour change. |
 | `0006-qcacld-3.0-nezha-awdl-guard-unsafe-params` | **new** (safety) | `awdl_bw` above 40 MHz and `awdl_amsdu` above 0 are refused unless `awdl_allow_unsafe=1` (both crashed the WCN7851 firmware). |
 | `0007-qcacld-3.0-nezha-awdl-tx-heartbeat-diagnostics` | **new** (debug only) | One `AWDLHB:` dmesg line per ~5 s while frames flow: queue depth, `NETDEV_TX_BUSY` count, first-submit failure types, enqueue-to-worker wait, `wlan_mgmt_txrx_mgmt_frame_tx()` duration. No behaviour change; to find the TX bottleneck. Not yet built in CI or tested on a device. |
 
-Hunk intent retained from the Razr work: concurrent NDI + monitor vdevs, raw `00:17:f2` action and `0x0088` QoS-data TX
+Hunk intent retained from the reference device work: concurrent NDI + monitor vdevs, raw `00:17:f2` action and `0x0088` QoS-data TX
 bypass, `WMI_VDEV_ADD_MAC_ADDR_TO_RX_FILTER_CMDID` HW-ACK filter, MAC slot lifecycle, `awdl_*` module parameters
 (`/sys/module/qca_cld3_peach_v2/parameters/awdl_*`).
 
@@ -88,9 +88,9 @@ is proven. The 146N DP code has differences (`dp_mon_mode_local_pkt_capture`, wo
 
 ## Performance ("native level") — what is and is not done
 
-Existing knobs (from the Razr patch, all runtime module parameters): `awdl_rate_mbps` (OFDM 6..54, **default 6**),
+Existing knobs (from the reference device patch, all runtime module parameters): `awdl_rate_mbps` (OFDM 6..54, **default 6**),
 `awdl_phy` (0 OFDM / 2 HT / 3 VHT / 4 HE), `awdl_mcs`, `awdl_nss`, `awdl_amsdu` (0/1/2), `awdl_amsdu_bytes`,
-`awdl_attempts`. New: `awdl_bw`. Defaults are conservative because they were tuned for correctness on Razr.
+`awdl_attempts`. New: `awdl_bw`. Defaults are conservative because they were tuned for correctness on reference device.
 **No throughput has been measured on any Xiaomi device**, so "native speed" is not claimed. A candidate profile to *try*
 on-device: see the measured profiles in `gate3_nezha_throughput_report.md` (branch `bug-report`): `awdl_freq=5745 awdl_bw=20 awdl_phy=3 awdl_mcs=8
 awdl_nss=2 awdl_amsdu=0` ran about 20x faster than baseline with 0 drops. **`awdl_bw=80` and `awdl_amsdu>0` crash the WCN7851 firmware** (SSR; `bw=80`
@@ -183,7 +183,7 @@ Run these against your stock `qca_cld3_peach_v2.ko`. Any CRC mismatch (step 1) m
    pahole -C cfg80211_ops,net_device_ops,wiphy,net_device vmlinux.btf
    ```
    Compare with `build_kernel_structs.sizes` in our JSON. If `cfg80211_ops` differs, check `zcat /proc/config.gz | grep NL80211_TESTMODE`
-   (it changed the size on Razr).
+   (it changed the size on reference device).
 3. **Compiler / kcfi:** `llvm-readelf -p .comment stock.ko` (CI builds use Android clang 19.0.1 r536225, matching stock). Compare
    `llvm-nm stock.ko | grep -c __cfi_` with ours; zero on either side is a red flag. Codegen differences are only settled by step 1
    showing no CRC mismatch.

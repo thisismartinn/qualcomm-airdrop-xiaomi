@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Razr 60 Ultra AirDrop companion Android APK cleanly on Linux x86_64 or ARM64 NixOS.
+# Build the reference device AirDrop companion Android APK cleanly on Linux x86_64 or ARM64 NixOS.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -80,7 +80,7 @@ fi
 # Ensure local.properties points to ANDROID_HOME (not committed to git)
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$APP_DIR/local.properties"
 
-echo "Building RazrAirDrop debug APK..."
+echo "Building AirDrop debug APK..."
 echo "  ANDROID_HOME=$ANDROID_HOME"
 echo "  JAVA_HOME=$JAVA_HOME"
 echo "  GRADLE_BIN=$GRADLE_BIN"

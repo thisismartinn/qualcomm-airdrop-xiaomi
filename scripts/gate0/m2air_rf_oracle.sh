@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate 0 Live RF Oracle Capture on m2air
-# Captures 802.11 / AWDL frames on m2air while Razr transmits Gate 0 probe frames.
+# Captures 802.11 / AWDL frames on m2air while reference device transmits Gate 0 probe frames.
 set -euo pipefail
 
 IFACE="${1:-awdl0}"

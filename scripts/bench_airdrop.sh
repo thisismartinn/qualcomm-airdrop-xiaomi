@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # bench_airdrop.sh — Reproducible AirDrop throughput benchmark
 #
-# Measures m2air → Razr 60 Ultra (Direction B) transfer throughput for 256 KB
+# Measures m2air → reference device (Direction B) transfer throughput for 256 KB
 # and 1 MB payloads via `omdrop send` / `owly send` over AWDL (awdl0).
 #
 # MUST run this script from m2air (the MacBook Air) AFTER:
-#   1. Razr airdropctl is up (airdropctl up auto OR airdropctl up ask + accept in advance)
+#   1. reference device airdropctl is up (airdropctl up auto OR airdropctl up ask + accept in advance)
 #   2. AWDL peer is pinned (owly standalone + watcher visible in airdropctl browse)
 #
-# The Razr side auto-accepts during benchmarks (receiver is already running
+# The reference device side auto-accepts during benchmarks (receiver is already running
 # with --accept). airdropctl must be pre-started; this script does NOT touch
 # adb or the device directly.
 #
@@ -17,8 +17,8 @@
 #
 # Optional env vars:
 #   OWLY_BIN     path to omdrop-owl / owly binary (default: omdrop-owl on PATH)
-#   RAZR_MAC     Razr AWDL MAC (default: 02:17:f2:60:00:02)
-#   RAZR_PEER    Razr peer name (default: "Razr 60 Ultra")
+#   TARGET_MAC     reference device AWDL MAC (default: 02:17:f2:60:00:02)
+#   TARGET_PEER    reference device peer name (default: "reference device")
 #   AWDL_IFACE   AWDL interface name (default: awdl0)
 #   BENCH_RUNS   number of back-to-back runs per payload (default: 3)
 #   BENCH_DIR    scratch directory for temp payloads (default: /tmp/bench_airdrop)
@@ -27,13 +27,13 @@ set -euo pipefail
 
 # ── Defaults ─────────────────────────────────────────────────────────────────
 OWLY_BIN="${OWLY_BIN:-$(command -v omdrop-owl 2>/dev/null || command -v owly 2>/dev/null || true)}"
-RAZR_MAC="${RAZR_MAC:-02:17:f2:60:00:02}"
-RAZR_PEER="${RAZR_PEER:-Razr 60 Ultra}"
+TARGET_MAC="${TARGET_MAC:-02:17:f2:60:00:02}"
+TARGET_PEER="${TARGET_PEER:-reference device}"
 AWDL_IFACE="${AWDL_IFACE:-awdl0}"
 BENCH_RUNS="${BENCH_RUNS:-3}"
 BENCH_DIR="${BENCH_DIR:-/tmp/bench_airdrop}"
 TARGET_FLAG="--mac"
-TARGET_VAL="$RAZR_MAC"
+TARGET_VAL="$TARGET_MAC"
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -130,7 +130,7 @@ run_transfer() {
 
 # ── Banner ────────────────────────────────────────────────────────────────────
 echo "════════════════════════════════════════════════════════════"
-echo "  AirDrop Speed Benchmark  —  m2air → Razr 60 Ultra"
+echo "  AirDrop Speed Benchmark  —  m2air → reference device"
 echo "  Binary   : $OWLY_BIN"
 echo "  Interface: $AWDL_IFACE"
 echo "  Target   : $TARGET_FLAG $TARGET_VAL"
@@ -204,9 +204,9 @@ echo
 echo "  SUMMARY 1MB   avg_elapsed=${avg_t}s  avg=${avg_k} KB/s  (${avg_m} MB/s)"
 echo
 
-# ── Driver-side stats (Razr kernel, if accessible via adb cat on device) ──────
-echo "── Razr driver stats snapshot ────────────────────────────────────"
-echo "  Run the following ON THE RAZR to capture the AWDL TX counters:"
+# ── Driver-side stats (reference device kernel, if accessible via adb cat on device) ──────
+echo "── reference device driver stats snapshot ────────────────────────────────────"
+echo "  Run the following ON THE DEVICE to capture the AWDL TX counters:"
 echo "    cat /sys/module/qca_cld3_peach_v2/parameters/awdl_tx_stats"
 echo "  (tx_amsdu=N will be non-zero only if awdl_amsdu=2 multi-MSDU is active)"
 echo "  With awdl_amsdu=1 (single-wrap), tx_amsdu ALWAYS reads 0 by design — see"

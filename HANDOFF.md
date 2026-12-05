@@ -1,7 +1,7 @@
-# Handoff — Motorola Razr 60 Ultra Native AirDrop (`owly` / AWDL)
+# Handoff — Motorola SM8750 reference device Native AirDrop (`owly` / AWDL)
 
 ## Final Objective — ACHIEVED & HARDWARE-VERIFIED (2026-11-27)
-Run native Apple AirDrop (`owly` / AWDL) on the USB-connected **Motorola Razr 60 Ultra** (`leap_geuw`, Snapdragon 8 Elite SM8750, WCN7851 `peach_v2` Wi-Fi 7 chipset, Android 15 kernel `6.6.46-android15-8-gdc5d78f28e6b-ab12946690-4k`) **concurrently with normal Wi-Fi (`wlan0`)**, using a patched `qca_cld3_peach_v2-awdl.ko` loaded dynamically in RAM from `/data/local/tmp/awdl/` (zero modification to `/vendor`, `/vendor_dlkm`, or `/boot`).
+Run native Apple AirDrop (`owly` / AWDL) on the USB-connected **Motorola SM8750 reference device** (`leap_geuw`, Snapdragon 8 Elite SM8750, WCN7851 `peach_v2` Wi-Fi 7 chipset, Android 15 kernel `6.6.46-android15-8-gdc5d78f28e6b-ab12946690-4k`) **concurrently with normal Wi-Fi (`wlan0`)**, using a patched `qca_cld3_peach_v2-awdl.ko` loaded dynamically in RAM from `/data/local/tmp/awdl/` (zero modification to `/vendor`, `/vendor_dlkm`, or `/boot`).
 
 ---
 
@@ -27,7 +27,7 @@ Run native Apple AirDrop (`owly` / AWDL) on the USB-connected **Motorola Razr 60
      - `owly standalone` subcommand driving `owly_radio::native::Native` directly on `awdlmon0` + `/dev/net/tun` (`awdl0`) without D-Bus, Polkit, or `nl80211`.
      - `cfg.qos_data = true` (`fc::QOS_DATA = 0x0088`) so 100% of IPv6/TCP/mDNS frames traverse WCN7851's `wma_awdl_bridge_xmit` (`33,691 / 33,691` completed, `tx_drop = 0`).
      - `cfg.accept_psf_peers = true`, dual-port `/Discover` (`8770` + `8771`), and automatic Android IPv6 RPDB policy routing (`table 250` prio `100`/`101`).
-   - **Receipts**: `reports/20261127T213434Z_gate2-gate3-qosdata.md` & `reports/20261127T215820Z_final-ko-stage.md` (mutual OTA AWDL peer sync between Razr `02:17:f2:60:00:02` and `m2air` `1e:57:dc:e0:54:d7`, bidirectional IPv6 TCP/TLS & mDNS over `awdl0`, while `wlan0` maintains 0% packet loss; note that `m2air`'s Broadcom firmware drops unsolicited host-initiated ICMPv6 Echo Requests on its own TX side while passing all multicast and TCP/TLS data).
+   - **Receipts**: `reports/20261127T213434Z_gate2-gate3-qosdata.md` & `reports/20261127T215820Z_final-ko-stage.md` (mutual OTA AWDL peer sync between reference device `02:17:f2:60:00:02` and `m2air` `1e:57:dc:e0:54:d7`, bidirectional IPv6 TCP/TLS & mDNS over `awdl0`, while `wlan0` maintains 0% packet loss; note that `m2air`'s Broadcom firmware drops unsolicited host-initiated ICMPv6 Echo Requests on its own TX side while passing all multicast and TCP/TLS data).
 
 4. **Gate 3 — End-to-End Native Apple AirDrop File Transfer (`PASS`)**
    - Full native AirDrop HTTPS/TLS transfer over AWDL IPv6 (`fe80::17:f2ff:fe60:2%awdl0` -> `[fe80::1c57:dcff:fee0:54d7%awdl0]:8771`) while `wlan0` remained associated on `5180 MHz` (`192.168.1.185`, 0% ping loss):
@@ -54,7 +54,7 @@ Run native Apple AirDrop (`owly` / AWDL) on the USB-connected **Motorola Razr 60
 
 # 3. Start userspace AWDL daemon (creates awdl0 TAP + Android IPv6 RPDB rules)
 HOME=/data/local/tmp/awdl /data/local/tmp/awdl/owly-aarch64-musl standalone \
-  --monitor awdlmon0 --tap awdl0 --channel 6 --mac 02:17:f2:60:00:02 --name "Razr 60 Ultra" &
+  --monitor awdlmon0 --tap awdl0 --channel 6 --mac 02:17:f2:60:00:02 --name "reference device" &
 
 # 4. Browse / Send / Receive AirDrop files concurrently with Wi-Fi
 HOME=/data/local/tmp/awdl /data/local/tmp/awdl/owly-aarch64-musl browse --iface awdl0 --no-ble

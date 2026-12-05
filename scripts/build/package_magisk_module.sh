@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assemble a flashable RAM-only Magisk / KernelSU module zip for Razr 60 Ultra Native AirDrop.
+# Assemble a flashable RAM-only Magisk / KernelSU module zip for reference device Native AirDrop.
 # Uses prebuilt artifacts from build-out/ (zero edits to /vendor, /vendor_dlkm, or /boot).
 set -euo pipefail
 

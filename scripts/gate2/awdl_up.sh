@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Safe runtime loader for Gate 2 concurrent AWDL qca_cld3_peach_v2-awdl.ko on Razr 60 Ultra.
+# Safe runtime loader for Gate 2 concurrent AWDL qca_cld3_peach_v2-awdl.ko on reference device.
 # NEVER modifies /vendor/lib/modules or /boot — loads strictly from /data/local/tmp/.
 set -eu
 

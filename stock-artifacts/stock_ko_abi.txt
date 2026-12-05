@@ -1,4 +1,4 @@
-# Stock Motorola Razr 60 Ultra (leap_geuw) qca_cld3_peach_v2.ko ABI Reference
+# Stock Motorola SM8750 reference device (leap_geuw) qca_cld3_peach_v2.ko ABI Reference
 file_size=20050104
 
 [.comment]

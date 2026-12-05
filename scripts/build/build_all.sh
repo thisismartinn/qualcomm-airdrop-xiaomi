@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible out-of-tree build script for Motorola Razr 60 Ultra (leap_geuw)
+# Reproducible out-of-tree build script for Motorola SM8750 reference device (leap_geuw)
 # qca_cld3_peach_v2.ko (Gate 1 baseline + Gate 2 AWDL) & static ARM64 owly.
 set -euo pipefail
 
@@ -51,7 +51,7 @@ clone_moto vendor-qcom-opensource-wlan-fw-api "$WORK_DIR/src/moto-wlan/fw-api"
 ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/src/moto-wlan/qcacld-3.0/cmn"
 ln -sfn ../fw-api "$WORK_DIR/src/moto-wlan/qcacld-3.0/api"
 
-# 3. Prepare kernel output directory matching exact Razr GKI ABI
+# 3. Prepare kernel output directory matching exact reference device GKI ABI
 export PATH="$CLANG_DIR/bin:$PBT_DIR/bin:$BT_DIR/bin:$PATH"
 export LD_LIBRARY_PATH="$BT_DIR/lib64:$PBT_DIR/lib64:${LD_LIBRARY_PATH:-}"
 export BISON_PKGDATADIR="$PBT_DIR/share/bison"
@@ -60,7 +60,7 @@ export CC="$CLANG_DIR/bin/clang"
 export LD="$CLANG_DIR/bin/ld.lld"
 
 KBUILD_OUT="$WORK_DIR/kbuild-out"
-cp "$REPO_ROOT/stock-artifacts/razr_kernel.config" "$KBUILD_OUT/.config"
+cp "$REPO_ROOT/stock-artifacts/reference_kernel.config" "$KBUILD_OUT/.config"
 # Merge Motorola's sun_perf + moto-sun + moto-sun-leap mixed-build vendor fragments
 # (CRITICAL: sets CONFIG_CFG80211=m, CONFIG_NL80211_TESTMODE=y, CONFIG_QCOM_VA_MINIDUMP=m,
 # CONFIG_QCOM_RPROC_COMMON=m, etc. Without CONFIG_NL80211_TESTMODE=y, struct cfg80211_ops
