@@ -42,6 +42,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 if (cached != null) {
                     AirDropBleWake.setDiscoverableActive(appCtx, cached.discoverable)
                     if (!cached.discoverable) AirDropLiveAlert.hide(appCtx)
+                    AirDropTransferService.sweepStale(appCtx)
                     if (cached.pendingRequest.isBlank()) {
                         NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID)
                     }

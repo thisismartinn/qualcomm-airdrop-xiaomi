@@ -328,6 +328,11 @@ object AirDropController {
         return parseSendResult(res)
     }
 
+    /** Abort an in-flight send (kills owly in the module). */
+    suspend fun cancelSend() {
+        runCatching { runCtl("cancel", timeoutMs = 10_000L) }
+    }
+
     suspend fun sendUrl(peer: AirDropPeer, url: String): SendResult {
         val targetArgs = when {
             !peer.mac.isNullOrBlank() -> "--mac ${shellQuote(peer.mac)}"

@@ -34,6 +34,25 @@ class AirDropTransferService : Service() {
     companion object {
         private const val CHANNEL_ID = "airdrop_transfer"
         private const val NOTIF_ID = 8772
+        private const val RESULT_NOTIF_ID = 8774
+        private const val ACTION_CANCEL = "com.th0rgal.razrairdrop.ACTION_CANCEL_SEND"
+        private const val RESULT_TIMEOUT_MS = 8_000L
+
+        /** True while a send is in flight (used by the notification janitor). */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        /** Remove any leftover AirDrop notifications when nothing is actually running. */
+        fun sweepStale(context: Context) {
+            if (isRunning) return
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val pendingIncoming = AirDropController.readCachedState()?.pendingRequest?.isNotBlank() == true
+            listOf(8771, NOTIF_ID, 8773, RESULT_NOTIF_ID).forEach { id ->
+                if (id == 8771 && pendingIncoming) return@forEach
+                runCatching { nm.cancel(id) }
+            }
+        }
 
         private const val EXTRA_PEER_ID = "peer_id"
         private const val EXTRA_PEER_NAME = "peer_name"
@@ -81,6 +100,8 @@ class AirDropTransferService : Service() {
             }
     }
 
+    @Volatile
+    private var cancelled = false
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
@@ -96,6 +117,13 @@ class AirDropTransferService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        if (intent.action == ACTION_CANCEL) {
+            cancelled = true
+            scope.launch { AirDropController.cancelSend() }
+            return START_NOT_STICKY
+        }
+        isRunning = true
+        cancelled = false
 
         val peerId = intent.getStringExtra(EXTRA_PEER_ID) ?: ""
         val peerName = intent.getStringExtra(EXTRA_PEER_NAME) ?: ""
@@ -134,7 +162,8 @@ class AirDropTransferService : Service() {
             runCatching { stagingDir?.deleteRecursively() }
             runCatching { AirDropController.releaseRadio() }
 
-            updateNotificationDone(displayName, result)
+            isRunning = false
+            finishWithResult(displayName, result)
             stopSelf(startId)
         }
 
@@ -142,6 +171,7 @@ class AirDropTransferService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         super.onDestroy()
         scope.cancel()
         job.cancel()
@@ -171,14 +201,40 @@ class AirDropTransferService : Service() {
         }
     }
 
-    private fun updateNotificationDone(displayName: String, result: SendResult) {
+    /**
+     * Drop the foreground notification for good and, unless the user cancelled,
+     * post a separate self-dismissing result notification. Using a different id
+     * and stopForeground() avoids the "stuck, can't swipe away" state.
+     */
+    private fun finishWithResult(displayName: String, result: SendResult) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { nm.cancel(NOTIF_ID) }
+        if (cancelled || result.message.contains("Cancelled", ignoreCase = true)) return
         if (ContextCompat.checkSelfPermission(
                 this, Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) return
         val text = if (result.ok) "Sent to $displayName" else "Failed: ${result.message.take(80)}"
-        val notif = buildProgressNotif(text, ongoing = false)
-        NotificationManagerCompat.from(this).notify(NOTIF_ID, notif)
+        val tapIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qs_airdrop)
+            .setContentTitle("AirDrop")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setTimeoutAfter(RESULT_TIMEOUT_MS)
+            .setContentIntent(tapIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        NotificationManagerCompat.from(this).notify(RESULT_NOTIF_ID, notif)
     }
 
     private fun buildProgressNotif(contentText: String, ongoing: Boolean): Notification {
@@ -200,6 +256,14 @@ class AirDropTransferService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (ongoing) {
+            val cancelIntent = PendingIntent.getService(
+                this, 4,
+                Intent(this, AirDropTransferService::class.java).setAction(ACTION_CANCEL),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Cancel", cancelIntent)
+        }
         // Android 16+: ask for a Live Update (status-bar chip) while the send is in flight.
         if (ongoing) AirDropLiveAlert.promote(builder, "Sending")
         return builder.build()

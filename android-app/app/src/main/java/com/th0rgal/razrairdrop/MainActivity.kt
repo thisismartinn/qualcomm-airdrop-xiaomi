@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AirDropLiveAlert.hide(this)  // clear any stale/stuck transfer notification
+        AirDropTransferService.sweepStale(this)
 
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =

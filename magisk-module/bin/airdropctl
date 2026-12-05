@@ -604,6 +604,11 @@ cmd_send() {
     fi
   fi
   rm -f "$send_active_file"
+  if [ -f "$RUN_DIR/send.cancelled" ]; then
+    rm -f "$RUN_DIR/send.cancelled"
+    rc=130
+    printf 'Cancelled\n' >> "$out_file" 2>/dev/null || true
+  fi
 
   output="$(cat "$out_file" 2>/dev/null)"
   {
@@ -634,6 +639,22 @@ cmd_send() {
     printf '{"ok":false,"exit_code":%d,"output":"%s"}\n' "$rc" "$(json_escape "$output")"
   fi
   return "$rc"
+}
+
+cmd_cancel() {
+  # Abort an in-flight send: kill the owly sender spawned by cmd_send.
+  send_active_file="$RUN_DIR/send.active"
+  pid="$(cat "$send_active_file" 2>/dev/null)"
+  if [ -n "$pid" ]; then
+    : > "$RUN_DIR/send.cancelled" 2>/dev/null || true
+    pkill -P "$pid" 2>/dev/null || true
+    pkill -f "$OWLY_BIN send" 2>/dev/null || true
+    printf '%s [airdropctl] send cancelled by user\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$RUN_DIR/send.log" 2>/dev/null || true
+  fi
+  am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+    -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+    --es stage hide >/dev/null 2>&1 || true
+  printf '{"ok":true,"cancelled":%s}\n' "$([ -n "$pid" ] && echo true || echo false)"
 }
 
 cmd_answer() {
@@ -800,6 +821,9 @@ case "$cmd" in
     ;;
   send)
     cmd_send "$@"
+    ;;
+  cancel)
+    cmd_cancel
     ;;
   accept)
     cmd_answer "y"
