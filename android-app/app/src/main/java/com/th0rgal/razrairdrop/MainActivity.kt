@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,6 +75,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AirDropLiveAlert.hide(this)  // clear any stale/stuck transfer notification
         AirDropTransferService.sweepStale(this)
+        AirDropBroadcastReceiver.ensureIncomingChannel(this)
+        AirDropLiveAlert.ensureChannel(this)
 
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
@@ -555,6 +558,32 @@ private fun AirDropSettingsScreen(
                             onClick = { context.startActivity(AirDropFolders.openIntent(context, state.downloadDir)) },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Open folder") }
+                    }
+                }
+            }
+
+            // Heads-up prompts need the channel at High importance; some ROMs lower it silently.
+            if (AirDropBroadcastReceiver.incomingChannelDemoted(context)) {
+                OrbCard(borderColor = palette.blue) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader("NOTIFICATIONS")
+                        Text(
+                            text = "Incoming requests aren't set to pop up. Turn on \"Floating / pop-up\" and \"Lock screen\" for this channel.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.fgStrong,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            .putExtra(Settings.EXTRA_CHANNEL_ID, AirDropBroadcastReceiver.CHANNEL_ID),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Open notification settings") }
                     }
                 }
             }
@@ -1115,7 +1144,34 @@ private fun DebugPanel(
         append(if (logsText.length > 150_000) logsText.takeLast(150_000) else logsText)
     }
 
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(report().toByteArray()) }
+            }.isSuccess
+            Toast.makeText(context, if (ok) "Log saved" else "Couldn't save the log", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Showing the last 30 minutes",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.fgMuted,
+        )
+        OutlinedButton(
+            onClick = {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                exportLauncher.launch("airdrop-log-$stamp.txt")
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Export log to .txt")
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

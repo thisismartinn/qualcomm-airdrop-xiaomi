@@ -332,7 +332,11 @@ object AirDropController {
 
                 // A real AirDrop responder line carries an address; anything else is not sendable.
                 if (explicitMac == null && ipv6Match == null) continue
-                val name = cleanedName.ifBlank { mac ?: line }
+                // owly prints `<12-hex receiver id> "<display name>"`. The id is an internal
+                // identifier, not something to show; keep only the quoted display name.
+                val displayName = Regex("^[0-9a-fA-F]{12}\\s+\"(.*)\"$").find(cleanedName)?.groupValues?.get(1)
+                    ?: cleanedName.replace(Regex("^[0-9a-fA-F]{12}\\s+"), "").trim('"', ' ')
+                val name = displayName.ifBlank { mac ?: line }
                 val key = mac ?: name
                 merged[key] = AirDropPeer(
                     id = key,
@@ -419,8 +423,8 @@ object AirDropController {
         return res.exitCode == 0
     }
 
-    suspend fun readLogs(): String {
-        val res = runCtl("logs")
+    suspend fun readLogs(minutes: Int = 30): String {
+        val res = runCtl("logs --since $minutes")
         return res.stdout.ifBlank { res.stderr.ifBlank { "No logs yet." } }
     }
 

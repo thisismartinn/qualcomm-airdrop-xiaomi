@@ -32,8 +32,35 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         const val ACTION_TURN_OFF = "com.th0rgal.razrairdrop.ACTION_TURN_OFF"
         const val ACTION_EXTEND = "com.th0rgal.razrairdrop.ACTION_EXTEND_EVERYONE"
         const val ACTION_DISMISS_LIVE = "com.th0rgal.razrairdrop.ACTION_DISMISS_LIVE"
-        private const val CHANNEL_ID = "airdrop_incoming"
+        const val CHANNEL_ID = "airdrop_incoming_v2"
+        private const val LEGACY_CHANNEL_ID = "airdrop_incoming"
         private const val NOTIF_ID = 8771
+
+        /** Creates the incoming-request channel (HIGH: heads-up + sound) and drops the old one. */
+        fun ensureIncomingChannel(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Incoming AirDrop requests", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Heads-up prompt to accept or decline incoming AirDrop transfers"
+                    enableVibration(true)
+                    setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), audioAttrs)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setBypassDnd(false)
+                },
+            )
+        }
+
+        /** True when the system (or the user) has lowered the incoming channel below heads-up level. */
+        fun incomingChannelDemoted(context: Context): Boolean {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = nm.getNotificationChannel(CHANNEL_ID) ?: return false
+            return ch.importance < NotificationManager.IMPORTANCE_HIGH
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -140,22 +167,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
 
     private fun showIncomingNotification(context: Context, summary: String) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val audioAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Incoming AirDrop Transfers",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = "Prompts to accept or decline incoming AirDrop transfers in Ask mode"
-            enableVibration(true)
-            setSound(soundUri, audioAttrs)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        nm.createNotificationChannel(channel)
+        ensureIncomingChannel(context)
 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED

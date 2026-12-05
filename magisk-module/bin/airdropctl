@@ -1026,10 +1026,31 @@ case "$cmd" in
     cmd_answer "n"
     ;;
   logs)
-    for f in service.log airdropd.log send.log standalone.log receive.log; do
+    # logs [--since MINUTES]  (default 30). Timestamped logs are cut by time; the others are
+    # included only if touched inside the window, with progress/peer spam collapsed.
+    _since=30
+    [ "${1:-}" = "--since" ] && _since="${2:-30}"
+    case "$_since" in ''|*[!0-9]*) _since=30 ;; esac
+    _cut="$(date -d "@$(( $(date +%s) - _since * 60 ))" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)"
+    echo "(showing the last ${_since} minutes)"
+    for f in service.log airdropd.log; do
       if [ -f "$RUN_DIR/$f" ]; then
         echo "=== $f ==="
-        tail -n 40 "$RUN_DIR/$f"
+        awk -v cut="$_cut" '
+          /^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:]+ / { keep = (cut == "" || substr($0,1,19) >= cut) }
+          keep { print }
+        ' "$RUN_DIR/$f" | tail -n 200
+      fi
+    done
+    for f in send.log standalone.log receive.log; do
+      if [ -f "$RUN_DIR/$f" ] && [ -n "$(find "$RUN_DIR/$f" -mmin -"$_since" 2>/dev/null)" ]; then
+        echo "=== $f ==="
+        tail -n 400 "$RUN_DIR/$f" | awk '
+          /^[0-9]+ \/ [0-9]+ bytes$/ { if (!pg) print; pg++; last=$0; next }
+          /^peers: / { pc++; lastpeer=$0; next }
+          { if (pg > 1) { print last; } pg=0; if (pc) { print "(" pc " peer scans, latest:)"; print lastpeer; pc=0 } print }
+          END { if (pg > 1) print last; if (pc) { print "(" pc " peer scans, latest:)"; print lastpeer } }
+        ' | tail -n 80
       fi
     done
     echo "=== kernel (AWDL / wlan0 errors) ==="
@@ -1038,7 +1059,7 @@ case "$cmd" in
     iw dev wlan0 link 2>/dev/null | head -n 6
     ;;
   *)
-    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs}" >&2
+    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs [--since MIN]}" >&2
     exit 1
     ;;
 esac

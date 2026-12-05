@@ -16,9 +16,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AirDrop">
 
-        <!-- Full-bleed cover/secondary screen support -->
-        <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
-        <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
 
         <!-- Main Settings & Status Activity (also opened by long-pressing QS Tile) -->
         <activity
@@ -26,8 +23,6 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.AirDrop">
-            <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
-            <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -44,8 +39,6 @@
             android:exported="true"
             android:label="@string/share_label"
             android:theme="@style/Theme.AirDrop.Share">
-            <meta-data android:name="moto_cli_fullscreen_mode" android:value="true" />
-            <meta-data android:name="moto_cli_default_display_mode" android:value="fullscreen" />
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
