@@ -340,7 +340,17 @@ radio_up() {
     # - Keep awdl_amsdu=0 and awdl_bw=20 (amsdu>0 and bw=80 trigger WCN7851 FW SSR).
     # - 2.4 GHz Ch 6: OFDM 54 Mbps (~96 KB/s, 5x baseline, 0% 5 GHz wlan0 loss).
     # - 5 GHz Ch 44/149: VHT MCS8 NSS2 (~394 KB/s, 20x baseline, 0 drops).
-    [ -w "$PARAMS/awdl_bw" ]          && echo 20  > "$PARAMS/awdl_bw"          2>/dev/null || true
+    # VHT80 is opt-in: `touch /data/adb/razr-airdrop/try_vht80` (or $CFG_DIR/try_vht80) on a 5 GHz
+    # channel in 36..48 / 149..161. The driver puts monitor + NDI on one 80 MHz block and falls
+    # back to 20 MHz by itself if the firmware refuses (see awdl_status bw=).
+    _want_bw=20
+    if [ -f "$CFG_DIR/try_vht80" ] && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
+      _want_bw=80
+      [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 1 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
+    else
+      [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
+    fi
+    [ -w "$PARAMS/awdl_bw" ]          && echo "$_want_bw" > "$PARAMS/awdl_bw"  2>/dev/null || true
     [ -w "$PARAMS/awdl_amsdu" ]       && echo 0   > "$PARAMS/awdl_amsdu"       2>/dev/null || true
     [ -w "$PARAMS/awdl_tx_capacity" ] && echo 256 > "$PARAMS/awdl_tx_capacity" 2>/dev/null || true
     if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
@@ -352,6 +362,7 @@ radio_up() {
       [ -w "$PARAMS/awdl_rate_mbps" ] && echo 54  > "$PARAMS/awdl_rate_mbps"   2>/dev/null || true
     fi
     echo 1 > "$PARAMS/awdl_enable" || { set_error "Failed writing awdl_enable=1 (check SELinux)"; return 1; }
+    wifi_log "awdl enabled: $(sed -n 's/.*\(freq=[0-9]* bw=[0-9]*\).*/\1/p' "$PARAMS/awdl_status" 2>/dev/null | head -n 1) (requested bw=$_want_bw)"
   fi
 
   ip link set awdlmon0 mtu 8192 2>/dev/null || true
