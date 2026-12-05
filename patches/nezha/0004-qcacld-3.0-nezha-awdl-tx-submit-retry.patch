@@ -15,7 +15,7 @@ index fffb662..c3b66f5 100644
  static atomic64_t awdl_tx_completed = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_dropped = ATOMIC64_INIT(0);
 +static atomic64_t awdl_tx_retried = ATOMIC64_INIT(0);
-+#define AWDL_TX_SUBMIT_RETRIES 6
++#define AWDL_TX_SUBMIT_RETRIES 10
  static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
  static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
  
@@ -33,7 +33,7 @@ index fffb662..c3b66f5 100644
 +			unsigned int try;
 +
 +			for (try = 0; try < AWDL_TX_SUBMIT_RETRIES; try++) {
-+				usleep_range(300, 800);
++				usleep_range(500, 1500);
 +				if (!READ_ONCE(awdl_bridge_accepting) || cds_is_driver_recovering())
 +					break;
 +				status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
