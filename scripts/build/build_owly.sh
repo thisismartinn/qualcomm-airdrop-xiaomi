@@ -29,6 +29,7 @@ git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0003-omdrop-owl-musl-renameat2.patch
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0004-omdrop-owl-android-standalone.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0005-owly-mdns-periodic-reannounce.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0006-owly-upload-speed-watchdog.patch"
+git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0007-owly-listen-only.patch"
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"
@@ -43,4 +44,14 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker=rust-lld -C linker-
 for bin in owly owlyd omdrop-owl; do
   cp "target/aarch64-unknown-linux-musl/release/$bin" "$OUT_DIR/$bin-aarch64-musl"
 done
+# netblast: tiny UDP pacing/throughput tool (tools/netblast), optional diagnostic.
+(
+  cd "$REPO_ROOT/tools/netblast"
+  CC_aarch64_unknown_linux_musl="$CLANG_BIN" \
+  CFLAGS_aarch64_unknown_linux_musl="--target=aarch64-unknown-linux-musl" \
+  AR_aarch64_unknown_linux_musl="$AR_BIN" \
+  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker=rust-lld -C linker-flavor=ld.lld -C target-feature=+crt-static -C link-self-contained=yes" \
+    cargo build --release --target aarch64-unknown-linux-musl \
+    && cp target/aarch64-unknown-linux-musl/release/netblast "$OUT_DIR/netblast-aarch64-musl"
+) || echo "WARNING: netblast build failed (non-fatal)"
 ls -lh "$OUT_DIR"/*-aarch64-musl

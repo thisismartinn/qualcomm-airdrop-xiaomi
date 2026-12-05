@@ -1,0 +1,31 @@
+# OWLY_LISTEN_ONLY=1 diagnostic: suppress all owly TX injection (counts suppressed frames).
+# Adapted from metroid-airdrop (MIT, https://github.com/namvunhatle/metroid-airdrop), userspace/patches/0007-owly-listen-only.diff
+diff --git a/crates/owly-radio/src/native.rs b/crates/owly-radio/src/native.rs
+index 02dac1c..20bbf6f 100644
+--- a/crates/owly-radio/src/native.rs
++++ b/crates/owly-radio/src/native.rs
+@@ -136,6 +136,15 @@ impl Air for Monitor {
+     }
+ 
+     fn send(&mut self, frame: Frame) -> Result<(), Frame> {
++        // OWLY_LISTEN_ONLY=1: never inject; count what would have been sent.
++        if listen_only() {
++            static DROPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++            let n = DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
++            if n == 1 || n % 100 == 0 {
++                eprintln!("listen-only: suppressed {n} tx frames (len {})", frame.bytes.len());
++            }
++            return Ok(());
++        }
+         let mut buf = radiotap::tx_header(frame.rate, frame.no_ack);
+         buf.extend_from_slice(&frame.bytes);
+         match nix::unistd::write(self.fd.get_ref(), &buf) {
+@@ -328,3 +337,8 @@ fn open_tap(name: &str) -> io::Result<OwnedFd> {
+     }
+     Ok(fd)
+ }
++
++fn listen_only() -> bool {
++    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *V.get_or_init(|| std::env::var("OWLY_LISTEN_ONLY").map(|v| v == "1").unwrap_or(false))
++}

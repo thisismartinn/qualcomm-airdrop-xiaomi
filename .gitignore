@@ -11,3 +11,4 @@ android-app/app/build/
 android-app/local.properties
 build-out/
 work/
+tools/netblast/target/
