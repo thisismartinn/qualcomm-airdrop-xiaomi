@@ -457,6 +457,26 @@ start_receiver() {
   fi
 }
 
+awdl_record_ifindex() {
+  cat /sys/class/net/awdl0/ifindex > "$RUN_DIR/awdl0.ifindex" 2>/dev/null || true
+}
+
+awdl_wait_ll_addr() {
+  # The receiver binds to awdl0's link-local address; starting it while the address is still
+  # tentative (DAD) or missing leaves it deaf. Wait (max ~3 s) for a usable fe80:: address.
+  i=0
+  while [ "$i" -lt 15 ]; do
+    if ip -6 addr show dev awdl0 2>/dev/null | grep -q 'inet6 fe80' &&
+       ! ip -6 addr show dev awdl0 2>/dev/null | grep 'inet6 fe80' | grep -q tentative; then
+      return 0
+    fi
+    sleep 0.2 2>/dev/null || sleep 1
+    i=$((i + 1))
+  done
+  wifi_log "start: awdl0 link-local address not ready after 3s (continuing)"
+  return 0
+}
+
 awdl_health_check() {
   # After bring-up, make sure awdl0 really exists and has carrier; otherwise tell the user
   # (and suggest Restart AirDrop) instead of silently showing "on".
@@ -484,9 +504,18 @@ cmd_start() {
       RECEIVE_MODE="$target_mode"
       PREFERRED_MODE="$target_mode"
       save_config
-      radio_up || { wifi_log "start: radio_up failed after $(( $(date +%s) - _t0 ))s"; write_state; return 1; }
+      if ! radio_up; then
+        # Cold-start failures are usually transient (firmware/owly not ready yet): reset and retry once.
+        wifi_log "start: radio_up failed after $(( $(date +%s) - _t0 ))s, retrying once"
+        stop_pidfile "$RUN_DIR/standalone.pid"
+        echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
+        sleep 2
+        radio_up || { wifi_log "start: radio_up failed again after $(( $(date +%s) - _t0 ))s"; write_state; return 1; }
+      fi
       wifi_log "start: radio_up ok after $(( $(date +%s) - _t0 ))s"
+      awdl_wait_ll_addr
       start_receiver "$target_mode"
+      awdl_record_ifindex
       awdl_health_check || true
       wifi_log "start: done after $(( $(date +%s) - _t0 ))s"
       ;;
@@ -559,6 +588,32 @@ cmd_restart() {
   fi
   cmd_start "$mode" >/dev/null 2>&1 || { write_state; return 1; }
   write_state
+}
+
+watchdog_reason() {
+  # Prints why AirDrop is "on" but deaf, or nothing when healthy (or intentionally off/busy).
+  [ "$RECEIVE_MODE" = "off" ] && return 0
+  [ -f "$RUN_DIR/send.active" ] && return 0
+  read_pid "$RUN_DIR/standalone.pid" >/dev/null || { echo "owly standalone not running"; return 0; }
+  read_pid "$RUN_DIR/receive.pid" >/dev/null || { echo "receiver not running"; return 0; }
+  [ -d /sys/class/net/awdl0 ] || { echo "awdl0 missing"; return 0; }
+  _now_if="$(cat /sys/class/net/awdl0/ifindex 2>/dev/null)"
+  _rec_if="$(cat "$RUN_DIR/awdl0.ifindex" 2>/dev/null)"
+  # The receiver binds to awdl0's ifindex at start; a recreated awdl0 leaves it deaf.
+  [ -n "$_rec_if" ] && [ "$_now_if" != "$_rec_if" ] && echo "awdl0 ifindex changed ($_rec_if -> $_now_if)"
+  return 0
+}
+
+cmd_watchdog_probe() {
+  if [ -n "$(watchdog_reason)" ]; then echo bad; else echo ok; fi
+}
+
+cmd_watchdog() {
+  _bad="$(watchdog_reason)"
+  [ -z "$_bad" ] && { echo ok; return 0; }
+  wifi_log "watchdog: $_bad; restarting AirDrop stack"
+  cmd_restart >/dev/null 2>&1 || true
+  echo "restarted: $_bad"
 }
 
 cmd_toggle() {
@@ -676,6 +731,14 @@ cmd_browse() {
   HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
     "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$secs" \
     > "$out_file" 2>&1 || true
+  # An empty result is often just a missed AWDL availability window: scan again, longer, once.
+  if ! grep -qE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null; then
+    wifi_log "browse: nothing found in ${secs}s, rescanning for $((secs + 6))s"
+    HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+      "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$((secs + 6))" \
+      > "$out_file" 2>&1 || true
+  fi
+  wifi_log "browse: $(grep -cE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null || echo 0) device line(s)"
 
   # Fix #5: scan browse output for "name=Some("<Name>")" + "mac=<MAC>" entries
   # and record them into peer_names.tsv so emit_peers_json can show human names.
@@ -1024,6 +1087,12 @@ case "$cmd" in
     cmd_restart "${1:-}"
     cat "$STATE_FILE"
     ;;
+  watchdog-probe)
+    cmd_watchdog_probe
+    ;;
+  watchdog)
+    cmd_watchdog
+    ;;
   send-progress)
     cmd_send_progress
     ;;
@@ -1070,7 +1139,7 @@ case "$cmd" in
     iw dev wlan0 link 2>/dev/null | head -n 6
     ;;
   *)
-    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|logs [--since MIN]}" >&2
+    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|watchdog|logs [--since MIN]}" >&2
     exit 1
     ;;
 esac

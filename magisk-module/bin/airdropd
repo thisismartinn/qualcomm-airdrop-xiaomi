@@ -646,7 +646,7 @@ dispatch_ctl_line() {
   rc_file="$3"
   rc=0
   case "$req" in
-    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|compat|restart|everyone)
+    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|watchdog|watchdog-probe|compat|restart|everyone)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
       ;;
     restart\ --full)
@@ -759,6 +759,9 @@ fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] started pid=$$ (auto-off=${DISCOVERABLE_TIMEOUT_SECS}s)"
 tick=0
+wd_bad=0
+wd_restarts=0
+wd_window_start=0
 while true; do
   process_cmd_queue
   # Refresh state.json every ~2 seconds (10 * 0.2s)
@@ -773,6 +776,23 @@ while true; do
   # Enforce idle discoverable auto-off every ~1s
   if [ $((tick % 5)) -eq 0 ]; then
     check_auto_off
+  fi
+  # Self-heal check every ~20 s; act only after two consecutive bad readings (~40 s) and at most
+  # three restarts per 10 minutes.
+  if [ $((tick % 100)) -eq 50 ]; then
+    update_now_secs
+    case "$("$CTL" watchdog-probe 2>/dev/null)" in
+      bad) wd_bad=$((wd_bad + 1)) ;;
+      *) wd_bad=0 ;;
+    esac
+    if [ "$wd_bad" -ge 2 ]; then
+      wd_bad=0
+      if [ $((NOW_SECS - wd_window_start)) -gt 600 ]; then wd_window_start="$NOW_SECS"; wd_restarts=0; fi
+      if [ "$wd_restarts" -lt 3 ]; then
+        wd_restarts=$((wd_restarts + 1))
+        "$CTL" watchdog >/dev/null 2>&1 || true
+      fi
+    fi
   fi
   tick=$((tick + 1))
   sleep 0.2

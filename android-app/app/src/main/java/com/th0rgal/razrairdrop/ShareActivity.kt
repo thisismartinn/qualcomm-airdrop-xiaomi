@@ -274,12 +274,23 @@ private fun ShareSheetScreen(
                 scanning = false
                 return@launch
             }
-            val (found, err) = AirDropController.browse(5)
-            peers = found
-            peerStates = found.associate { it.id to PeerState.IDLE }
-            val sendable = found.count { it.discoveredViaAirDrop }
+            // Discovery is bursty (AWDL availability windows): scan up to three times, stop at the
+            // first sendable device, and never drop a device found in an earlier round.
+            var merged = linkedMapOf<String, AirDropPeer>()
+            var lastErr: String? = null
+            for (round in 1..3) {
+                val (found, err) = AirDropController.browse(5)
+                lastErr = err
+                found.forEach { merged[it.id] = it }
+                peers = merged.values.toList()
+                peerStates = merged.keys.associateWith { PeerState.IDLE }
+                if (merged.values.any { it.discoveredViaAirDrop }) break
+                if (err != null && round == 1 && err.contains("Root", ignoreCase = true)) break
+                statusMessage = "Still looking\u2026"
+            }
+            val sendable = merged.values.count { it.discoveredViaAirDrop }
             statusMessage = when {
-                err != null -> err
+                sendable == 0 && lastErr != null -> lastErr!!
                 sendable == 0 -> "No devices yet"
                 else -> "Tap a device to send"
             }
