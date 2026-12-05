@@ -83,10 +83,11 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 val file     = intent.getStringExtra("file")?.takeIf { it.isNotBlank() } ?: "file"
                 val progress = intent.getIntExtra("progress", -1)
                 val detail   = intent.getStringExtra("detail").orEmpty()
+                val dir      = intent.getStringExtra("dir").orEmpty()
                 Log.i(TAG, "Transfer progress: stage=$stage sender=$sender file=$file pct=$progress detail=$detail")
                 when (stage) {
-                    "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress)
-                    "done" -> AirDropLiveAlert.showDone(appCtx, sender, file)
+                    "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress, detail)
+                    "done" -> AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir)
                     else -> AirDropLiveAlert.hide(appCtx)  // "hide" or unknown
                 }
             }

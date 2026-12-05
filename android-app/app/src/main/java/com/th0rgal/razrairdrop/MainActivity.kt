@@ -530,6 +530,35 @@ private fun AirDropSettingsScreen(
                 }
             }
 
+            // Where received files go + last received item
+            run {
+                val lastReceived = remember(state.discoverable, state.pendingRequest) {
+                    context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
+                        .getString("last_received", null)?.split("|")
+                }
+                OrbCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader("RECEIVED FILES")
+                        Text(
+                            text = "Saved to ${AirDropFolders.friendly(state.downloadDir)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.fgStrong,
+                        )
+                        if (lastReceived != null && lastReceived.size >= 2) {
+                            Text(
+                                text = "Last: ${lastReceived[1]} from ${lastReceived[0]}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.fgMuted,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { context.startActivity(AirDropFolders.openIntent(context, state.downloadDir)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Open folder") }
+                    }
+                }
+            }
+
             // Pending incoming Ask-mode request card
             if (state.pendingRequest.isNotBlank()) {
                 OrbCard(borderColor = palette.blue) {

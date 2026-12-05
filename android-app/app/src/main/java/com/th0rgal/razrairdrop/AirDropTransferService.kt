@@ -32,11 +32,11 @@ import java.io.File
 class AirDropTransferService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "airdrop_transfer"
+        private const val CHANNEL_ID = "airdrop_send_v2"
         private const val NOTIF_ID = 8772
         private const val RESULT_NOTIF_ID = 8774
         private const val ACTION_CANCEL = "com.th0rgal.razrairdrop.ACTION_CANCEL_SEND"
-        private const val RESULT_TIMEOUT_MS = 8_000L
+        private const val RESULT_TIMEOUT_MS = 15_000L
 
         /** True while a send is in flight (used by the notification janitor). */
         @Volatile
@@ -183,8 +183,8 @@ class AirDropTransferService : Service() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val ch = NotificationChannel(
             CHANNEL_ID,
-            "AirDrop Transfer Progress",
-            NotificationManager.IMPORTANCE_LOW,
+            "AirDrop sending",
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Live transfer progress for outgoing AirDrop sends"
             setShowBadge(false)
@@ -231,7 +231,8 @@ class AirDropTransferService : Service() {
             .setOngoing(false)
             .setTimeoutAfter(RESULT_TIMEOUT_MS)
             .setContentIntent(tapIntent)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
         NotificationManagerCompat.from(this).notify(RESULT_NOTIF_ID, notif)

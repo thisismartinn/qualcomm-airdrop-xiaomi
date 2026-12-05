@@ -63,6 +63,9 @@ _xfer_last_bytes=-1
 _xfer_last_move=0
 _xfer_active=0        # 1 while a transfer is in progress
 _xfer_sender=""
+_ask_last_sender=""    # sender/file of the last ask-mode offer (for progress after Accept)
+_ask_last_file=""
+_ask_last_count=0
 _xfer_file=""
 _xfer_total_bytes=0   # expected total bytes parsed from receive.log; 0 = unknown
 _xfer_last_pct=-1     # last percentage broadcast (avoids redundant broadcasts)
@@ -115,6 +118,8 @@ broadcast_transfer_progress() {
   stage="$3"
   progress="${4:--1}"
   detail="${5:-}"
+  saved_path="${6:-}"
+  saved_dir="${7:-}"
   am broadcast \
     -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
@@ -123,7 +128,9 @@ broadcast_transfer_progress() {
     --es file     "$file" \
     --es stage    "$stage" \
     --ei progress "$progress" \
-    --es detail   "$detail" >/dev/null 2>&1 || true
+    --es detail   "$detail" \
+    --es path     "$saved_path" \
+    --es dir      "$saved_dir" >/dev/null 2>&1 || true
 }
 
 is_discoverable() {
@@ -559,6 +566,11 @@ check_incoming_prompt() {
       # Extract sender from offer_header for name caching (Fix #5)
       _ask_sender="$(printf '%s' "$offer_header" | sed 's/[[:space:]]*wants[[:space:]]*to[[:space:]]*send[[:space:]]*:.*//i; s/^[[:space:]]*//; s/[[:space:]]*$//')"
       record_peer_name "$_ask_sender"
+      _ask_last_sender="$_ask_sender"
+      [ -z "$_ask_last_sender" ] && _ask_last_sender="Unknown"
+      _ask_last_file="$(printf '%s' "$offer_files" | sed 's/,.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+      [ -z "$_ask_last_file" ] && _ask_last_file="file"
+      _ask_last_count="$offer_count"
       printf '%s\n' "$summary" > "$PENDING_FILE"
       chmod 0644 "$PENDING_FILE" 2>/dev/null || true
       "$CTL" status >/dev/null 2>&1 || true
@@ -593,12 +605,23 @@ check_incoming_prompt() {
 
   # ── Terminal outcome for a known auto-mode receive: flip island to done/hide ──
   else
-    if [ -n "$last_auto_offer_key" ] && [ -n "$terminal_line" ]; then
+    if { [ -n "$last_auto_offer_key" ] || [ "$_xfer_active" = "1" ]; } && [ -n "$terminal_line" ]; then
       if printf '%s\n' "$terminal_line" | grep -qi 'delivered'; then
-        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] auto-mode delivered — island done"
-        broadcast_transfer_progress "" "" "done" "100" ""
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] receive delivered — notifying"
+        _saved_dir="$(resolve_download_dir)"
+        _saved_path="$(printf '%s' "$terminal_line" | grep -o '/[^ ]*$' | head -n1)"
+        if [ -z "$_saved_path" ] || [ ! -e "$_saved_path" ]; then
+          _newest="$(ls -1tc "$_saved_dir" 2>/dev/null | head -n1)"
+          [ -n "$_newest" ] && _saved_path="$_saved_dir/$_newest"
+        fi
+        _done_file="${_xfer_file:-}"
+        [ -n "$_saved_path" ] && _done_file="$(basename "$_saved_path")"
+        _done_sender="${_xfer_sender:-Unknown}"
+        _done_extra=""
+        [ "${_ask_last_count:-0}" -gt 1 ] 2>/dev/null && _done_extra="+$(( _ask_last_count - 1 )) more"
+        broadcast_transfer_progress "$_done_sender" "$_done_file" "done" "100" "$_done_extra" "$_saved_path" "$_saved_dir"
       else
-        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] auto-mode terminal (hide): $terminal_line"
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] receive terminal (hide): $terminal_line"
         broadcast_transfer_progress "" "" "hide" "-1" ""
       fi
       last_auto_offer_key=""
@@ -653,6 +676,17 @@ dispatch_ctl_line() {
       rc=2
       ;;
   esac
+  # Ask-mode: the user accepted an offer -> start live progress tracking
+  if [ "$req" = "accept" ]; then
+    _xfer_active=1
+    _xfer_last_bytes=-1
+    _xfer_last_move="$(date +%s)"
+    _xfer_sender="${_ask_last_sender:-Unknown}"
+    _xfer_file="${_ask_last_file:-file}"
+    _xfer_last_pct=-1
+    _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" ""
+  fi
   # Keep auto-off timer aligned with explicit user commands
   case "$req" in
     start\ ask|start\ auto|set-mode\ ask|set-mode\ auto|accept|decline)

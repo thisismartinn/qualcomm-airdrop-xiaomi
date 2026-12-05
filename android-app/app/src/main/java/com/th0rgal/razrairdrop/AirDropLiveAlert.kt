@@ -24,7 +24,11 @@ import androidx.core.content.ContextCompat
  * custom views and not be colorized).
  */
 object AirDropLiveAlert {
-    private const val CHANNEL_ID = "airdrop_live"
+    // v2 channels: Android never raises the importance of an existing channel, and the old
+    // one was DEFAULT (no heads-up). HIGH lets the first post pop up; updates stay silent.
+    private const val CHANNEL_ID = "airdrop_live_v2"
+    private const val RECEIVED_CHANNEL_ID = "airdrop_received"
+    const val RECEIVED_NOTIF_ID = 8775
     const val NOTIF_ID = 8773
     private const val STALL_TIMEOUT_MS = 30_000L
 
@@ -34,22 +38,28 @@ object AirDropLiveAlert {
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "AirDrop transfers", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Progress of incoming AirDrop transfers"
+            NotificationChannel(CHANNEL_ID, "AirDrop receiving", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Live progress while receiving an AirDrop transfer"
                 setShowBadge(false)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(RECEIVED_CHANNEL_ID, "AirDrop received", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Confirmation with the save location when files arrive"
             }
         )
     }
 
     /** @param progress 0..100, or -1 for indeterminate. */
-    fun showProgress(context: Context, sender: String, file: String, progress: Int) {
+    fun showProgress(context: Context, sender: String, file: String, progress: Int, detail: String = "") {
         if (!canPost(context)) return
         ensureChannel(context)
         val pct = progress.coerceIn(-1, 100)
         val builder = base(context)
             .setContentTitle("Receiving from $sender")
-            .setContentText(file)
+            .setContentText(if (detail.isBlank()) file else "$file \u00b7 $detail")
             .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             // Safety net: a stalled transfer must never leave this stuck. Every progress update
             // re-posts the notification and so refreshes the timeout.
             .setTimeoutAfter(STALL_TIMEOUT_MS)
@@ -73,17 +83,39 @@ object AirDropLiveAlert {
         NotificationManagerCompat.from(context).notify(NOTIF_ID, builder.build())
     }
 
-    fun showDone(context: Context, sender: String, file: String) {
+    /**
+     * Completion notice: stays until dismissed (no short timeout), says where the files went,
+     * and one tap opens that folder in the Files app.
+     */
+    fun showDone(context: Context, sender: String, file: String, extra: String = "", dir: String = "") {
         if (!canPost(context)) return
         ensureChannel(context)
-        val n = base(context)
-            .setContentTitle("Received from $sender")
-            .setContentText(file)
-            .setOngoing(false)
+        val shownDir = AirDropFolders.friendly(dir.ifBlank { "/sdcard/Download/AirDrop" })
+        val title = "Received from $sender"
+        val firstLine = if (extra.isBlank()) file else "$file  $extra"
+        val folderIntent = AirDropFolders.openPendingIntent(context, dir, 21)
+        val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qs_airdrop)
+            .setContentTitle(title)
+            .setContentText("$firstLine \u00b7 Saved to $shownDir")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$firstLine\nSaved to $shownDir"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setTimeoutAfter(6000)
+            .setContentIntent(folderIntent)
+            .addAction(
+                NotificationCompat.Action.Builder(0, "Open folder", folderIntent)
+                    .setAuthenticationRequired(true).build()
+            )
             .build()
-        NotificationManagerCompat.from(context).notify(NOTIF_ID, n)
+        // The progress notification is replaced by this one.
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID)
+        NotificationManagerCompat.from(context).notify(RECEIVED_NOTIF_ID, n)
+        context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).edit()
+            .putString("last_received", "$sender|$file|$extra|$dir|${System.currentTimeMillis()}")
+            .apply()
     }
 
     fun hide(context: Context) {
