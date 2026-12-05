@@ -194,7 +194,7 @@ class AirDropTransferService : Service() {
         }
         scope.launch {
             val result = when {
-                filePaths != null -> AirDropController.sendFiles(peer, filePaths)
+                filePaths != null -> AirDropController.sendFiles(peer, filePaths, intent.getStringExtra(EXTRA_THUMB))
                 url != null -> AirDropController.sendUrl(peer, url)
                 else -> SendResult(false, "No payload")
             }

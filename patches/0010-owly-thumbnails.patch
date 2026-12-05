@@ -1,0 +1,69 @@
+# Thumbnails: OWLY_THUMB_OUT=<file> dumps the incoming offer FileIcon (raw bytes); OWLY_SEND_ICON=<file> sends a FileIcon with `owly send`.
+# Both are no-ops when the env var is unset.
+diff --git a/crates/owly-airdrop/src/proto/sender.rs b/crates/owly-airdrop/src/proto/sender.rs
+index d2f990c..34b4014 100644
+--- a/crates/owly-airdrop/src/proto/sender.rs
++++ b/crates/owly-airdrop/src/proto/sender.rs
+@@ -73,6 +73,8 @@ pub struct Config {
+     pub sender_id: String,
+     pub bundle_id: String,
+     pub ask_timeout: Duration,
++    /// Thumbnail shown in the receiver's prompt (`FileIcon`); `None` sends no icon.
++    pub file_icon: Option<Vec<u8>>,
+ }
+ 
+ impl Config {
+@@ -83,6 +85,7 @@ impl Config {
+             sender_id: sender_id.into(),
+             bundle_id: "com.apple.finder".into(),
+             ask_timeout: ASK_TIMEOUT,
++            file_icon: None,
+         }
+     }
+ }
+@@ -125,7 +128,7 @@ pub fn ask_request(config: &Config, transfer_id: &str, offer: &Offer) -> Vec<u8>
+         sender_id: config.sender_id.clone(),
+         bundle_id: config.bundle_id.clone(),
+         sender_record: None,
+-        file_icon: None,
++        file_icon: config.file_icon.clone(),
+         offer: offer.clone(),
+         described: String::new(),
+     };
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index c7d9627..a4cc2ab 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -231,7 +231,12 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+         _ => return Err(io::Error::other("give either files or --url, not both")),
+     };
+     let _advert = advertise(no_ble).await;
+-    let sender = Sender::new(sender::Config::new(name, random_service_id()?))?;
++    let mut sender_cfg = sender::Config::new(name, random_service_id()?);
++    // OWLY_SEND_ICON=<file>: a small image sent as the transfer's `FileIcon` (receiver-side thumbnail).
++    sender_cfg.file_icon = std::env::var_os("OWLY_SEND_ICON")
++        .and_then(|p| std::fs::read(p).ok())
++        .filter(|b| !b.is_empty() && b.len() <= 200_000);
++    let sender = Sender::new(sender_cfg)?;
+     let target = match mac {
+         Some(mac) => {
+             let peer_ip = parse_mac(&mac)?.link_local();
+@@ -794,6 +799,18 @@ async fn run_receiver(
+         match event {
+             ReceiverEvent::Discovered { peer, .. } => eprintln!("seen by {peer}"),
+             ReceiverEvent::Request(request) => {
++                // OWLY_THUMB_OUT=<file>: dump the offer's `FileIcon` (raw bytes, whatever encoding the
++                // sender used) so a front end can show it; remove a stale one when there is none.
++                if let Some(out) = std::env::var_os("OWLY_THUMB_OUT") {
++                    match &request.ask.file_icon {
++                        Some(icon) if !icon.is_empty() && icon.len() <= 2_000_000 => {
++                            let _ = std::fs::write(&out, icon);
++                        }
++                        _ => {
++                            let _ = std::fs::remove_file(&out);
++                        }
++                    }
++                }
+                 // SEC-4: everything here is the sender's; {:?} escapes it.
+                 eprintln!(
+                     "{:?} ({:?}) wants to send:",

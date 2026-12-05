@@ -98,8 +98,8 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                     ?.takeIf { it.isNotBlank() }
                     ?: "Incoming AirDrop transfer"
                 Log.i(TAG, "Incoming AirDrop request: $summary")
-                val (parsedSender, parsedFile) = formatIncomingParts(summary)
-                showIncomingNotification(appCtx, summary)
+                val thumb = AirDropThumb.load(intent.getStringExtra("thumb"))
+                showIncomingNotification(appCtx, summary, thumb)
                 AirDropController.requestTileSync(appCtx)
             }
             ACTION_TRANSFER_PROGRESS -> {
@@ -111,10 +111,28 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 val progress = intent.getIntExtra("progress", -1)
                 val detail   = intent.getStringExtra("detail").orEmpty()
                 val dir      = intent.getStringExtra("dir").orEmpty()
+                val savedPath = intent.getStringExtra("path").orEmpty()
+                val thumbBmp = AirDropThumb.load(intent.getStringExtra("thumb"))
                 Log.i(TAG, "Transfer progress: stage=$stage sender=$sender file=$file pct=$progress detail=$detail")
                 when (stage) {
-                    "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress, detail)
-                    "done" -> AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir)
+                    "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress, detail, thumbBmp)
+                    "done" -> {
+                        // Prefer a real preview of the saved photo (read through root); else the offer thumbnail.
+                        val pending = goAsync()
+                        CoroutineScope(Dispatchers.IO).launch {
+                            try {
+                                var preview = thumbBmp
+                                if (preview == null && savedPath.isNotBlank() && AirDropThumb.isImageName(savedPath)) {
+                                    val tmp = java.io.File(appCtx.cacheDir, "rx-preview.bin")
+                                    if (AirDropController.copyForPreview(savedPath, tmp)) preview = AirDropThumb.load(tmp.absolutePath, 768)
+                                    tmp.delete()
+                                }
+                                AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir, preview)
+                            } finally {
+                                pending.finish()
+                            }
+                        }
+                    }
                     else -> AirDropLiveAlert.hide(appCtx)  // "hide" or unknown
                 }
             }
@@ -165,7 +183,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
     private fun actionNoAuth(title: String, pi: PendingIntent) =
         NotificationCompat.Action.Builder(0, title, pi).setAuthenticationRequired(false).build()
 
-    private fun showIncomingNotification(context: Context, summary: String) {
+    private fun showIncomingNotification(context: Context, summary: String, thumb: android.graphics.Bitmap? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureIncomingChannel(context)
 
@@ -204,12 +222,17 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         val senderForAvatar = AirDropText.sender(formatIncomingParts(summary).first)
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setLargeIcon(AirDropAvatar.make(context, senderForAvatar))
+            .setLargeIcon(thumb ?: AirDropAvatar.make(context, senderForAvatar))
             .setColor(AirDropAvatar.ACCENT)
             .setSubText("AirDrop")
             .setContentTitle(notifTitle)
             .setContentText(notifBody.substringBefore('\n'))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody))
+            .setStyle(
+                if (thumb != null)
+                    NotificationCompat.BigPictureStyle().bigPicture(thumb).bigLargeIcon(null as android.graphics.Bitmap?)
+                        .setSummaryText(notifBody)
+                else NotificationCompat.BigTextStyle().bigText(notifBody)
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -247,7 +270,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         //  "Thomas's iPhone wants to share photo.jpg"
         //  "photo.jpg from Thomas's iPhone"
         //  "Incoming from Thomas's iPhone: photo.jpg"
-        val wantsTo = Regex("""^(.+?)\s+wants?\s+to\s+share\s+(.+)$""", RegexOption.IGNORE_CASE)
+        val wantsTo = Regex("""^(.+?)\s+wants?\s+to\s+(?:share|send):?\s+(.+)$""", RegexOption.IGNORE_CASE)
         val fromColon = Regex("""^[Ii]ncoming\s+from\s+(.+?):\s+(.+)$""")
         val fileFrom = Regex("""^(.+?)\s+from\s+(.+)$""", RegexOption.IGNORE_CASE)
 

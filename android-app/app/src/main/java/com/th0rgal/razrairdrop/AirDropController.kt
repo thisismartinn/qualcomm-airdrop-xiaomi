@@ -382,7 +382,15 @@ object AirDropController {
         }
     }
 
-    suspend fun sendFiles(peer: AirDropPeer, filePaths: List<String>): SendResult {
+    /** Copy a root-owned file (e.g. a received photo) into [dst] so the app can decode it. */
+    suspend fun copyForPreview(src: String, dst: File): Boolean {
+        val q = shellQuote(src)
+        val d = shellQuote(dst.absolutePath)
+        val res = runCatching { runRoot("cat $q > $d && chmod 666 $d", timeoutMs = 20_000L) }.getOrNull()
+        return res != null && res.exitCode == 0 && dst.length() > 0
+    }
+
+    suspend fun sendFiles(peer: AirDropPeer, filePaths: List<String>, thumbPath: String? = null): SendResult {
         if (filePaths.isEmpty()) return SendResult(false, "No files to send")
         val targetArgs = when {
             !peer.mac.isNullOrBlank() -> "--mac ${shellQuote(peer.mac)}"
@@ -392,7 +400,15 @@ object AirDropController {
         val quotedFiles = filePaths.joinToString(" ") { shellQuote(it) }
         val totalBytes = filePaths.sumOf { p -> runCatching { File(p).length() }.getOrDefault(0L) }
         val timeoutMs = ((totalBytes / 30_000L) * 1000L + 60_000L).coerceIn(180_000L, 1_800_000L)
-        val res = runCtl("send $targetArgs -- $quotedFiles", timeoutMs = timeoutMs)
+        // Small JPEG the receiver (iPhone) can show in its prompt; best effort, skipped on any failure.
+        val iconArg = thumbPath?.let {
+            val out = "$IPC_DIR_PATH/send_icon.jpg"
+            if (AirDropThumb.writeSendIcon(it, out)) {
+                runCatching { File(out).setReadable(true, false) }
+                " --icon ${shellQuote(out)}"
+            } else ""
+        }.orEmpty()
+        val res = runCtl("send $targetArgs$iconArg -- $quotedFiles", timeoutMs = timeoutMs)
         return parseSendResult(res)
     }
 

@@ -445,7 +445,7 @@ start_receiver() {
   chmod 0644 "$RUN_DIR/receive.log" 2>/dev/null || true
 
   if [ "$mode" = "auto" ]; then
-    HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+    OWLY_THUMB_OUT="$RUN_DIR/thumb_in.bin" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" receive \
         --iface awdl0 \
         --name "$DEVICE_NAME" \
@@ -461,7 +461,7 @@ start_receiver() {
     ( while true; do sleep 3600; done ) > "$RUN_DIR/receive.in" 2>/dev/null &
     echo $! > "$RUN_DIR/receive.hold.pid"
 
-    HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+    OWLY_THUMB_OUT="$RUN_DIR/thumb_in.bin" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" receive \
         --iface awdl0 \
         --name "$DEVICE_NAME" \
@@ -801,6 +801,7 @@ cmd_browse() {
 }
 
 cmd_send() {
+  icon_file=""
   target_name=""
   target_mac=""
   target_url=""
@@ -811,6 +812,7 @@ cmd_send() {
       --to) target_name="${2:-}"; shift 2 ;;
       --mac) target_mac="${2:-}"; shift 2 ;;
       --url) target_url="${2:-}"; shift 2 ;;
+      --icon) icon_file="${2:-}"; shift 2 ;;
       --seconds) secs="${2:-30}"; shift 2 ;;
       --) shift; break ;;
       -*) shift ;;
@@ -831,6 +833,11 @@ cmd_send() {
   fi
 
   out_file="$RUN_DIR/send.out.$$"
+  # Optional thumbnail for the receiver's prompt (a small JPEG/PNG prepared by the app).
+  unset OWLY_SEND_ICON
+  if [ -n "$icon_file" ] && [ -s "$icon_file" ] && [ ! -f "$CFG_DIR/no_send_icon" ]; then
+    export OWLY_SEND_ICON="$icon_file"
+  fi
   send_active_file="$RUN_DIR/send.active"
   echo "$$" > "$send_active_file" 2>/dev/null || true
   rc=0

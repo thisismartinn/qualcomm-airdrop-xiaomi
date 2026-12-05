@@ -69,6 +69,8 @@ _ask_last_count=0
 _xfer_file=""
 _xfer_total_bytes=0   # expected total bytes parsed from receive.log; 0 = unknown
 _xfer_last_pct=-1     # last percentage broadcast (avoids redundant broadcasts)
+_xfer_thumb=""        # offer thumbnail path (from owly FileIcon), if any
+_ask_last_thumb=""
 
 update_now_secs() {
   NOW_SECS=""
@@ -97,13 +99,31 @@ file_byte_size() {
   fi
 }
 
+# Publish the offer thumbnail (FileIcon) owly dumped to thumb_in.bin as a world-readable file the app
+# can open; prints its path (nothing if the offer carried none). Keeps only the latest one.
+prepare_thumb() {
+  _src="$RUN_DIR/thumb_in.bin"
+  [ -s "$_src" ] || return 0
+  _dst="$RUN_DIR/thumb_$(date +%s).img"
+  cp -f "$_src" "$_dst" 2>/dev/null || return 0
+  chmod 0644 "$_dst" 2>/dev/null || true
+  rm -f "$_src"
+  for _old in "$RUN_DIR"/thumb_*.img; do
+    [ "$_old" = "$_dst" ] || rm -f "$_old"
+  done
+  echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] offer thumbnail: $(wc -c < "$_dst" | tr -cd '0-9') bytes, magic=$(head -c 12 "$_dst" | od -An -tx1 | tr -d ' \n')" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+  printf '%s' "$_dst"
+}
+
 broadcast_incoming_request() {
   summary="$1"
+  thumb="${2:-}"
   am broadcast \
     -a com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
     -f 0x01000020 \
-    --es summary "$summary" >/dev/null 2>&1 || true
+    --es summary "$summary" \
+    --es thumb "$thumb" >/dev/null 2>&1 || true
 }
 
 broadcast_state_changed() {
@@ -125,6 +145,7 @@ broadcast_transfer_progress() {
   detail="${5:-}"
   saved_path="${6:-}"
   saved_dir="${7:-}"
+  thumb="${8:-}"
   am broadcast \
     -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
@@ -135,7 +156,8 @@ broadcast_transfer_progress() {
     --ei progress "$progress" \
     --es detail   "$detail" \
     --es path     "$saved_path" \
-    --es dir      "$saved_dir" >/dev/null 2>&1 || true
+    --es dir      "$saved_dir" \
+    --es thumb    "$thumb" >/dev/null 2>&1 || true
 }
 
 is_discoverable() {
@@ -386,7 +408,7 @@ poll_transfer_progress() {
 
   if [ "$pct" != "$_xfer_last_pct" ] || [ "$_xfer_active" = "1" ]; then
     _xfer_last_pct="$pct"
-    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "$pct" "$_detail"
+    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "$pct" "$_detail" "" "" "$_xfer_thumb"
   fi
 }
 
@@ -574,11 +596,12 @@ check_incoming_prompt() {
       _ask_last_file="$(printf '%s' "$offer_files" | sed 's/,.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
       [ -z "$_ask_last_file" ] && _ask_last_file="file"
       _ask_last_count="$offer_count"
+      _ask_last_thumb="$(prepare_thumb)"
       printf '%s\n' "$summary" > "$PENDING_FILE"
       chmod 0644 "$PENDING_FILE" 2>/dev/null || true
       "$CTL" status >/dev/null 2>&1 || true
       echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] incoming prompt #$prompt_num: $summary"
-      broadcast_incoming_request "$summary"
+      broadcast_incoming_request "$summary" "$_ask_last_thumb"
     fi
 
   # ── Auto-mode path: offer block seen, no accept?[y/N], not yet terminal ──
@@ -602,8 +625,9 @@ check_incoming_prompt() {
       _xfer_file="$_file"
       _xfer_last_pct=-1
       _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+      _xfer_thumb="$(prepare_thumb)"
       echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] transfer total_bytes=$_xfer_total_bytes"
-      broadcast_transfer_progress "$_sender" "$_file" "transfer" "-1" ""
+      broadcast_transfer_progress "$_sender" "$_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
     fi
 
   # ── Terminal outcome for a known auto-mode receive: flip island to done/hide ──
@@ -622,7 +646,7 @@ check_incoming_prompt() {
         _done_sender="${_xfer_sender:-Unknown}"
         _done_extra=""
         [ "${_ask_last_count:-0}" -gt 1 ] 2>/dev/null && _done_extra="+$(( _ask_last_count - 1 )) more"
-        broadcast_transfer_progress "$_done_sender" "$_done_file" "done" "100" "$_done_extra" "$_saved_path" "$_saved_dir"
+        broadcast_transfer_progress "$_done_sender" "$_done_file" "done" "100" "$_done_extra" "$_saved_path" "$_saved_dir" "${_xfer_thumb:-}"
       else
         echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] receive terminal (hide): $terminal_line"
         broadcast_transfer_progress "" "" "hide" "-1" ""
@@ -688,7 +712,8 @@ dispatch_ctl_line() {
     _xfer_file="${_ask_last_file:-file}"
     _xfer_last_pct=-1
     _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
-    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" ""
+    _xfer_thumb="${_ask_last_thumb:-}"
+    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
   fi
   # Keep auto-off timer aligned with explicit user commands
   case "$req" in

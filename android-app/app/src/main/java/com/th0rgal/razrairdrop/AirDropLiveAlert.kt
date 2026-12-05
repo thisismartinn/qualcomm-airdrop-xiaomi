@@ -51,7 +51,7 @@ object AirDropLiveAlert {
     }
 
     /** @param progress 0..100, or -1 for indeterminate. */
-    fun showProgress(context: Context, sender: String, file: String, progress: Int, detail: String = "") {
+    fun showProgress(context: Context, sender: String, file: String, progress: Int, detail: String = "", thumb: android.graphics.Bitmap? = null) {
         if (!canPost(context)) return
         ensureChannel(context)
         val pct = progress.coerceIn(-1, 100)
@@ -62,7 +62,7 @@ object AirDropLiveAlert {
             AirDropText.progressDetail(detail).takeIf { it.isNotBlank() }?.let { add(it) }
         }.joinToString(" \u00b7 ")
         val builder = base(context)
-            .setLargeIcon(AirDropAvatar.make(context, who))
+            .setLargeIcon(thumb ?: AirDropAvatar.make(context, who))
             .setContentTitle(who)
             .setContentText("Receiving ${info.name}")
             .setSubText(if (stats.isBlank()) "AirDrop" else "AirDrop \u00b7 $stats")
@@ -95,7 +95,7 @@ object AirDropLiveAlert {
      * Completion notice: stays until dismissed (no short timeout), says where the files went,
      * and one tap opens that folder in the Files app.
      */
-    fun showDone(context: Context, sender: String, file: String, extra: String = "", dir: String = "") {
+    fun showDone(context: Context, sender: String, file: String, extra: String = "", dir: String = "", preview: android.graphics.Bitmap? = null) {
         if (!canPost(context)) return
         ensureChannel(context)
         val shownDir = AirDropFolders.friendly(dir.ifBlank { "/sdcard/Download/AirDrop" })
@@ -106,12 +106,17 @@ object AirDropLiveAlert {
         val folderIntent = AirDropFolders.openPendingIntent(context, dir, 21)
         val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
-            .setLargeIcon(AirDropAvatar.make(context, who))
+            .setLargeIcon(preview ?: AirDropAvatar.make(context, who))
             .setColor(AirDropAvatar.ACCENT)
             .setSubText("AirDrop")
             .setContentTitle(title)
             .setContentText("$firstLine \u00b7 Saved to $shownDir")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$firstLine\nSaved to $shownDir"))
+            .setStyle(
+                if (preview != null)
+                    NotificationCompat.BigPictureStyle().bigPicture(preview).bigLargeIcon(null as android.graphics.Bitmap?)
+                        .setSummaryText("$firstLine \u00b7 Saved to $shownDir")
+                else NotificationCompat.BigTextStyle().bigText("$firstLine\nSaved to $shownDir")
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
