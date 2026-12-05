@@ -6,30 +6,29 @@
     android:viewportHeight="108">
     <group
         android:pivotX="54"
-        android:pivotY="47.1"
-        android:scaleX="1.2"
-        android:scaleY="1.2"
-        android:translateY="6.9">
+        android:pivotY="47.2"
+        android:scaleX="1.25"
+        android:scaleY="1.25"
+        android:translateY="6.8">
         <path
             android:fillColor="#00000000"
-            android:pathData="M36.3,67.7 A25,25 0 1,1 71.7,67.7"
-            android:strokeWidth="4.6"
+            android:pathData="M37.03,66.97 A24,24 0 1,1 70.97,66.97"
+            android:strokeWidth="4.8"
             android:strokeColor="#FFFFFFFF"
             android:strokeLineCap="round" />
         <path
             android:fillColor="#00000000"
-            android:pathData="M40.6,57.75 A15.5,15.5 0 1,1 67.4,57.75"
-            android:strokeWidth="4.6"
+            android:pathData="M42.97,58.62 A14,14 0 1,1 65.03,58.62"
+            android:strokeWidth="4.8"
             android:strokeColor="#FFFFFFFF"
             android:strokeLineCap="round" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M54,50 m-5.6,0 a5.6,5.6 0 1,0 11.2,0 a5.6,5.6 0 1,0 -11.2,0" />
-        <!-- Wedge whose base follows the outer circle -->
+            android:pathData="M54,50 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M54,59.5 L66.9,65.3 A20,20 0 0,1 41.1,65.3 Z"
-            android:strokeWidth="3"
+            android:pathData="M54,60.2 L64.90,66.17 A19.5,19.5 0 0,1 43.10,66.17 Z"
+            android:strokeWidth="2.6"
             android:strokeColor="#FFFFFFFF"
             android:strokeLineJoin="round" />
     </group>

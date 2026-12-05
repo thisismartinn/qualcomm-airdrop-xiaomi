@@ -7,7 +7,7 @@
     <!-- Same mark as the launcher icon, scaled for Quick Settings -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M5.4,15.6 A8,8 0 1,1 18.6,15.6"
+        android:pathData="M4.2,15.3 A8.2,8.2 0 1,1 19.8,15.3"
         android:strokeWidth="1.8"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round" />
