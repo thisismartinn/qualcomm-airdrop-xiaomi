@@ -275,10 +275,16 @@ object AirDropController {
             val ipv6LinkLocalRegex = Regex("\\[?(fe80::[0-9a-fA-F:]+)(?:%[^\\]\\s:]+)?\\]?(?::\\d+)?", RegexOption.IGNORE_CASE)
             // Noise prefixes that owly sometimes emits before or after the peer name
             val noiseLinePrefix = Regex("^(trying AWDL peer|using fixed-channel|waiting for|no AirDrop)", RegexOption.IGNORE_CASE)
+            val errorLine = Regex(
+                "^(owly|error|warn(ing)?|failed|panic|thread|usage)\\b|ENODEV|No such device|not found|permission denied",
+                RegexOption.IGNORE_CASE,
+            )
             for (i in 0 until rawLines.length()) {
                 val line = rawLines.optString(i).trim()
                 if (line.isBlank()) continue
                 if (noiseLinePrefix.containsMatchIn(line)) continue
+                // Tool/error output is not a device (e.g. "owly: awdl0: ENODEV: No such device")
+                if (errorLine.containsMatchIn(line)) continue
 
                 val explicitMac = macRegex.find(line)?.groupValues?.get(1)?.lowercase()
                 val ipv6Match = ipv6LinkLocalRegex.find(line)?.groupValues?.get(1)
@@ -296,6 +302,8 @@ object AirDropController {
                     .replace(Regex("\\s+"), " ")
                     .trim(' ', '\t', '-', '(', ')', ':', '[', ']')
 
+                // A real AirDrop responder line carries an address; anything else is not sendable.
+                if (explicitMac == null && ipv6Match == null) continue
                 val name = cleanedName.ifBlank { mac ?: line }
                 val key = mac ?: name
                 merged[key] = AirDropPeer(
