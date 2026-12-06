@@ -492,10 +492,19 @@ poll_transfer_progress() {
     rx_now="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"
     rx_now="${rx_now:-0}"
     [ -n "$_xfer_rx0" ] || _xfer_rx0="$rx_now"
-    cur=$(( (rx_now - _xfer_rx0) * 100 / 107 ))
-    [ "$cur" -lt 0 ] && cur=0
+    _drx=$(( rx_now - _xfer_rx0 ))
+    [ "$_drx" -lt 0 ] && _drx=0
+    if [ "$_drx" -ge 1048576 ]; then
+      cur=$(( (_drx / 1024) * 100 / 107 * 1024 ))
+    else
+      cur=$(( _drx * 100 / 107 ))
+    fi
     if [ "$_xfer_total_bytes" -gt 0 ]; then
-      _cap=$(( _xfer_total_bytes * 95 / 100 ))
+      if [ "$_xfer_total_bytes" -ge 1048576 ]; then
+        _cap=$(( (_xfer_total_bytes / 1024) * 95 / 100 * 1024 ))
+      else
+        _cap=$(( _xfer_total_bytes * 95 / 100 ))
+      fi
       [ "$cur" -gt "$_cap" ] && cur="$_cap"
     fi
   fi
@@ -531,7 +540,12 @@ poll_transfer_progress() {
     pct=-1
     _detail=""
   elif [ "$_xfer_total_bytes" -gt 0 ]; then
-    pct=$(( cur * 100 / _xfer_total_bytes ))
+    # Android mksh uses 32-bit signed ints: cur * 100 overflows INT32_MAX at 21.47 MB.
+    if [ "$_xfer_total_bytes" -ge 1048576 ]; then
+      pct=$(( (cur / 1024) * 100 / (_xfer_total_bytes / 1024) ))
+    else
+      pct=$(( cur * 100 / _xfer_total_bytes ))
+    fi
     [ "$pct" -lt 1 ] && pct=1
     [ "$pct" -gt 99 ] && pct=99
     _detail="${_cur_label} / $(fmt_size "$_xfer_total_bytes")"
