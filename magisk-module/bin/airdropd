@@ -118,12 +118,16 @@ prepare_thumb() {
 broadcast_incoming_request() {
   summary="$1"
   thumb="${2:-}"
+  count="${3:-0}"
+  total_bytes="${4:-0}"
   am broadcast \
     -a com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
     -f 0x01000020 \
     --es summary "$summary" \
-    --es thumb "$thumb" >/dev/null 2>&1 || true
+    --es thumb "$thumb" \
+    --ei count "$count" \
+    --el total_bytes "$total_bytes" >/dev/null 2>&1 || true
 }
 
 broadcast_state_changed() {
@@ -751,7 +755,7 @@ check_incoming_prompt() {
       chmod 0644 "$PENDING_FILE" 2>/dev/null || true
       "$CTL" status >/dev/null 2>&1 || true
       echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] incoming prompt #$prompt_num: $summary"
-      broadcast_incoming_request "$summary" "$_ask_last_thumb"
+      broadcast_incoming_request "$summary" "$_ask_last_thumb" "$offer_count" "$offer_total_bytes"
     fi
 
   # ── Auto-mode path: offer block seen, no accept?[y/N], not yet terminal ──
