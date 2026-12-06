@@ -34,6 +34,7 @@ git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0008-owly-advertise-two-stream-ht.pa
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0009-owly-advertise-vht80-container.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0010-owly-thumbnails.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0011-owly-flush-staging-writes.patch"
+git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0012-owly-jpeg2000-thumbnails.patch"
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"

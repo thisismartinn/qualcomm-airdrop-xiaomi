@@ -1,0 +1,74 @@
+# owly: re-encode a JPEG 2000 offer FileIcon (what iOS sends) as JPEG so Android can show it. Only when OWLY_THUMB_OUT is set.
+diff --git a/crates/owly-cli/Cargo.toml b/crates/owly-cli/Cargo.toml
+index 045d0d4..6a6e189 100644
+--- a/crates/owly-cli/Cargo.toml
++++ b/crates/owly-cli/Cargo.toml
+@@ -16,6 +16,8 @@ path = "src/main.rs"
+ clap = { version = "4", features = ["derive"] }
+ futures-util = { version = "0.3", default-features = false }
+ getrandom = "0.3"
++hayro-jpeg2000 = { version = "0.5", default-features = false, features = ["std"] }
++jpeg-encoder = "0.7"
+ nix = { version = "0.31", default-features = false, features = ["hostname", "net", "signal", "user"] }
+ owly-airdrop = { path = "../owly-airdrop", features = ["mdns"] }
+ owly-awdl = { path = "../owly-awdl" }
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index a4cc2ab..3314135 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -804,7 +804,9 @@ async fn run_receiver(
+                 if let Some(out) = std::env::var_os("OWLY_THUMB_OUT") {
+                     match &request.ask.file_icon {
+                         Some(icon) if !icon.is_empty() && icon.len() <= 2_000_000 => {
+-                            let _ = std::fs::write(&out, icon);
++                            // iOS sends JPEG 2000, which Android cannot decode: re-encode as JPEG.
++                            let bytes = icon_to_jpeg(icon).unwrap_or_else(|| icon.clone());
++                            let _ = std::fs::write(&out, bytes);
+                         }
+                         _ => {
+                             let _ = std::fs::remove_file(&out);
+@@ -889,3 +891,44 @@ mod tests {
+         );
+     }
+ }
++
++/// A JPEG 2000 `FileIcon` (JP2 container or raw codestream) re-encoded as JPEG; `None` when it is
++/// some other format, too large, or does not decode.
++fn icon_to_jpeg(icon: &[u8]) -> Option<Vec<u8>> {
++    const JP2_SIG: [u8; 12] = [0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0d, 0x0a, 0x87, 0x0a];
++    const J2K_SIG: [u8; 4] = [0xff, 0x4f, 0xff, 0x51];
++    if !(icon.starts_with(&JP2_SIG) || icon.starts_with(&J2K_SIG)) {
++        return None;
++    }
++    std::panic::catch_unwind(|| {
++        use hayro_jpeg2000::{ColorSpace, DecodeSettings, DecoderContext, Image};
++        let img = Image::new(icon, &DecodeSettings::default()).ok()?;
++        let (w, h) = (img.width(), img.height());
++        if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > 4_000_000 {
++            return None;
++        }
++        let mut ctx = DecoderContext::default();
++        let decoded = img.decode(&mut ctx).ok()?;
++        let px = decoded.data_u8();
++        let ch = usize::from(img.color_space().num_channels()) + usize::from(img.has_alpha());
++        let gray = matches!(img.color_space(), ColorSpace::Gray);
++        if ch == 0 || px.len() < (w as usize) * (h as usize) * ch || (!gray && ch < 3) {
++            return None;
++        }
++        let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
++        for c in px.chunks_exact(ch) {
++            if gray {
++                rgb.extend_from_slice(&[c[0], c[0], c[0]]);
++            } else {
++                rgb.extend_from_slice(&c[..3]);
++            }
++        }
++        let mut out = Vec::new();
++        jpeg_encoder::Encoder::new(&mut out, 85)
++            .encode(&rgb, u16::try_from(w).ok()?, u16::try_from(h).ok()?, jpeg_encoder::ColorType::Rgb)
++            .ok()?;
++        Some(out)
++    })
++    .ok()
++    .flatten()
++}
