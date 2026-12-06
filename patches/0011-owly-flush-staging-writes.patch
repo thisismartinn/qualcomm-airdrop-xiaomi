@@ -1,0 +1,17 @@
+diff --git a/crates/owly-airdrop/src/driver/staging.rs b/crates/owly-airdrop/src/driver/staging.rs
+--- a/crates/owly-airdrop/src/driver/staging.rs
++++ b/crates/owly-airdrop/src/driver/staging.rs
+@@ -79,7 +79,12 @@
+ 
+     pub async fn write(&mut self, data: &[u8]) -> io::Result<()> {
+         match &mut self.file {
+-            Some(file) => file.write_all(data).await,
++            Some(file) => {
++                file.write_all(data).await?;
++                // tokio::fs::File buffers up to ~2 MiB before touching disk; flush so the
++                // on-disk size tracks the transfer and the app can show real progress.
++                file.flush().await
++            }
+             None => Err(io::Error::other("no file open")),
+         }
+     }

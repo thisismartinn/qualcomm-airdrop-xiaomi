@@ -670,6 +670,9 @@ dispatch_ctl_line() {
   rc_file="$3"
   rc=0
   case "$req" in
+    logs\ --since\ [0-9]*)
+      "$CTL" logs --since "${req#logs --since }" > "$out_file" 2>&1 || rc=$?
+      ;;
     status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|watchdog|watchdog-probe|compat|restart|everyone)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
       ;;

@@ -361,7 +361,19 @@ radio_up() {
       [ -w "$PARAMS/awdl_phy" ]       && echo 0   > "$PARAMS/awdl_phy"         2>/dev/null || true
       [ -w "$PARAMS/awdl_rate_mbps" ] && echo 54  > "$PARAMS/awdl_rate_mbps"   2>/dev/null || true
     fi
-    echo 1 > "$PARAMS/awdl_enable" || { set_error "Failed writing awdl_enable=1 (check SELinux)"; return 1; }
+    if ! echo 1 > "$PARAMS/awdl_enable" 2>/dev/null; then
+      wifi_log "awdl_enable=1 failed (requested bw=$_want_bw); dmesg: $(dmesg 2>/dev/null | grep -i 'awdl\|wlan.*ssr\|subsystem' | tail -n 6 | tr '\n' '|')"
+      if [ "$_want_bw" = "80" ]; then
+        # VHT80 left the radio unhappy: park the opt-in flag, go back to 20 MHz and retry once.
+        mv -f "$CFG_DIR/try_vht80" "$CFG_DIR/try_vht80.failed" 2>/dev/null || rm -f "$CFG_DIR/try_vht80"
+        [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
+        [ -w "$PARAMS/awdl_bw" ] && echo 20 > "$PARAMS/awdl_bw" 2>/dev/null || true
+        _want_bw=20
+        wifi_log "VHT80 disabled after failure; retrying at 20 MHz"
+        sleep 1
+      fi
+      echo 1 > "$PARAMS/awdl_enable" 2>/dev/null || { set_error "Could not enable AWDL (driver/firmware in a bad state). Reboot the phone, or try: restart --full"; return 1; }
+    fi
     wifi_log "awdl enabled: $(sed -n 's/.*\(freq=[0-9]* bw=[0-9]*\).*/\1/p' "$PARAMS/awdl_status" 2>/dev/null | head -n 1) (requested bw=$_want_bw)"
   fi
 
