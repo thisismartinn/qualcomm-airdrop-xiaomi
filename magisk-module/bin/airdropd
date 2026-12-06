@@ -193,17 +193,6 @@ check_auto_off() {
       fi
     fi
 
-    # Never auto-off while an outgoing send is active; reset idle timer
-    if [ -f "$RUN_DIR/send.active" ]; then
-      spid="$(cat "$RUN_DIR/send.active" 2>/dev/null | tr -cd '0-9')"
-      if [ -n "$spid" ] && kill -0 "$spid" 2>/dev/null; then
-        discoverable_since="$NOW_SECS"
-        return 0
-      else
-        rm -f "$RUN_DIR/send.active" 2>/dev/null || true
-      fi
-    fi
-
     # "Everyone for N minutes" window: hard stop at the deadline (unless a transfer is running),
     # and no idle auto-off while the window is open.
     if [ -f "$EVERYONE_FILE" ]; then
@@ -214,14 +203,20 @@ check_auto_off() {
       fi
       # A running transfer may finish past the deadline, but only for a short grace period: a stale
       # "transfer active" flag must never keep the radio on after the Everyone window is over.
-      if [ "$_xfer_active" = "1" ] && [ $((NOW_SECS - ev_until)) -lt 120 ]; then
+      _busy="$_xfer_active"
+      if [ -f "$RUN_DIR/send.active" ]; then
+        _sp="$(cat "$RUN_DIR/send.active" 2>/dev/null | tr -cd '0-9')"
+        [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null && _busy=1
+      fi
+      if [ "$_busy" = "1" ] && [ $((NOW_SECS - ev_until)) -lt 120 ]; then
         if [ $(( (NOW_SECS - ev_until) % 30 )) -eq 0 ]; then
           echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window over; waiting for the active transfer"
         fi
         return 0
       fi
-      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended (transfer_active=${_xfer_active:-0}); running set-mode off"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended (busy=${_busy:-0}, ${NOW_SECS}>=${ev_until}); running set-mode off"
       _xfer_active=0
+      rm -f "$RUN_DIR/send.active" 2>/dev/null || true
       "$CTL" set-mode off >/dev/null 2>&1 || true
       rm -f "$EVERYONE_FILE"
       broadcast_state_changed
@@ -230,6 +225,17 @@ check_auto_off() {
       auto_off_rx_bytes=0
       last_prompt_key=""
       return 0
+    fi
+
+    # Never auto-off while an outgoing send is active; reset idle timer
+    if [ -f "$RUN_DIR/send.active" ]; then
+      spid="$(cat "$RUN_DIR/send.active" 2>/dev/null | tr -cd '0-9')"
+      if [ -n "$spid" ] && kill -0 "$spid" 2>/dev/null; then
+        discoverable_since="$NOW_SECS"
+        return 0
+      else
+        rm -f "$RUN_DIR/send.active" 2>/dev/null || true
+      fi
     fi
 
     elapsed=$((NOW_SECS - discoverable_since))
