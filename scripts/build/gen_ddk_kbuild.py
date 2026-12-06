@@ -169,8 +169,9 @@ def main():
     ap.add_argument("--variant", default="gki")
     ap.add_argument("--chipset", default="peach-v2")
     ap.add_argument("--wonder", action="store_true",
-                    help="build Google 'wondertap' (CONFIG_WONDER_SUPPORT=1 + wlan_hdd_wondertap.c). Off by default: "
-                         "Kleaf enables it only via --define CONFIG_WONDER_SUPPORT=y; stock status on nezha UNKNOWN")
+                    help="build Google 'wondertap' (CONFIG_WONDER_SUPPORT=1 + CONFIG_DRIVER_PASSTHRU_MODE=1 + wlan_hdd_wondertap.c).")
+    ap.add_argument("--wonder-inc", type=Path, default=None,
+                    help="extra include directory providing <wonder/wondertap.h>")
     ap.add_argument("--disable-panic-on-bug", action="store_true")
     ap.add_argument("--extra-cflag", action="append", default=[])
     ap.add_argument("--extra-src", action="append", default=[])
@@ -231,6 +232,9 @@ def main():
     if args.wonder:
         srcs.append("core/hdd/src/wlan_hdd_wondertap.c")
         args.extra_cflag.append("-DCONFIG_WONDER_SUPPORT=1")
+        args.extra_cflag.append("-DCONFIG_DRIVER_PASSTHRU_MODE=1")
+        if args.wonder_inc:
+            args.extra_cflag.append(f"-I{args.wonder_inc.resolve()}")
     srcs.extend(args.extra_src)
 
     # Deduplicate while preserving order

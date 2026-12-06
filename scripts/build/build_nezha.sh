@@ -205,9 +205,28 @@ stage_awdl() {
   done
 }
 
+stage_wonder() {
+  rm -rf "$WORK_DIR/wonder"; mkdir -p "$WORK_DIR/wonder"
+  git -C "$SRC/wlan" archive HEAD | tar -x -C "$WORK_DIR/wonder"
+  git -C "$WORK_DIR/wonder" init -q
+  for p in "$REPO_ROOT"/patches/nezha/wonder/*.patch; do
+    [[ -f "$p" ]] || continue
+    git -C "$WORK_DIR/wonder" apply --whitespace=nowarn "$p" || { echo "PATCH FAILED: $p"; exit 1; }
+  done
+  ln -sfn ../qca-wifi-host-cmn "$WORK_DIR/wonder/qcacld-3.0/cmn"
+  ln -sfn ../fw-api "$WORK_DIR/wonder/qcacld-3.0/api"
+  gen_and_make "$WORK_DIR/wonder" --wonder --wonder-inc "$REPO_ROOT/patches/nezha/wonder/include"
+  finish "$WORK_DIR/wonder" qca_cld3_peach_v2-wonder
+  for sym in wlan_hdd_wondertap_register_ops wonder_probe; do
+    strings "$OUT_DIR/qca_cld3_peach_v2-wonder.ko" | grep -q "$sym" \
+      || { echo "ERROR: $sym missing from qca_cld3_peach_v2-wonder.ko (DRIVER_PASSTHRU_MODE not active?)" >&2; exit 1; }
+  done
+}
+
 has fetch && stage_fetch
 has kernel && stage_kernel
 has platform && stage_platform
 has baseline && stage_baseline
 has awdl && stage_awdl
+has wonder && stage_wonder
 echo "=== DONE ==="; ls -l "$OUT_DIR"

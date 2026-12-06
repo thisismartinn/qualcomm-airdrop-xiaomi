@@ -1,0 +1,118 @@
+diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+index 1b9a4d3..d0ce99e 100644
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+@@ -1072,3 +1072,113 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+ 	hdd_release_rtnl_lock();
+ 	hdd_exit();
+ }
++
++/*
++ * Opt-in RAM-only Wondertap firmware feasibility probe (nezha-wonder-exp).
++ * Completely inert (0) until written via /sys/module/qca_cld3_peach_v2/parameters/wonder_probe:
++ *   1 = get_capabilities -> init (wondertap0 @ 5745 MHz 20 MHz) -> set_freq -> deinit
++ *   2 = get_capabilities -> init (keep wondertap0 alive for iw/ip inspection)
++ *   0 = deinit (tear down wondertap0 if active)
++ */
++static void *wonder_probe_handle;
++static int wonder_probe_last_rc = -ENODATA;
++static DEFINE_MUTEX(wonder_probe_lock);
++
++static int wonder_probe_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int cmd;
++	int rc = kstrtouint(val, 0, &cmd);
++	qdf_wondertap_capability_t caps;
++	qdf_wondertap_init_params_t ip;
++	qdf_wondertap_set_freq_params_t fp;
++	qdf_wondertap_deinit_params_t dp;
++	static const uint8_t probe_mac[ETH_ALEN] = {0x02, 0x17, 0xf2, 0x60, 0x00, 0x02};
++	static const uint8_t probe_bssid[ETH_ALEN] = {0x00, 0x17, 0xf2, 0x00, 0x00, 0x00};
++
++	(void)kp;
++	if (rc || cmd > 2)
++		return rc ? rc : -EINVAL;
++
++	mutex_lock(&wonder_probe_lock);
++	if (cmd == 0) {
++		if (wonder_probe_handle) {
++			qdf_mem_zero(&dp, sizeof(dp));
++			strscpy(dp.country_code, "US", sizeof(dp.country_code));
++			rtnl_lock();
++			wlan_hdd_wondertap_deinit(wonder_probe_handle, &dp);
++			rtnl_unlock();
++			wonder_probe_handle = NULL;
++			pr_info("WONDER_PROBE: deinit done\n");
++		}
++		wonder_probe_last_rc = 0;
++		mutex_unlock(&wonder_probe_lock);
++		return 0;
++	}
++
++	if (wonder_probe_handle) {
++		pr_warn("WONDER_PROBE: already active; write 0 to deinit first\n");
++		mutex_unlock(&wonder_probe_lock);
++		return -EBUSY;
++	}
++
++	qdf_mem_zero(&caps, sizeof(caps));
++	rc = wlan_hdd_wondertap_get_capabilities(NULL, &caps);
++	pr_info("WONDER_PROBE: get_capabilities rc=%d raw=0x%x dyn_freq=%u fixed_rate=%u filter=%u sta_coex=%u\n",
++		rc, caps.raw_bits, caps.bits.dynamic_freq,
++		caps.bits.dynamic_fixed_tx_rate, caps.bits.frame_type_filter,
++		caps.bits.sta_coexist);
++
++	qdf_mem_zero(&ip, sizeof(ip));
++	ip.channel.freq = 5745;
++	ip.channel.bandwidth = WONDERTAP_RATE_BW_20;
++	ip.tx_rate.preamble = WONDERTAP_RATE_PREAMBLE_VHT;
++	ip.tx_rate.bw = WONDERTAP_RATE_BW_20;
++	ip.tx_rate.gi = WONDERTAP_RATE_GI_DEFAULT;
++	ip.tx_rate.nss = 2;
++	ip.tx_rate.mcs = 7;
++	memcpy(ip.mac_addr, probe_mac, ETH_ALEN);
++	memcpy(ip.bssid, probe_bssid, ETH_ALEN);
++	ip.mgmt_retry_limit = 3;
++	ip.data_retry_limit = 3;
++	strscpy(ip.country_code, "US", sizeof(ip.country_code));
++
++	rtnl_lock();
++	rc = wlan_hdd_wondertap_init(&wonder_probe_handle, &ip);
++	rtnl_unlock();
++	wonder_probe_last_rc = rc;
++	pr_info("WONDER_PROBE: init(5745/20MHz) rc=%d handle=%p\n",
++		rc, wonder_probe_handle);
++
++	if (!rc && cmd == 1) {
++		qdf_mem_zero(&fp, sizeof(fp));
++		fp.freq = 5745;
++		fp.bandwidth = WONDERTAP_RATE_BW_20;
++		rc = wlan_hdd_wondertap_set_freq(wonder_probe_handle, &fp);
++		pr_info("WONDER_PROBE: set_freq(5745/20MHz) rc=%d\n", rc);
++
++		qdf_mem_zero(&dp, sizeof(dp));
++		strscpy(dp.country_code, "US", sizeof(dp.country_code));
++		rtnl_lock();
++		wlan_hdd_wondertap_deinit(wonder_probe_handle, &dp);
++		rtnl_unlock();
++		wonder_probe_handle = NULL;
++		pr_info("WONDER_PROBE: deinit done\n");
++	}
++
++	mutex_unlock(&wonder_probe_lock);
++	return rc;
++}
++
++static int wonder_probe_get(char *buf, const struct kernel_param *kp)
++{
++	(void)kp;
++	return scnprintf(buf, 64, "active=%d last_rc=%d\n",
++			 wonder_probe_handle ? 1 : 0, wonder_probe_last_rc);
++}
++
++static const struct kernel_param_ops wonder_probe_ops = {
++	.set = wonder_probe_set,
++	.get = wonder_probe_get,
++};
++module_param_cb(wonder_probe, &wonder_probe_ops, NULL, 0644);
++MODULE_PARM_DESC(wonder_probe, "Wondertap probe: 1=init+set_freq+deinit, 2=init(keep), 0=deinit");
