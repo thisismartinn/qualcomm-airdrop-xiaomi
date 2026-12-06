@@ -65,6 +65,7 @@ class AirDropTransferService : Service() {
         private const val EXTRA_URL = "url"
         private const val EXTRA_STAGING_DIR = "staging_dir"
         private const val EXTRA_THUMB = "thumb_path"
+        private const val EXTRA_CONVERT_MOTION_PHOTOS = "convert_motion_photos"
 
         fun startSend(
             context: Context,
@@ -72,9 +73,11 @@ class AirDropTransferService : Service() {
             filePaths: List<String>,
             stagingDir: File?,
             thumbPath: String? = null,
+            convertMotionPhotos: Boolean? = null,
         ) {
             val intent = buildBaseIntent(context, peer, stagingDir).apply {
                 thumbPath?.let { putExtra(EXTRA_THUMB, it) }
+                convertMotionPhotos?.let { putExtra(EXTRA_CONVERT_MOTION_PHOTOS, it) }
                 putStringArrayListExtra(EXTRA_FILE_PATHS, ArrayList(filePaths))
             }
             context.startForegroundService(intent)
@@ -225,11 +228,29 @@ class AirDropTransferService : Service() {
                 delay(500)
             }
         }
+        val convertOverride: Boolean? = if (intent.hasExtra(EXTRA_CONVERT_MOTION_PHOTOS)) {
+            intent.getBooleanExtra(EXTRA_CONVERT_MOTION_PHOTOS, true)
+        } else {
+            null
+        }
         scope.launch {
-            val result = when {
-                filePaths != null -> AirDropController.sendFiles(peer, filePaths, intent.getStringExtra(EXTRA_THUMB))
-                url != null -> AirDropController.sendUrl(peer, url)
-                else -> SendResult(false, "No payload")
+            var liveTempDir: File? = null
+            val result = try {
+                when {
+                    filePaths != null -> {
+                        val prep = LivePhotoEncoder.prepareOutgoingPaths(
+                            this@AirDropTransferService,
+                            filePaths,
+                            convertOverride,
+                        )
+                        liveTempDir = prep.tempDir
+                        AirDropController.sendFiles(peer, prep.paths, intent.getStringExtra(EXTRA_THUMB))
+                    }
+                    url != null -> AirDropController.sendUrl(peer, url)
+                    else -> SendResult(false, "No payload")
+                }
+            } finally {
+                runCatching { liveTempDir?.deleteRecursively() }
             }
 
             poller.cancel()

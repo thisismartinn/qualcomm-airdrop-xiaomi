@@ -109,12 +109,12 @@ class ShareActivity : ComponentActivity() {
                 ShareSheetScreen(
                     payload = payload,
                     stageFiles = { uris -> stageContentUris(uris) },
-                    onHandOffToService = { peer, filePaths, url, thumbPath ->
+                    onHandOffToService = { peer, filePaths, url, thumbPath, convertMotionPhotos ->
                         transferHandedOff = true
                         val dir = stagingDir   // service takes ownership
                         stagingDir = null
                         if (filePaths != null) {
-                            AirDropTransferService.startSend(this, peer, filePaths, dir, thumbPath)
+                            AirDropTransferService.startSend(this, peer, filePaths, dir, thumbPath, convertMotionPhotos)
                         } else if (url != null) {
                             AirDropTransferService.startSendUrl(this, peer, url, dir, thumbPath)
                         }
@@ -249,7 +249,13 @@ class ShareActivity : ComponentActivity() {
 private fun ShareSheetScreen(
     payload: SharePayload,
     stageFiles: suspend (List<Uri>) -> List<String>,
-    onHandOffToService: (peer: AirDropPeer, filePaths: List<String>?, url: String?, thumbPath: String?) -> Unit,
+    onHandOffToService: (
+        peer: AirDropPeer,
+        filePaths: List<String>?,
+        url: String?,
+        thumbPath: String?,
+        convertMotionPhotos: Boolean?,
+    ) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -262,6 +268,16 @@ private fun ShareSheetScreen(
     var peerStates by remember { mutableStateOf<Map<String, PeerState>>(emptyMap()) }
     var transferStarted by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
+    var motionPhotoCount by remember { mutableIntStateOf(0) }
+    var sendAsLivePhoto by remember { mutableStateOf(LivePhotoEncoder.isEnabled(context)) }
+
+    LaunchedEffect(payload) {
+        if (payload is SharePayload.Files) {
+            motionPhotoCount = withContext(Dispatchers.IO) {
+                LivePhotoEncoder.countMotionPhotos(context, payload.uris)
+            }
+        }
+    }
 
     fun scanPeers() {
         scope.launch {
@@ -351,6 +367,48 @@ private fun ShareSheetScreen(
 
                 ShareHeader(payload = payload, onDismiss = onDismiss)
 
+                if (motionPhotoCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        onClick = { sendAsLivePhoto = !sendAsLivePhoto },
+                        shape = RoundedCornerShape(18.dp),
+                        color = cs.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MotionPhotosOn,
+                                    contentDescription = null,
+                                    tint = if (sendAsLivePhoto) cs.primary else cs.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (motionPhotoCount == 1) {
+                                        "Send as Live Photo"
+                                    } else {
+                                        "Send $motionPhotoCount as Live Photos"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurface,
+                                )
+                            }
+                            Switch(
+                                checked = sendAsLivePhoto,
+                                onCheckedChange = { sendAsLivePhoto = it },
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(16.dp))
 
                 Row(
@@ -406,7 +464,8 @@ private fun ShareSheetScreen(
                                             SharePayload.Empty -> { filePaths = null; url = null }
                                         }
                                         val thumbPath = withContext(Dispatchers.IO) { makeThumbFile(context, payload) }
-                                        onHandOffToService(peer, filePaths, url, thumbPath)
+                                        val liveOpt = if (motionPhotoCount > 0) sendAsLivePhoto else null
+                                        onHandOffToService(peer, filePaths, url, thumbPath, liveOpt)
                                         transferStarted = true
                                     }
                                 },

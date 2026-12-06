@@ -208,13 +208,30 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
     ) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                var finalPath = savedPath
+                var finalDir = dir
+                var finalFile = file
+                if (promoted && finalPath.isNotBlank() && MotionPhotoConverter.isEnabled(appCtx)) {
+                    val converted = runCatching {
+                        MotionPhotoConverter.convertReceived(appCtx, listOf(finalPath), "")
+                    }.onFailure {
+                        Log.w(TAG, "Live Photo conversion failed for $finalPath", it)
+                    }.getOrNull()
+                    val first = converted?.finalPaths?.firstOrNull()
+                    if (!first.isNullOrBlank()) {
+                        finalPath = first
+                        finalDir = java.io.File(first).parent ?: finalDir
+                        finalFile = java.io.File(first).name
+                        Log.i(TAG, "Live Photo converted to Motion Photo: $finalPath")
+                    }
+                }
                 var preview = AirDropThumb.load(thumbPath)
-                if (preview == null && savedPath.isNotBlank() && AirDropThumb.isImageName(savedPath)) {
+                if (preview == null && finalPath.isNotBlank() && AirDropThumb.isImageName(finalPath)) {
                     val tmp = java.io.File(appCtx.cacheDir, "rx-preview.bin")
-                    if (AirDropController.copyForPreview(savedPath, tmp)) preview = AirDropThumb.load(tmp.absolutePath, 768)
+                    if (AirDropController.copyForPreview(finalPath, tmp)) preview = AirDropThumb.load(tmp.absolutePath, 768)
                     tmp.delete()
                 }
-                AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir, preview, savedPath, thumbPath, promoted)
+                AirDropLiveAlert.showDone(appCtx, sender, finalFile, detail, finalDir, preview, finalPath, thumbPath, promoted)
             } finally {
                 pending.finish()
             }

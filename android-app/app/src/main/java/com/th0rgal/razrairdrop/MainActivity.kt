@@ -944,6 +944,61 @@ private fun AirDropSettingsScreen(
                             )
                         }
 
+                        // Bidirectional Live Photo ↔ Xiaomi Motion Photo toggles
+                        var convertLiveIn by remember { mutableStateOf(MotionPhotoConverter.isEnabled(context)) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Convert incoming Live Photos",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Save received iPhone Live Photos as Xiaomi Motion Photos with audio",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = convertLiveIn,
+                                onCheckedChange = {
+                                    convertLiveIn = it
+                                    MotionPhotoConverter.setEnabled(context, it)
+                                },
+                            )
+                        }
+
+                        var sendLiveOut by remember { mutableStateOf(LivePhotoEncoder.isEnabled(context)) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Send Motion Photos as Live Photos",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Package outgoing Motion Photos as Apple Live Photos for iPhone & Mac",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = sendLiveOut,
+                                onCheckedChange = {
+                                    sendLiveOut = it
+                                    LivePhotoEncoder.setEnabled(context, it)
+                                },
+                            )
+                        }
+
                         if (configDirty) {
                             Button(
                                 onClick = {

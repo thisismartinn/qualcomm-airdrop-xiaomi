@@ -1,0 +1,198 @@
+diff --git a/crates/owly-airdrop/src/proto/archive/extract.rs b/crates/owly-airdrop/src/proto/archive/extract.rs
+index 81e5b09..e0dc8bf 100644
+--- a/crates/owly-airdrop/src/proto/archive/extract.rs
++++ b/crates/owly-airdrop/src/proto/archive/extract.rs
+@@ -192,6 +192,7 @@ pub struct Rules {
+     allowed: Vec<Allowed>,
+     limits: Limits,
+     seen: HashSet<RelPath>,
++    seen_linked_inos: HashSet<u32>,
+     destinations: HashSet<RelPath>,
+     entries: u32,
+     total: u64,
+@@ -203,6 +204,7 @@ impl Rules {
+             allowed,
+             limits,
+             seen: HashSet::new(),
++            seen_linked_inos: HashSet::new(),
+             destinations: HashSet::new(),
+             entries: 0,
+             total: 0,
+@@ -222,32 +224,59 @@ impl Rules {
+         }
+         let path = RelPath::parse(&entry.name)?;
+         let unsupported = || Error::Unsupported(entry.name.clone());
+-        // SEC-1: plain files and directories only. A file with other links is
+-        // a hard link, whose data may be in another entry.
+-        if !(entry.is_file() && entry.nlink <= 1 || entry.is_dir() && entry.size == 0) {
+-            return Err(unsupported());
+-        }
+         let listed = self
+             .allowed
+             .iter()
+             .any(|a| path == a.path && a.is_directory == entry.is_dir());
+-        let wrapped_item = self
+-            .allowed
+-            .iter()
+-            .any(|a| a.path.components().len() == 2 && path == a.path && a.is_directory == entry.is_dir());
++        // AppleDouble (`._*`) sidecars for directories (such as `./._IMG_1234.pvt`
++        // emitted by iOS Live Photo transfers) often carry the directory's mode or
++        // link count alongside nonzero AppleDouble metadata bytes. Since sidecars
++        // are never written to disk (Item::Skip), validate limits and skip them
++        // before the strict file/directory mode check.
++        if !listed && self.is_sidecar(&path) {
++            let ftype = entry.mode & 0o170000;
++            if ftype != 0 && !entry.is_file() && !entry.is_dir() {
++                return Err(unsupported());
++            }
++            if !self.seen.insert(path) {
++                return Err(Error::Duplicate(entry.name.clone()));
++            }
++            self.total = self.total.saturating_add(entry.size);
++            if self.total > self.limits.max_total {
++                return Err(Error::TooLarge);
++            }
++            return Ok(Item::Skip);
++        }
+         let inside_wrapped_dir = self.allowed.iter().any(|a| {
+             a.is_directory
+                 && a.path.components().len() == 2
+                 && path.starts_with(&a.path)
+                 && path != a.path
+         });
++        let inside_bundle = self.is_inside_directory(&path) || inside_wrapped_dir;
++        let file_ok = entry.is_file()
++            && (entry.nlink <= 1
++                || (inside_bundle
++                    && entry.size > 0
++                    && self.seen_linked_inos.insert(entry.ino)));
++        // SEC-1: plain files and directories only. A file with other links is
++        // a hard link, whose data may be in another entry (except standalone
++        // photo-library files inside an offered directory bundle that carry
++        // their full bytes and a unique inode in the archive).
++        if !(file_ok || entry.is_dir() && entry.size == 0) {
++            return Err(unsupported());
++        }
++        let wrapped_item = self
++            .allowed
++            .iter()
++            .any(|a| a.path.components().len() == 2 && path == a.path && a.is_directory == entry.is_dir());
+         let wrapper = !listed
+             && entry.is_dir()
+             && self.allowed.iter().any(|a| {
+                 a.path.components().len() == 2
+                     && a.path.parent().as_ref() == Some(&path)
+             });
+-        let item = if wrapper || !listed && entry.is_file() && self.is_sidecar(&path) {
++        let item = if wrapper {
+             Item::Skip
+         } else if wrapped_item {
+             let dest = RelPath::file_name(path.last())?;
+@@ -557,4 +586,36 @@ mod tests {
+         assert_eq!(collision_name("README", 2), "README (2)");
+         assert_eq!(collision_name(".bashrc", 1), ".bashrc (1)");
+     }
++
++    #[test]
++    fn skips_appledouble_directory_sidecars_and_allows_bundle_photo_nlink() {
++        let mut r = rules(&[("IMG_2715.pvt", true)]);
++        let mut dir_sidecar = entry("./._IMG_2715.pvt", MODE_DIR | 0o755, 212);
++        dir_sidecar.nlink = 2;
++        assert_eq!(r.check(&dir_sidecar), Ok(Item::Skip));
++
++        assert_eq!(
++            r.check(&entry("./IMG_2715.pvt", MODE_DIR | 0o755, 0)),
++            Ok(Item::Dir(RelPath::parse("IMG_2715.pvt").unwrap()))
++        );
++        let mut img = entry("./IMG_2715.pvt/IMG_2715.HEIC", MODE_FILE | 0o644, 300);
++        img.nlink = 2;
++        img.ino = 101;
++        assert_eq!(
++            r.check(&img),
++            Ok(Item::File(RelPath::parse("IMG_2715.pvt/IMG_2715.HEIC").unwrap()))
++        );
++        let mut mov = entry("./IMG_2715.pvt/IMG_2715.MOV", MODE_FILE | 0o644, 300);
++        mov.nlink = 2;
++        mov.ino = 102;
++        assert_eq!(
++            r.check(&mov),
++            Ok(Item::File(RelPath::parse("IMG_2715.pvt/IMG_2715.MOV").unwrap()))
++        );
++        // Intra-archive duplicate inode hardlink is still refused.
++        let mut dup_hard = entry("./IMG_2715.pvt/dup.MOV", MODE_FILE | 0o644, 10);
++        dup_hard.nlink = 2;
++        dup_hard.ino = 102;
++        assert!(matches!(r.check(&dup_hard), Err(Error::Unsupported(_))));
++    }
+ }
+diff --git a/crates/owly-airdrop/src/proto/messages.rs b/crates/owly-airdrop/src/proto/messages.rs
+index 3832bfb..90e4fbe 100644
+--- a/crates/owly-airdrop/src/proto/messages.rs
++++ b/crates/owly-airdrop/src/proto/messages.rs
+@@ -98,6 +98,7 @@ impl DiscoverRequest {
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct DiscoverResponse {
+     pub status_code: Option<i64>,
++    pub is_airdropable: Option<bool>,
+     /// Present exactly when the sender may list this receiver (DISC-1).
+     pub receiver_computer_name: Option<String>,
+     pub receiver_model_name: Option<String>,
+@@ -111,6 +112,7 @@ impl DiscoverResponse {
+         let d = dict(value)?;
+         Ok(DiscoverResponse {
+             status_code: d.get("StatusCode").and_then(Value::as_integer),
++            is_airdropable: d.get("IsAirDropable").and_then(Value::as_bool),
+             receiver_computer_name: string(d, "ReceiverComputerName")?,
+             receiver_model_name: string(d, "ReceiverModelName")?,
+             receiver_media_capabilities: data(d, "ReceiverMediaCapabilities")?,
+@@ -121,6 +123,7 @@ impl DiscoverResponse {
+     pub fn to_plist(&self) -> Value {
+         let mut d = Dict::new();
+         insert_opt(&mut d, "StatusCode", self.status_code.map(Value::Integer));
++        insert_opt(&mut d, "IsAirDropable", self.is_airdropable.map(Value::Bool));
+         insert_opt(
+             &mut d,
+             "ReceiverComputerName",
+diff --git a/crates/owly-airdrop/src/proto/receiver.rs b/crates/owly-airdrop/src/proto/receiver.rs
+index 876652f..7600f07 100644
+--- a/crates/owly-airdrop/src/proto/receiver.rs
++++ b/crates/owly-airdrop/src/proto/receiver.rs
+@@ -506,6 +506,7 @@ impl Connection {
+         // Everyone mode: every sender may see this receiver (ID-4).
+         let response = DiscoverResponse {
+             status_code: Some(STATUS_EVERYONE),
++            is_airdropable: Some(true),
+             receiver_computer_name: Some(self.config.computer_name.clone()),
+             receiver_model_name: Some(self.config.model_name.clone()),
+             receiver_media_capabilities: Some(self.config.media_capabilities.clone()),
+diff --git a/crates/owly-airdrop/src/proto/sender.rs b/crates/owly-airdrop/src/proto/sender.rs
+index 34b4014..210eb16 100644
+--- a/crates/owly-airdrop/src/proto/sender.rs
++++ b/crates/owly-airdrop/src/proto/sender.rs
+@@ -154,6 +154,13 @@ pub fn upload_head(transfer_id: &str, compressor: Compressor, len: u64) -> Vec<u
+ /// when unknown.
+ pub fn uti(name: &str, is_directory: bool) -> &'static str {
+     if is_directory {
++        let lower = name.to_ascii_lowercase();
++        if lower.ends_with(".pvt") {
++            return "com.apple.private.live-photo-bundle";
++        }
++        if lower.ends_with(".photosasset") {
++            return "com.apple.photos.asset-bundle";
++        }
+         return "public.folder";
+     }
+     let ext = name
+@@ -556,4 +563,12 @@ mod tests {
+         let r = reader.receive(&bytes[bytes.len() - 1..]).unwrap().unwrap();
+         assert_eq!((r.status, r.body.as_slice()), (200, &b"abc"[..]));
+     }
++
++    #[test]
++    fn live_photo_bundle_directories_use_apple_uti() {
++        assert_eq!(uti("IMG_1234.pvt", true), "com.apple.private.live-photo-bundle");
++        assert_eq!(uti("IMG_1234.PVT", true), "com.apple.private.live-photo-bundle");
++        assert_eq!(uti("IMG_1234.photosasset", true), "com.apple.photos.asset-bundle");
++        assert_eq!(uti("Vacation", true), "public.folder");
++    }
+ }
