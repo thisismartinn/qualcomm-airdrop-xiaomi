@@ -271,10 +271,51 @@ wifi_log() {
   printf '%s [airdropctl] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
 }
 
+# True when the cached scan results hold a 5 GHz AP of SSID $1 that is strong enough to be worth
+# joining (iw prints blocks of "BSS ..", "freq: ..", "signal: .. dBm", "SSID: ..").
+wifi_has_5ghz_ap() {
+  iw dev wlan0 scan dump 2>/dev/null | awk -v want="$1" '
+    /^BSS / { f = 0; sg = -200; ss = "" }
+    /^[[:space:]]*freq:/ { f = $2 + 0 }
+    /^[[:space:]]*signal:/ { sg = $2 + 0 }
+    /^[[:space:]]*SSID:/ { sub(/^[[:space:]]*SSID: /, ""); ss = $0 }
+    f > 3000 && sg > -78 && ss == want { found = 1 }
+    END { exit found ? 0 : 1 }'
+}
+
+# After AirDrop, Wi-Fi often rejoins the router's 2.4 GHz band (weaker) and stays there. If we had
+# been on 5 GHz and a good 5 GHz AP of the same network is visible, bounce Wi-Fi once so the
+# framework picks the best AP from fresh scan results. Skipped if AirDrop is on again.
+wifi_steer_back() {
+  _saved_f="$1"; _saved_ssid="$2"
+  [ -n "$_saved_f" ] && [ "$_saved_f" -gt 3000 ] 2>/dev/null && [ -n "$_saved_ssid" ] || return 0
+  sleep 7
+  is_awdl_enabled && return 0
+  [ -f "$WIFI_FLAG" ] && return 0
+  _cur_f="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+  [ -n "$_cur_f" ] && [ "$_cur_f" -lt 3000 ] 2>/dev/null || return 0
+  if [ -n "$(find "$RUN_DIR/wifi.steered" -mmin -1 2>/dev/null)" ]; then return 0; fi
+  : > "$RUN_DIR/wifi.steered" 2>/dev/null || true
+  if wifi_has_5ghz_ap "$_saved_ssid"; then
+    wifi_log "Wi-Fi came back on 2.4 GHz ($_cur_f MHz) but a 5 GHz AP of '$_saved_ssid' is in range; re-joining once"
+    run_to 10 svc wifi disable >/dev/null 2>&1 || true
+    sleep 2
+    run_to 10 svc wifi enable >/dev/null 2>&1 || true
+    sleep 8
+    wifi_log "Wi-Fi after re-join: $(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1 MHz/p' | head -n1)"
+  else
+    wifi_log "Wi-Fi is on 2.4 GHz ($_cur_f MHz); no strong 5 GHz AP of '$_saved_ssid' seen, leaving it"
+  fi
+}
+
 wifi_suspend() {
   # Turn Wi-Fi off for the duration of AirDrop; remember it so we can restore later
   # (the flag lives in /data/adb so it survives a crash/reboot and boot can restore).
-  [ -f "$WIFI_FLAG" ] || : > "$WIFI_FLAG" 2>/dev/null || true
+  # The flag holds "<freq>|<ssid>" of the connection we are about to drop.
+  _link="$(iw dev wlan0 link 2>/dev/null)"
+  _sf="$(printf '%s\n' "$_link" | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+  _ss="$(printf '%s\n' "$_link" | sed -n 's/^[[:space:]]*SSID: //p' | head -n1)"
+  [ -f "$WIFI_FLAG" ] || printf '%s|%s\n' "$_sf" "$_ss" > "$WIFI_FLAG" 2>/dev/null || true
   wifi_log "suspending Wi-Fi for AirDrop: $1"
   run_to 10 svc wifi disable >/dev/null 2>&1 || wifi_log "svc wifi disable did not return in 10s"
   i=0
@@ -288,9 +329,12 @@ wifi_suspend() {
 
 wifi_restore() {
   [ -f "$WIFI_FLAG" ] || return 0
+  _saved="$(head -n 1 "$WIFI_FLAG" 2>/dev/null)"
   rm -f "$WIFI_FLAG"
   wifi_log "restoring Wi-Fi"
   run_to 10 svc wifi enable >/dev/null 2>&1 || wifi_log "svc wifi enable did not return in 10s"
+  # Check which band we landed on, off the critical path.
+  ( wifi_steer_back "${_saved%%|*}" "${_saved#*|}" ) >/dev/null 2>&1 </dev/null &
 }
 
 radio_up() {
