@@ -1,113 +1,109 @@
-# qualcomm-airdrop
+# qualcomm-airdrop-xiaomi (`nezha`)
 
-**Native Apple AirDrop (AWDL) on rooted Qualcomm Android phones — stock Wi-Fi firmware, zero `/boot` or `/vendor` modifications, SELinux Enforcing, regular Wi-Fi stays connected.**
-
-![iPhone AirDropping to Motorola SM8750 reference device](docs/assets/airdrop-demo.jpg)
-
-- **Qualcomm `qcacld-3.0` chips** (FastConnect 6900 / 7800 / 7900) — full bidirectional send & receive with iPhone and Mac.
-- **Root required** (Magisk / KernelSU) — patched `.ko` is loaded strictly in RAM from `/data`; a reboot always restores stock Wi-Fi.
-- **Tested today on** an SM8750 **reference device** (SM8750 / WCN7851 `peach_v2`, Android 15) against iPhone Air, iPhone 13 mini, and Apple-silicon MacBook Air.
+**Native bidirectional Apple AirDrop (AWDL) for the rooted Xiaomi 17 Ultra (`nezha`) — stock Wi-Fi firmware, zero `/boot`, `/vendor`, or `/vendor_dlkm` modifications, SELinux Enforcing, regular Wi-Fi stays connected.**
 
 ---
 
-## Will it work on my phone?
+## Supported Device
 
-| Device | SoC / Wi-Fi Chip | OS / Kernel | Status | Notes |
-|---|---|---|---|---|
-| **Motorola SM8750 reference device** (`leap_geuw`) | SM8750 / WCN7851 (`peach_v2`) | Android 15 (`6.6.46`) | ✅ Working | [Prebuilt v1.0.0 release](../../releases) |
-| **Xiaomi 17 Ultra** (`nezha`) | SM8850 / WCN7851 (`peach_v2`) | HyperOS 4 / Android 16 (`6.12.69`) | ✅ Working | Bidirectional AirDrop verified on `nezha-port` (`nezha-b36ebd3-13`, 5 GHz `wlan0` + Ch 6 `awdlmon0` DBS) — see [`docs/NEZHA.md`](docs/NEZHA.md) |
-| *Your Qualcomm phone* | *WCN6855 / WCN7850 / WCN7851 (`qcacld-3.0`)* | *Android 13–16* | 🧪 Untested | **Run Gate 0 below & PR your device!** |
+| Field | Value |
+|---|---|
+| **Device** | Xiaomi 17 Ultra (`nezha`, model `25128PNA1C`) |
+| **SoC / Wi-Fi** | Qualcomm SM8850 (`canoe`) / WCN7851 (`peach_v2`, stock `qcacld-3.0` `5.2.1.146N`) |
+| **OS / Kernel** | HyperOS `OS4.0.7.0.XPACNXM` (Android 17, kernel `6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k`) |
+| **Root** | KernelSU (RAM-only `.ko` loaded from `/data/adb/modules/razr-airdrop`; a reboot always restores stock Wi-Fi) |
+| **Status** | ✅ Daily-driver verified against iPhone & MacBook Pro |
 
-### 2-Minute Gate 0 Quickstart (Firmware Feasibility Check)
+---
 
-Before compiling anything, verify over `adb` (root) that your phone runs `qcacld-3.0` and whether its stock firmware accepts Apple `00:17:f2` Action frames, unassociated `0x0088` QoS Data, and `WMI_VDEV_ADD_MAC_ADDR_TO_RX_FILTER_CMDID` hardware ACKs:
+## Verified Capabilities
+
+- **Bidirectional AirDrop (iPhone & Mac):**
+  - **Phone → iPhone:** ~950 KB/s on 5 GHz Ch 149 (`awdl_phy=3`, VHT MCS 7 2×2, `bw=20`, `awdl_amsdu=2`, `awdl_tx_window=4`), `0` TX drops, `0` retries, `0` SSR.
+  - **Phone → MacBook Pro:** Full discovery and transfer (`0` drops).
+  - **iPhone / Mac → Phone:** Single and multi-file transfers (including wrapped directory bundles), decoded JPEG 2000 offer thumbnails, real-time receive progress, and automatic routing of photos/videos into `/sdcard/DCIM/AirDrop` (Gallery) and other files into `/sdcard/Download/AirDrop`.
+- **Android Companion App & Quick Settings Tile:**
+  - BLE Continuity (`0x004C` type `0x05`) wake, **Everyone for 10 minutes** auto-off timer, Android Share Sheet target, and live transfer notifications.
+- **Strictly RAM-only & ABI-verified:**
+  - Every build checks `modversions` CRCs (`0` mismatches) and kernel struct layouts against the stock `qca_cld3_peach_v2.ko` before loading. `/vendor`, `/vendor_dlkm`, and `/boot` are never touched.
+
+---
+
+## Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│  Android App      : BLE Continuity wake · QS Tile · Share Sheet · Alerts   │
+├────────────────────────────────────────────────────────────────────────────┤
+│  owly + airdropd  : AWDL TAP (awdl0) · mDNS · HTTPS/TLS :8771 · routing    │
+├────────────────────────────────────────────────────────────────────────────┤
+│  qcacld-3.0 (.ko) : awdlndi0 + awdlmon0 · raw 00:17:f2 / QoS Data TX       │
+│                     + WMI HW RX MAC filter (ACK) + A-MSDU / TX window      │
+├────────────────────────────────────────────────────────────────────────────┤
+│  Stock WCN7851 FW : Unmodified; wlan0 DBS stays connected                  │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Key Patches
+- [`patches/nezha/`](patches/nezha/) — SM8850 / `nezha` `qcacld-3.0` (`5.2.1.146N`) + `qca-wifi-host-cmn` patches: concurrent NDI + monitor vdevs, raw AWDL TX bypass, HW ACK RX filter, `atomic_t awdl_fw_inflight` TX window + auto-gated A-MSDU (`0009`), and TX heartbeat diagnostics.
+- [`patches/0003`–`0016`](patches/) — `omdrop-owl` (`owly`) static `aarch64-musl` build, Android standalone mode, periodic mDNS re-announce, two-stream HT/VHT advertisement, JPEG 2000 thumbnails, stable Ch 149 schedule & Mac discovery fixes, and multi-file `/Ask` bundle handling.
+
+---
+
+## Install
+
+1. Download the latest `nezha` KernelSU module zip (`razr-airdrop-magisk-*.zip`) and companion APK (`razr-airdrop.apk`) from [Releases](../../releases) (verify `SHA256SUMS`).
+2. Flash the zip in **KernelSU** and reboot.
+3. Install `razr-airdrop.apk`, grant root + Nearby Devices / Bluetooth / Notifications permissions, and add the **AirDrop** Quick Settings tile.
+4. *(Optional CLI via root)*:
+   ```sh
+   airdropctl status
+   airdropctl everyone 10
+   airdropctl browse 8
+   airdropctl send --to "iPhone" /sdcard/DCIM/Camera/photo.jpg
+   ```
+
+> [!NOTE]
+> The kernel module (`qca_cld3_peach_v2-awdl.ko`) is compiled against `6.12.69-android16-6` / `OS4.0.7.0.XPACNXM` and will refuse to load if a system OTA changes the kernel ABI. Rebuild after any HyperOS kernel update.
+
+---
+
+## Build from Source
 
 ```sh
-# 1. Read-only recon: confirms qcacld-3.0 module, /proc/config.gz, NDI/DBS & firmware capabilities
-./scripts/gate0/device_recon.sh
+# 1. Build 6.12.69 reference kernel + nezha qca_cld3_peach_v2-awdl.ko
+scripts/build/build_nezha.sh
 
-# 2. Push the safe nl80211 probe (never calls NEW_INTERFACE) and test raw AWDL frames
-adb push scripts/gate0/nl80211_safe_probe.py /data/local/tmp/
-adb shell 'su -c "python3 /data/local/tmp/nl80211_safe_probe.py --mode list"'
-adb shell 'su -c "python3 /data/local/tmp/nl80211_safe_probe.py --iface wlan0 --mode action --freqs 5220,5745,2437 --count 10"'
-adb shell 'su -c "python3 /data/local/tmp/nl80211_safe_probe.py --iface wlan0 --mode data   --freqs 5220,5745,2437 --count 10"'
-```
+# 2. Verify 0 modversion CRC mismatches against stock module
+scripts/nezha/check_vs_stock.sh out/qca_cld3_peach_v2-awdl.abi.json
 
-*(Note: stock `qcacld-3.0` often blocks `00:17:f2` in host `cfg80211_mgmt_tx` — our kernel patch bypasses the host check and routes TX through the NDI self-peer with `WMI_VDEV_ADD_MAC_ADDR_TO_RX_FILTER_CMDID` armed for hardware 802.11 ACKs. See [`docs/AWDL-SPEC.md`](docs/AWDL-SPEC.md) for the exact Gate 0 criteria.)*
-
----
-
-## How it works
-
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  Android App  : BLE Continuity 0x004C (type 0x05) wake + QS Tile + Share │
-├──────────────────────────────────────────────────────────────────────────┤
-│  owly + airdropd/ctl : AWDL TAP (awdl0) + mDNS + HTTPS/TLS server :8771  │
-├──────────────────────────────────────────────────────────────────────────┤
-│  RAM-only qcacld-3.0 patches : awdlndi0 + awdlmon0 + raw TX bypass       │
-│                                + HW RX MAC filter (WMI ACK)              │
-├──────────────────────────────────────────────────────────────────────────┤
-│  Stock Qualcomm Wi-Fi FW (unmodified) : wlan0 DBS stays connected        │
-└──────────────────────────────────────────────────────────────────────────┘
-```
-
-Inspect the kernel diffs directly:
-- [`patches/0001-qcacld-3.0-sm8750-concurrent-awdl.patch`](patches/0001-qcacld-3.0-sm8750-concurrent-awdl.patch) — concurrent NDI + monitor vdevs, raw `00:17:f2` Action + `0x0088` QoS Data TX bypass, `WMI_VDEV_ADD_MAC_ADDR_TO_RX_FILTER_CMDID` HW ACK filter, MAC-slot lifecycle & `awdl_*` sysfs tunables.
-- [`patches/0002-qca-wifi-host-cmn-peach-awdl-mon-coexist.patch`](patches/0002-qca-wifi-host-cmn-peach-awdl-mon-coexist.patch) — monitor-mode coexistence on `peach` while preserving `wlan0` STA RXDMA offsets.
-- [`patches/0003`–`0006`](patches/) — `omdrop-owl` static musl build, Android FUSE `renameat2` fallback, `owly standalone` (no D-Bus/`nl80211`), QoS Data framing, and Android IPv6 policy routing.
-
----
-
-## Porting to another Qualcomm device
-
-1. **Pull OEM kernel + WLAN sources** (`qcacld-3.0` + `qca-wifi-host-cmn`, published by Motorola, Xiaomi, OnePlus, etc.) and your phone's `/proc/config.gz`.
-2. **Run [`scripts/gate0/`](scripts/gate0/)** (go/no-go check for `qcacld-3.0`, NDI/DBS concurrency, and raw frame capabilities).
-3. **Apply the 2 kernel patches** ([`0001`](patches/0001-qcacld-3.0-sm8750-concurrent-awdl.patch) and [`0002`](patches/0002-qca-wifi-host-cmn-peach-awdl-mon-coexist.patch)) and adapt hunks to your driver version, chipset (`peach`, `kiwi`, `hamilton`…), and DBS policy.
-4. **Match stock kernel ABI** (`modversions` CRCs + struct layouts via [`scripts/build/verify_ko_abi.py`](scripts/build/verify_ko_abi.py)). **Watch out for vendor config fragments:** on the reference device, a missing `CONFIG_NL80211_TESTMODE=y` shrank `struct cfg80211_ops` by 16 bytes (1032 → 1016 B), shifting every ops pointer after `.testmode_cmd` and causing `wiphy_register()` to fail with `-EINVAL` (surfaced as `-EIO` in `__hdd_soc_probe`).
-5. **`insmod` in RAM from `/data/local/tmp/`** (never overwrite `/vendor` or `/boot`), verify concurrent `wlan0` + `awdl0`, and **open a PR adding your device to the table above!**
-
----
-
-## Install & Build (reference device, Android 15 `V2VL35.42-*`)
-
-**Prebuilt install:**
-1. Root with Magisk (or KernelSU) and download `razr-airdrop-magisk-v1.0.0.zip` + `razr-airdrop.apk` from [Releases](../../releases) (verify `SHA256SUMS`).
-2. Flash the zip in Magisk, reboot, install the APK, grant Superuser + Nearby/Bluetooth permissions, and add the **AirDrop** Quick Settings tile (*Off*, *Ask*, *Auto-accept*, *Send only*).
-3. CLI (root): `airdropctl status | set-mode auto | set-config --channel 44 | browse 10 | send --to <name> file…`
-
-*(The `.ko` only loads on the exact kernel/vendor build it was compiled against — rebuild after an OTA update.)*
-
-**Build from source (reference device):**
-```sh
-scripts/build/build_all.sh            # fetches clang-r510928 + Motorola sources, builds & ABI-verifies .ko
-scripts/build/build_owly.sh           # clones omdrop-owl, applies patches, static aarch64-musl build
+# 3. Build static owly binaries, Android APK, and KernelSU module zip
+scripts/build/build_owly.sh
 scripts/build/build_android_apk.sh
 scripts/build/package_magisk_module.sh
 ```
 
-**Xiaomi 17 Ultra (`nezha`, `nezha-port`):**
-```sh
-scripts/build/build_nezha.sh                                # builds 6.12.69 ref kernel + baseline/awdl .ko (patches/nezha/)
-scripts/nezha/check_vs_stock.sh out/qca_cld3_peach_v2-awdl.abi.json  # verifies 0 CRC mismatches before loading
-```
-See [`docs/NEZHA.md`](docs/NEZHA.md) and [`docs/NEZHA-CHECKS.md`](docs/NEZHA-CHECKS.md) for verified Gate 0–3 receipts, BTF struct-offset checks, and RAM-only usage.
+See [`docs/NEZHA.md`](docs/NEZHA.md) and [`docs/NEZHA-CHECKS.md`](docs/NEZHA-CHECKS.md) for device bring-up notes, Gate 0–3 verification receipts, and BTF struct-offset checks.
 
 ---
 
-## Known Limitations
+## Known Limitations & Experiments
 
-- **Slower than iPhone↔iPhone:** data traverses a monitor vdev + userspace TAP without firmware Block-Ack / A-MPDU aggregation, and reply frames currently go out at legacy rates (`awdl_phy=0`).
-- **Fixed-channel discovery latency:** the phone announces on a single configured channel (e.g., Ch 44 EU / Ch 149 US) instead of dynamically following the peer's AWDL channel sequence, so iPhones can take a few seconds to spot it.
-- **No simultaneous SoftAP hotspot:** WCN7851's policy manager cannot run SoftAP and the AWDL monitor vdev at the same time.
-
-For deep field notes, verified transfer receipts, and the throughput roadmap (VHT TX rates, channel-sequence tracking, NDI firmware-peer data path), see **[`docs/NOTES.md`](docs/NOTES.md)** and **[`docs/AWDL-SPEC.md`](docs/AWDL-SPEC.md)**.
+- **Send throughput (~1 MB/s):** Outgoing frames currently traverse the WMI management TX path (no firmware Block-Ack / A-MPDU).
+- **Wondertap (archived in `nezha-wonder-exp`):** Tested on `OS4.0.7.0.XPACNXM`; Xiaomi's stock WCN7851 firmware asserts inside `amss.bin` (`WMI_VDEV_START_REQUEST_CMDID`) on `WMI_VDEV_TYPE_WIFI_PASSTHRU` (device mode 17), so Wondertap is not usable on this stock firmware.
+- **No simultaneous Wi-Fi Hotspot (SoftAP):** WCN7851's policy manager cannot run SoftAP concurrently with the AWDL monitor vdev.
 
 ---
 
 ## Credits & License
 
-- AWDL / AirDrop userspace built on **[`t4t5/omdrop-owl`](https://github.com/t4t5/omdrop-owl)** (MIT) and the **[`seemoo-lab/owl`](https://github.com/seemoo-lab/owl)** / [Open Wireless Link](https://owlink.org/) research (SEEMOO, TU Darmstadt).
-- Kernel patches modify Qualcomm `qcacld-3.0` / `qca-wifi-host-cmn` (GPL-2.0 / ISC dual-licensed source as shipped by Motorola).
-- **License:** Original scripts, Magisk module, and Android app in this repo are **MIT**; kernel patches are **GPL-2.0** matching the files they modify.
-- Apple, AirDrop, and AWDL are trademarks of Apple Inc. Independent interoperability project, unaffiliated with Apple, Qualcomm, or Motorola.
+This port stands on the shoulders of several open-source projects and researchers:
+
+- **[`th0rgal/razr-airdrop`](https://github.com/th0rgal/razr-airdrop)** (and the `qualcomm-airdrop` project) — original Qualcomm `qcacld-3.0` RAM-only AWDL driver architecture, companion Android app, daemon (`airdropd`/`airdropctl`), and Magisk/KernelSU module.
+- **[`t4t5/omdrop-owl`](https://github.com/t4t5/omdrop-owl)** — Rust AWDL & AirDrop protocol implementation (`owly`, MIT).
+- **[`seemoo-lab/owl`](https://github.com/seemoo-lab/owl)** & **[Open Wireless Link](https://owlink.org/)** (SEEMOO, TU Darmstadt) — foundational AWDL reverse-engineering and open specification.
+- **[`namvunhatle/metroid-airdrop`](https://github.com/namvunhatle/metroid-airdrop)** — `atomic_t awdl_fw_inflight` TX window & auto-gated A-MSDU tuning, stable Ch 149 schedule, and Mac discovery fixes.
+- **[`DarkXonline/qualcomm-airdrop`](https://github.com/DarkXonline/qualcomm-airdrop)** — Xiaomi/HyperOS refinements and bidirectional Apple Live Photo ↔ Xiaomi Motion Photo support.
+- Kernel patches modify Qualcomm `qcacld-3.0` / `qca-wifi-host-cmn` (GPL-2.0 / ISC dual-licensed open-source WLAN driver).
+
+**License:** Original scripts, KernelSU/Magisk module, and Android app code are **MIT**; kernel patches are **GPL-2.0** matching the driver files they modify. Apple, AirDrop, and AWDL are trademarks of Apple Inc. Independent interoperability project, unaffiliated with Apple, Qualcomm, or Xiaomi.
