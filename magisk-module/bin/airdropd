@@ -664,6 +664,18 @@ check_incoming_prompt() {
   fi
 }
 
+# One-line discovery health summary for the log (every ~30 s while AirDrop is on), so a "the iPhone
+# can't see the phone" episode can be compared against a healthy one afterwards.
+log_discovery_heartbeat() {
+  read_rx_alive >/dev/null 2>&1 || return 0
+  _hb_peers="$(grep -c '[0-9a-fA-F]' "$PEERS_FILE" 2>/dev/null | tr -cd '0-9')"
+  _hb_rx="$(cat /sys/class/net/awdl0/statistics/rx_packets 2>/dev/null)"
+  _hb_seen="$(cat "$RUN_DIR/receive.log" "$RUN_DIR/standalone.log" 2>/dev/null | grep -c 'seen by' | tr -cd '0-9')"
+  _hb_st="$(cat /sys/module/qca_cld3_peach_v2/parameters/awdl_status 2>/dev/null)"
+  _hb_wl="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] disc: peers=${_hb_peers:-0} awdl0_rx_pkts=${_hb_rx:-?} seen_by=${_hb_seen:-0} wlan0=${_hb_wl:-off} $(printf '%s' "$_hb_st" | grep -o -E '(freq|bw|tx_retry|tx_drop)=[0-9]+' | tr '\n' ' ')" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+}
+
 dispatch_ctl_line() {
   req="$1"
   out_file="$2"
@@ -821,6 +833,9 @@ while true; do
         "$CTL" watchdog >/dev/null 2>&1 || true
       fi
     fi
+  fi
+  if [ $((tick % 150)) -eq 75 ]; then
+    log_discovery_heartbeat
   fi
   tick=$((tick + 1))
   sleep 0.2
