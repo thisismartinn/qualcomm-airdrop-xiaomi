@@ -103,7 +103,9 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                     ?: "Incoming AirDrop transfer"
                 Log.i(TAG, "Incoming AirDrop request: $summary")
                 val thumb = AirDropThumb.load(intent.getStringExtra("thumb"))
-                showIncomingNotification(appCtx, summary, thumb)
+                val count = intent.getIntExtra("count", 0)
+                val totalBytes = intent.getLongExtra("total_bytes", 0L)
+                showIncomingNotification(appCtx, summary, thumb, count, totalBytes)
                 AirDropController.requestTileSync(appCtx)
             }
             ACTION_TRANSFER_PROGRESS -> {
@@ -219,7 +221,13 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showIncomingNotification(context: Context, summary: String, thumb: android.graphics.Bitmap? = null) {
+    private fun showIncomingNotification(
+        context: Context,
+        summary: String,
+        thumb: android.graphics.Bitmap? = null,
+        count: Int = 0,
+        totalBytes: Long = 0L,
+    ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureIncomingChannel(context)
 
@@ -232,7 +240,7 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
 
         // Parse "sender" vs "file" from summary like "Thomas's iPhone wants to share photo.jpg"
         // The airdropd summary is typically "<Name> wants to share <file>" or similar.
-        val (notifTitle, notifBody) = formatIncomingTitle(summary)
+        val (notifTitle, notifBody) = formatIncomingTitle(summary, count, totalBytes)
 
         val openIntent = PendingIntent.getActivity(
             context,
@@ -286,16 +294,33 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
 
     /**
      * Parse the airdropd summary string into a heads-up title + body that mirror Apple's style:
-     *   Title: `"Thomas's iPhone" would like to share`
-     *   Body:  the file name / description, or the full summary if parsing fails
+     *   Single: Title `iPhone 8`, Body `Wants to share a photo · 2.2 MB\nIMG_2780.jpg`
+     *   Multi:  Title `iPhone 8`, Body `Wants to share 3 photos · 10.6 MB\nTrueShot_... and 2 more`
      */
-    private fun formatIncomingTitle(summary: String): Pair<String, String> {
-        val (rawSender, rawFile) = formatIncomingParts(summary)
+    private fun formatIncomingTitle(summary: String, countExtra: Int = 0, totalBytesExtra: Long = 0L): Pair<String, String> {
+        val (rawSender, rawFiles) = formatIncomingParts(summary)
         val who = AirDropText.sender(rawSender)
-        val info = AirDropText.file(rawFile)
-        val line = listOf("Wants to share ${AirDropText.article(info.kind)}", info.size)
+        // Parse listed items from summary (airdropd lists up to 2 comma-separated items + optional "(+N more)")
+        val moreMatch = Regex("\\(\\+(\\d+)\\s+more\\)\\s*$").find(rawFiles)
+        val moreCount = moreMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val listedStr = if (moreMatch != null) rawFiles.removeRange(moreMatch.range).trim() else rawFiles
+        val items = listedStr.split(Regex(",\\s*(?=[\"\u201c])"))
+            .map { AirDropText.file(it) }
+            .filter { it.name.isNotBlank() }
+        val first = items.firstOrNull() ?: AirDropText.file(rawFiles)
+        val totalCount = maxOf(countExtra, items.size + moreCount, 1)
+        val distinctKinds = items.map { it.kind }.distinct()
+        val effectiveKind = if (distinctKinds.size == 1) distinctKinds[0] else "file"
+        val sizeStr = when {
+            totalBytesExtra > 0L -> AirDropText.humanSize(totalBytesExtra)
+            totalCount == 1 -> first.size
+            else -> ""
+        }
+        val what = AirDropText.countLabel(effectiveKind, totalCount)
+        val line = listOf("Wants to share $what", sizeStr)
             .filter { it.isNotBlank() }.joinToString(" \u00b7 ")
-        return who to "$line\n${info.name}"
+        val detail = if (totalCount > 1) "${first.name} and ${totalCount - 1} more" else first.name
+        return who to "$line\n$detail"
     }
 
     /**

@@ -40,6 +40,17 @@ object AirDropText {
 
     fun article(kind: String) = if (kind == "file" || kind == "document" || kind == "photo" || kind == "video") "a $kind" else "a file"
 
+    fun countLabel(kind: String, count: Int): String {
+        if (count <= 1) return article(kind)
+        val plural = when (kind) {
+            "photo" -> "photos"
+            "video" -> "videos"
+            "document" -> "documents"
+            else -> "files"
+        }
+        return "$count $plural"
+    }
+
     fun humanSize(bytes: Long): String = when {
         bytes >= 1_048_576L * 1024 -> "%.1f GB".format(bytes / 1_073_741_824.0)
         bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)

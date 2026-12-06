@@ -106,8 +106,18 @@ object AirDropLiveAlert {
         val shownDir = AirDropFolders.friendly(dir.ifBlank { "/sdcard/Download/AirDrop" })
         val who = AirDropText.sender(sender)
         val info = AirDropText.file(file)
-        val title = if (extra.isBlank()) "${info.name} received" else "${info.name} ${extra} received"
-        val firstLine = listOf("From $who", info.size).filter { it.isNotBlank() }.joinToString(" \u00b7 ")
+        val extraCount = Regex("\\+(\\d+)\\s+more").find(extra)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val totalCount = if (extraCount > 0) extraCount + 1 else 1
+        val title = if (totalCount > 1) {
+            "${AirDropText.countLabel(info.kind, totalCount)} received"
+        } else {
+            "${info.name} received"
+        }
+        val firstLine = buildList {
+            add("From $who")
+            if (totalCount > 1) add("${info.name} and $extraCount more")
+            else if (info.size.isNotBlank()) add(info.size)
+        }.joinToString(" \u00b7 ")
         val folderIntent = AirDropFolders.openPendingIntent(context, dir, 21)
         val b = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
