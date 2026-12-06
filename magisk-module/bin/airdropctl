@@ -948,7 +948,9 @@ cmd_send_progress() {
   # is capped at what the peer has acknowledged, so the bar tracks the air, not our buffers.
   _f="$(ls -t "$RUN_DIR"/send.out.* 2>/dev/null | head -n 1)"
   [ -n "$_f" ] && [ -f "$RUN_DIR/send.active" ] || { echo "0 0"; return 0; }
-  _line="$(tail -c 400 "$_f" 2>/dev/null | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
+  # owly redraws its counter with carriage returns (no newlines), so split on CR first; otherwise the
+  # tail starts mid-number and yields a stale, tiny value.
+  _line="$(tail -c 800 "$_f" 2>/dev/null | tr '\r' '\n' | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
     | awk '{ if (NF >= 3) print $1, $3; else print "0 0" }')"
   [ -n "$_line" ] || { echo "0 0"; return 0; }
   _sent="${_line%% *}"; _total="${_line##* }"

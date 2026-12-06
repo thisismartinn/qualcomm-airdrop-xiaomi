@@ -254,6 +254,11 @@ resolve_download_dir() {
       break
     fi
   done
+  # Same migration as airdropctl: the Gallery folder is for photos/videos only.
+  case "$dl_dir" in
+    /sdcard/DCIM/AirDrop|/sdcard/DCIM/AirDrop/|/sdcard/Pictures/AirDrop|/sdcard/Pictures/AirDrop/)
+      dl_dir="/sdcard/Download/AirDrop" ;;
+  esac
   printf '%s' "$dl_dir"
 }
 
