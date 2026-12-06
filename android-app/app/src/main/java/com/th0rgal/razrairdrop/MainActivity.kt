@@ -836,9 +836,8 @@ private fun AirDropSettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 listOf(
-                                    44 to "Ch 44 · 5 GHz",
-                                    6 to "Ch 6 · 2.4 GHz",
-                                    149 to "Ch 149 · 5 GHz",
+                                    149 to "Ch 149 · 5 GHz (fastest)",
+                                    6 to "Ch 6 · 2.4 GHz (fallback)",
                                 ).forEach { (ch, label) ->
                                     FilterChip(
                                         selected = channelInput == ch,
