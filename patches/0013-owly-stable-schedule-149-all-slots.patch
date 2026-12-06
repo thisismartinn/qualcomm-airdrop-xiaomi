@@ -1,0 +1,238 @@
+diff --git a/crates/owly-awdl/src/channel.rs b/crates/owly-awdl/src/channel.rs
+index 3fdbc89..cbdb311 100644
+--- a/crates/owly-awdl/src/channel.rs
++++ b/crates/owly-awdl/src/channel.rs
+@@ -156,6 +156,32 @@ impl Sequence {
+         (out, kept)
+     }
+ 
++    /// This sequence with `home` in every slot but those that name `avoid`
++    /// (the discovery channel, which a radio parked on `home` can't visit).
++    /// Slots that already name `home` keep the peer's bytes. Unlike
++    /// [`Sequence::intersect`] it announces the radio as available in the
++    /// slots where the master hops elsewhere, so the master may move
++    /// towards it.
++    pub fn all_but(&self, home: Channel, avoid: u8) -> Sequence {
++        let mut out = Sequence::empty(self.encoding);
++        for i in 0..SLOTS {
++            let c = self.channel(i);
++            if c == avoid && avoid != 0 {
++                continue;
++            }
++            out.slots[i] = if c == home.0 {
++                self.slots[i]
++            } else {
++                match self.encoding {
++                    Encoding::OpClass => home.slot(),
++                    Encoding::Simple => [home.0, 0],
++                    Encoding::Legacy => [0x01, home.0],
++                }
++            };
++        }
++        out
++    }
++
+     /// The channel most slots name, with `prefer` winning exact ties; 0
+     /// when no slot names one.
+     pub fn dominant(&self, prefer: u8) -> u8 {
+@@ -298,6 +324,16 @@ mod tests {
+         assert_eq!(phone.intersect(44).1, 0);
+     }
+ 
++    #[test]
++    fn all_but_keeps_only_the_discovery_slots_empty() {
++        let phone = seq([36, 36, 149, 0, 0, 0, 0, 36, 6, 36, 149, 36, 0, 0, 0, 36]);
++        let ours = phone.all_but(Channel(149), 6);
++        let mut want = [149u8; SLOTS];
++        want[8] = 0;
++        assert_eq!(ours.channels(), want);
++        assert_eq!(ours.slots[2], phone.slots[2]);
++    }
++
+     #[test]
+     fn the_dominant_channel_is_the_peers_best() {
+         // As legacy picked it: the operator's channel breaks exact ties only.
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index a8867fe..03cb445 100644
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -399,7 +399,7 @@ impl<A: Air, N: Netif> Driver<A, N> {
+         let s = self.node.stats();
+         let l = &self.lateness;
+         tracing::info!(
+-            "STATS tx_action {} tx_unicast {} tx_multicast {} tx_amsdu {} | radio full {} gave up {} | rx_action {} rx_data {} rx_malformed {} delivered {} | dropped no_peer {} queue {} expired {} | syn held {} released {} | no_overlap {} | timer late avg {} µs max {} µs",
++            "STATS tx_action {} tx_unicast {} tx_multicast {} tx_amsdu {} | radio full {} gave up {} | rx_action {} rx_data {} rx_malformed {} delivered {} | dropped no_peer {} queue {} expired {} | syn held {} released {} | no_overlap {} | self_master {} (election changes {}, height {}) sequence changes {} clock steps {} 149-slots {} | timer late avg {} µs max {} µs",
+             s.tx_action,
+             s.tx_unicast,
+             s.tx_multicast,
+@@ -416,6 +416,12 @@ impl<A: Air, N: Netif> Driver<A, N> {
+             s.syn_held,
+             s.syn_released,
+             s.no_overlap,
++            self.node.election().sync == self.node.election().own,
++            s.election_changes,
++            self.node.election().height,
++            s.sequence_changes,
++            s.clock_steps,
++            self.node.sequence().count(149),
+             l.total.checked_div(l.count).unwrap_or(0),
+             l.max,
+         );
+diff --git a/crates/owly-awdl/src/election.rs b/crates/owly-awdl/src/election.rs
+index 3194a5d..f3ab1e4 100644
+--- a/crates/owly-awdl/src/election.rs
++++ b/crates/owly-awdl/src/election.rs
+@@ -88,6 +88,7 @@ impl Election {
+         let (old_master, old_sync) = (self.master, self.sync);
+         self.reset_self();
+         let mut best: Election = *self;
++        let mut current: Option<Election> = None;
+         for p in peers {
+             // The peer's height is whatever it sent, so no arithmetic on
+             // it: following it would put us at `height + 1`.
+@@ -98,6 +99,9 @@ impl Election {
+             if p.sync == self.own {
+                 continue;
+             }
++            if p.own == old_sync && old_sync != self.own {
++                current = Some(*p);
++            }
+             match p.rank(ranking).cmp(&best.rank(ranking)) {
+                 core::cmp::Ordering::Less => continue,
+                 core::cmp::Ordering::Equal => {
+@@ -109,6 +113,16 @@ impl Election {
+             }
+             best = *p;
+         }
++        // Stay with the node already followed unless another offers a
++        // strictly better master: ties in path length or address would
++        // otherwise swap masters, and every swap changes the Election and
++        // Channel Sequence TLVs we announce.
++        if let Some(cur) = current
++            && best.own != cur.own
++            && cur.rank(ranking) == best.rank(ranking)
++        {
++            best = cur;
++        }
+         if best.own != self.own {
+             self.master = best.master;
+             self.sync = best.own;
+@@ -169,6 +183,24 @@ mod tests {
+         assert_eq!(us.master, mac(3));
+     }
+ 
++    #[test]
++    fn the_node_followed_stays_followed_on_a_tie() {
++        let a = peer(9, 600, 10);
++        let b = peer(8, 600, 10);
++        let mut us = Election::own(mac(1));
++        us.run([&a, &b], Ranking::MetricFirst);
++        assert_eq!(us.sync, mac(9));
++        // Same rank, lower address, shorter path: still not a reason to swap.
++        let mut c = peer(10, 600, 10);
++        c.height = 0;
++        us.run([&b, &a, &c], Ranking::MetricFirst);
++        assert_eq!(us.sync, mac(9));
++        // A better master does win.
++        let d = peer(2, 700, 10);
++        assert!(us.run([&a, &d], Ranking::MetricFirst));
++        assert_eq!(us.sync, mac(2));
++    }
++
+     #[test]
+     fn followers_shorter_paths_and_cycles() {
+         let master = peer(9, 600, 10);
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index 80742bd..0d0fe3c 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -84,8 +84,10 @@ impl Presence {
+     /// How a radio present this way ranks masters.
+     pub const fn ranking(self) -> Ranking {
+         match self {
+-            Presence::Share => Ranking::CounterFirst,
+-            Presence::Fixed => Ranking::MetricFirst,
++            // Both rank as Apple devices do: Share used to rank by counter,
++            // which disagrees with a Mac's choice and made the two swap
++            // masters every few minutes.
++            Presence::Share | Presence::Fixed => Ranking::MetricFirst,
+         }
+     }
+ }
+@@ -175,12 +177,20 @@ pub struct Stats {
+     pub syn_released: u64,
+     pub no_overlap: u64,
+     pub peers_evicted: u64,
++    /// Times the master or the node synced to changed.
++    pub election_changes: u64,
++    /// Times the announced channel sequence changed.
++    pub sequence_changes: u64,
++    /// Master updates that moved our clock (the others agreed to the TU).
++    pub clock_steps: u64,
+ }
+ 
+ /// Announced in the Version TLV: macOS, as legacy announced.
+ const DEVCLASS: u8 = tlv::devclass::MACOS;
+ /// What the HT Capabilities TLV announces.
+ const HT: HtCapabilities = HtCapabilities::TWO_STREAM;
++/// The channel a master uses for discovery, which the radio can't visit.
++const DISCOVERY_CHANNEL: u8 = 6;
+ /// PSFs every 110 TU (§3.2).
+ const PSF_INTERVAL_TU: u16 = 110;
+ /// Peers unheard for this long are dropped: 5 s, as legacy patch `owl-07`
+@@ -456,8 +466,12 @@ impl Node {
+             peer.sync_offset_us =
+                 Some(self.clock.error_tu(now, s.next_tu, s.aw_counter) * TU as i64);
+             // AWDL-7: follow the master's schedule.
+-            if ours {
++            // Only a drift of a TU or more moves the clock: the receive time
++            // jitters by milliseconds, and each step shifts every slot edge
++            // we keep clear of.
++            if ours && peer.sync_offset_us != Some(0) {
+                 self.clock.update(now, s.next_tu, s.aw_counter);
++                self.stats.clock_steps += 1;
+             }
+         }
+         if up {
+@@ -664,11 +678,18 @@ impl Node {
+         self.stats.dropped_expired += (before - self.unicast.len() - self.multicast.len()) as u64;
+         self.held.retain(|q| !expired(q, SYN_HOLD_US));
+         let ranking = self.cfg.radio.presence.ranking();
+-        self.election.run(
++        let changed = self.election.run(
+             self.peers.values().filter(|p| p.valid).map(|p| &p.election),
+             ranking,
+         );
++        if changed {
++            self.stats.election_changes += 1;
++        }
++        let before = self.sequence;
+         self.adopt_sequence();
++        if self.sequence != before {
++            self.stats.sequence_changes += 1;
++        }
+     }
+ 
+     /// The sequence to advertise: derived from the sync master's, as the
+@@ -684,16 +705,11 @@ impl Node {
+         self.sequence = match (self.cfg.radio.presence, master) {
+             (Presence::Fixed, _) | (_, None) => Sequence::fixed(home),
+             (Presence::Share, Some(theirs)) => {
+-                let (ours, kept) = theirs.intersect(home.0);
+-                if kept == 0 {
+-                    // Rather than announce that we're never available,
+-                    // which would have the phone stop addressing us, keep
+-                    // what we had.
+-                    self.stats.no_overlap += 1;
+-                    self.no_overlap = Some((self.election.sync, theirs.dominant(0)));
+-                    return;
+-                }
+-                ours
++                // The radio never leaves `home`, so it is there in every slot
++                // but the discovery channel's. Announcing only the slots the
++                // master spends on `home` left the master no reason to move
++                // towards us.
++                theirs.all_but(home, DISCOVERY_CHANNEL)
+             }
+         };
+     }

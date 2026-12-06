@@ -363,57 +363,40 @@ radio_up() {
         printf '%s [airdropctl] wlan0 on %s MHz != AWDL %s MHz (would cause MCC); using 2437 MHz\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
         AWDL_CHANNEL="6"; AWDL_FREQ="2437"
       else
-        printf '%s [airdropctl] WARNING: wlan0 on %s MHz with AWDL on %s MHz and Wi-Fi-off disabled (firmware crash risk)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+        printf '%s [airdropctl] wlan0 on %s MHz + AWDL on %s MHz (cross-band DBS)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_wlan_freq" "$AWDL_FREQ" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
       fi
     fi
     echo "$AWDL_FREQ" > "$PARAMS/awdl_freq" || { set_error "Failed writing awdl_freq"; return 1; }
     echo "$AWDL_MAC" > "$PARAMS/awdl_mac" || { set_error "Failed writing awdl_mac"; return 1; }
-    # PHY / A-MSDU / queue tuning before awdl_enable=1.
-    #
-    # awdl_phy=3 (VHT) + awdl_mcs=7 + awdl_nss=1:
-    #   Forces WCN7851 to use 20 MHz VHT MCS-7 (65 Mbps) instead of the
-    #   default OFDM 6 Mbps legacy rate.  MCS-9 (87.8 Mbps) requires a clean
-    #   RF path; MCS-7 (65 Mbps) is the highest MCS that remains reliable at
-    #   the typically short AirDrop range.  awdl_nss=2 would require both the
-    #   WCN7851 AND the m2air Broadcom chip to both ack MIMO — unsafe to force
-    #   unilaterally; keep nss=1.  Parameter is best-effort (ignored if the
-    #   driver build did not expose it).
-    #
-    # awdl_amsdu=1 (single-subframe A-MSDU wrap):
-    #   Wraps each QoS-Data MSDU with an A-MSDU sub-header so the peer's
-    #   MPDU parser can reassemble without dropping.  NOTE: the kernel
-    #   tx_amsdu counter stays 0 with amsdu=1 by design — the counter only
-    #   increments for amsdu=2 (multi-MSDU gather).  amsdu=1 is the safe
-    #   production setting; amsdu=2 requires awdl_collect_us tuning.
-    #
-    # awdl_tx_capacity=256:
-    #   Increases the bridge TX queue depth from the default 64 to 256 so
-    #   bursts during the AirDrop Upload phase are not back-pressured by
-    #   NETDEV_TX_BUSY too early.
     # Verified safe WCN7851 tuning before awdl_enable=1:
-    # - Keep awdl_amsdu=0 and awdl_bw=20 (amsdu>0 and bw=80 trigger WCN7851 FW SSR).
-    # - 2.4 GHz Ch 6: OFDM 54 Mbps (~96 KB/s, 5x baseline, 0% 5 GHz wlan0 loss).
-    # - 5 GHz Ch 44/149: VHT MCS8 NSS2 (~394 KB/s, 20x baseline, 0 drops).
-    # VHT80 was removed: it left the WCN7851 firmware in a bad state and caused a kernel panic.
-    # Stale opt-in flags are cleaned up and ignored.
+    # - Keep awdl_bw=20 (VHT80 left WCN7851 FW in a bad state / kernel panic).
+    # - 2.4 GHz Ch 6: OFDM 54 Mbps, amsdu=0, tx_window=0 (~96 KB/s, 0% 5 GHz wlan0 loss).
+    #   (Never enable A-MSDU on legacy OFDM phy=0: triggers WCN7851 FW SSR.)
+    # - 5 GHz Ch 149: VHT MCS8 NSS2, amsdu=2, amsdu_bytes=7935, tx_window=4
+    #   (metroid-airdrop 7ef662f defaults; verified 0 SSR on nezha 5 GHz VHT).
     rm -f "$CFG_DIR/try_vht80" "$CFG_DIR/try_vht80.failed" 2>/dev/null || true
     _want_bw=20
     [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
     [ -w "$PARAMS/awdl_bw" ]          && echo "$_want_bw" > "$PARAMS/awdl_bw"  2>/dev/null || true
-    [ -w "$PARAMS/awdl_amsdu" ]       && echo 0   > "$PARAMS/awdl_amsdu"       2>/dev/null || true
     [ -w "$PARAMS/awdl_tx_capacity" ] && echo 256 > "$PARAMS/awdl_tx_capacity" 2>/dev/null || true
-    # Optional TX in-flight window (patch 0009). Off (0) unless `echo N > $CFG_DIR/tx_window` (N=1..64).
-    _txw=0
-    [ -f "$CFG_DIR/tx_window" ] && _txw="$(tr -cd '0-9' < "$CFG_DIR/tx_window" | head -c 3)"
-    [ -n "$_txw" ] || _txw=0
-    [ -w "$PARAMS/awdl_tx_window" ] && echo "$_txw" > "$PARAMS/awdl_tx_window" 2>/dev/null || true
     if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
-      [ -w "$PARAMS/awdl_phy" ]       && echo 3   > "$PARAMS/awdl_phy"         2>/dev/null || true
-      [ -w "$PARAMS/awdl_mcs" ]       && echo 8   > "$PARAMS/awdl_mcs"         2>/dev/null || true
-      [ -w "$PARAMS/awdl_nss" ]       && echo 2   > "$PARAMS/awdl_nss"         2>/dev/null || true
+      _amsdu=2
+      [ -f "$CFG_DIR/amsdu" ] && _amsdu="$(tr -cd '0-9' < "$CFG_DIR/amsdu" | head -c 1)"
+      [ -n "$_amsdu" ] || _amsdu=2
+      _txw=4
+      [ -f "$CFG_DIR/tx_window" ] && _txw="$(tr -cd '0-9' < "$CFG_DIR/tx_window" | head -c 3)"
+      [ -n "$_txw" ] || _txw=4
+      [ -w "$PARAMS/awdl_phy" ]         && echo 3    > "$PARAMS/awdl_phy"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_mcs" ]         && echo 8    > "$PARAMS/awdl_mcs"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_nss" ]         && echo 2    > "$PARAMS/awdl_nss"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_amsdu_bytes" ] && echo 7935 > "$PARAMS/awdl_amsdu_bytes" 2>/dev/null || true
+      [ -w "$PARAMS/awdl_amsdu" ]       && echo "$_amsdu" > "$PARAMS/awdl_amsdu"  2>/dev/null || true
+      [ -w "$PARAMS/awdl_tx_window" ]   && echo "$_txw" > "$PARAMS/awdl_tx_window" 2>/dev/null || true
     else
-      [ -w "$PARAMS/awdl_phy" ]       && echo 0   > "$PARAMS/awdl_phy"         2>/dev/null || true
-      [ -w "$PARAMS/awdl_rate_mbps" ] && echo 54  > "$PARAMS/awdl_rate_mbps"   2>/dev/null || true
+      [ -w "$PARAMS/awdl_phy" ]         && echo 0  > "$PARAMS/awdl_phy"           2>/dev/null || true
+      [ -w "$PARAMS/awdl_rate_mbps" ]   && echo 54 > "$PARAMS/awdl_rate_mbps"     2>/dev/null || true
+      [ -w "$PARAMS/awdl_amsdu" ]       && echo 0  > "$PARAMS/awdl_amsdu"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_tx_window" ]   && echo 0  > "$PARAMS/awdl_tx_window"     2>/dev/null || true
     fi
     if ! echo 1 > "$PARAMS/awdl_enable" 2>/dev/null; then
       wifi_log "awdl_enable=1 failed (requested bw=$_want_bw); dmesg: $(dmesg 2>/dev/null | grep -i 'awdl\|wlan.*ssr\|subsystem' | tail -n 6 | tr '\n' '|')"

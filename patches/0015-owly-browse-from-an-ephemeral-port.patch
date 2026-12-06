@@ -1,0 +1,72 @@
+diff --git a/crates/owly-airdrop/src/driver/mdns.rs b/crates/owly-airdrop/src/driver/mdns.rs
+index 2c1fc11..5072434 100644
+--- a/crates/owly-airdrop/src/driver/mdns.rs
++++ b/crates/owly-airdrop/src/driver/mdns.rs
+@@ -79,10 +79,11 @@ impl Mdns {
+     /// Browses `_airdrop._tcp` until the browse is dropped (MDNS-6).
+     pub async fn browse(&self) -> io::Result<Browse> {
+         let socket = self.socket()?;
++        let queries = self.query_socket()?;
+         let (events, rx) = mpsc::channel(64);
+         let (stop, stopped) = oneshot::channel::<()>();
+         let this = self.clone();
+-        tokio::spawn(async move { this.browse_loop(socket, events, stopped).await });
++        tokio::spawn(async move { this.browse_loop(socket, queries, events, stopped).await });
+         Ok(Browse {
+             events: rx,
+             _stop: stop,
+@@ -104,6 +105,21 @@ impl Mdns {
+         UdpSocket::from_std(socket.into())
+     }
+ 
++    /// A socket on an ephemeral port that the browser asks from. Several
++    /// processes share port 5353 and a unicast packet to it reaches only one
++    /// of them, which is how a Mac answers a peer on AWDL; a query from
++    /// another port (RFC 6762 §6.7) gets its answer on this socket instead.
++    fn query_socket(&self) -> io::Result<UdpSocket> {
++        let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
++        socket.set_only_v6(true)?;
++        socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())?;
++        socket.set_multicast_if_v6(self.scope_id)?;
++        socket.set_multicast_hops_v6(255)?;
++        socket.set_multicast_loop_v6(false)?;
++        socket.set_nonblocking(true)?;
++        UdpSocket::from_std(socket.into())
++    }
++
+     fn group(&self) -> SocketAddrV6 {
+         SocketAddrV6::new(MDNS_GROUP, MDNS_PORT, 0, self.scope_id)
+     }
+@@ -172,12 +188,14 @@ impl Mdns {
+     async fn browse_loop(
+         self,
+         socket: UdpSocket,
++        queries: UdpSocket,
+         events: mpsc::Sender<mdns::BrowseEvent>,
+         mut stopped: oneshot::Receiver<()>,
+     ) {
+         let group = self.group();
+         let mut browser = Browser::new(Instant::now());
+         let mut buf = vec![0; mdns::MAX_MESSAGE];
++        let mut buf2 = vec![0; mdns::MAX_MESSAGE];
+         loop {
+             let deadline = browser.next_timer();
+             let wait = deadline.saturating_duration_since(Instant::now());
+@@ -186,7 +204,16 @@ impl Mdns {
+                 () = events.closed() => return,
+                 () = sleep(wait) => {
+                     if let Some(query) = browser.on_timer(Instant::now()) {
+-                        let _ = socket.send_to(&query, group).await;
++                        let _ = queries.send_to(&query, group).await;
++                    }
++                }
++                received = queries.recv_from(&mut buf2) => {
++                    let Ok((n, from)) = received else { continue };
++                    if self.on_this_link(from).is_some()
++                        && let Ok(message) = Message::decode(&buf2[..n])
++                    {
++                        eprintln!("mdns: unicast answer, {} answers", message.answers.len());
++                        browser.handle(&message, Instant::now());
+                     }
+                 }
+                 received = socket.recv_from(&mut buf) => {

@@ -498,13 +498,19 @@ private fun AirDropSettingsScreen(
                             }
                         }
                         val left = (state.everyoneUntil - nowSecs).coerceAtLeast(0)
+                        LaunchedEffect(left == 0L) {
+                            if (left == 0L) {
+                                kotlinx.coroutines.delay(2500)
+                                applyState(AirDropController.getStatus(), syncInputs = false)
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Everyone · %d:%02d left".format(left / 60, left % 60),
+                                text = if (left > 0L) "Everyone · %d:%02d left".format(left / 60, left % 60) else "Turning off\u2026",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.fgStrong,
                             )
@@ -686,7 +692,7 @@ private fun AirDropSettingsScreen(
                             scope.launch {
                                 scanning = true
                                 feedback = null
-                                val (found, err) = AirDropController.browse(5)
+                                val (found, err) = AirDropController.browse(8)
                                 scannedPeers = found
                                 if (err != null) feedback = err
                                 applyState(AirDropController.getStatus(), syncInputs = false)
@@ -927,7 +933,7 @@ private fun AirDropSettingsScreen(
                                     color = palette.fgStrong,
                                 )
                                 Text(
-                                    text = "Only when Wi-Fi is on 5 GHz. Running both caused Wi-Fi firmware crashes. Wi-Fi comes back when AirDrop turns off.",
+                                    text = "Only when Wi-Fi is on 5 GHz with Ch 149 (avoids Wi-Fi disconnects; Ch 6 keeps Wi-Fi on). Wi-Fi comes back when AirDrop turns off.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.fgMuted,
                                 )

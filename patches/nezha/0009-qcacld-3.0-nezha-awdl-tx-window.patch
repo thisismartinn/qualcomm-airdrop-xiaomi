@@ -1,74 +1,235 @@
-AWDL: optional TX in-flight window (awdl_tx_window, default 0 = off), with 200 ms completion timeout.
-
+diff --git a/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h b/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
+index a3c639b..8ae46be 100644
+--- a/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
++++ b/qcacld-3.0/core/hdd/inc/wlan_awdl_api.h
+@@ -23,6 +23,7 @@ int wma_awdl_rx_filter_clear(uint8_t vdev_id);
+ bool awdl_rx_filter_reply(struct wlan_objmgr_psoc *psoc,
+ 			  uint32_t vdev_id, uint32_t status);
+ void wma_awdl_bridge_get_stats(char *buf, size_t len);
++void wma_awdl_bridge_get_tune(unsigned int *amsdu, unsigned int *win);
+ uint32_t hdd_awdl_get_bw_mhz(void);
+ 
+ /* HDD concurrent AWDL + DP monitor coexist flags (core/hdd/src/wlan_hdd_awdl.h) */
+diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h b/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
+index 53adf1a..d932d98 100644
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_awdl.h
+@@ -551,9 +551,11 @@ static int hdd_awdl_status_get(char *buf, const struct kernel_param *kp)
+ 	const char *mon_name = "none";
+ 	int mon_vdev = -1, ndi_vdev = -1;
+ 	bool mon_up = false;
++	unsigned int amsdu = 0, win = 0;
+ 
+ 	(void)kp;
+ 	wma_awdl_bridge_get_stats(stats, sizeof(stats));
++	wma_awdl_bridge_get_tune(&amsdu, &win);
+ 	if (hdd_awdl_mon_adapter) {
+ 		mon_name = hdd_awdl_mon_adapter->dev->name;
+ 		mon_vdev = hdd_awdl_mon_adapter->deflink->vdev_id;
+@@ -564,10 +566,11 @@ static int hdd_awdl_status_get(char *buf, const struct kernel_param *kp)
+ 		ndi_vdev = hdd_awdl_ndi_adapter->deflink->vdev_id;
+ 
+ 	return scnprintf(buf, 512,
+-			 "enabled=%u mon=%s up=%u mon_vdev=%d ndi_vdev=%d freq=%u mac=%pM %s\n",
++			 "enabled=%u mon=%s up=%u mon_vdev=%d ndi_vdev=%d freq=%u bw=%u amsdu=%u win=%u mac=%pM %s\n",
+ 			 READ_ONCE(hdd_awdl_enabled) ? 1 : 0,
+ 			 mon_name, mon_up ? 1 : 0, mon_vdev, ndi_vdev,
+-			 READ_ONCE(hdd_awdl_freq_mhz), hdd_awdl_mac_addr, stats);
++			 READ_ONCE(hdd_awdl_freq_mhz), hdd_awdl_get_bw_mhz(),
++			 amsdu, win, hdd_awdl_mac_addr, stats);
+ }
+ static const struct kernel_param_ops hdd_awdl_status_ops = {
+ 	.get = hdd_awdl_status_get,
 diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+index 24f6de1..a586b05 100644
 --- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
 +++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
-@@ -162,6 +162,9 @@
- MODULE_PARM_DESC(awdl_amsdu_bytes, "AWDL A-MSDU max MPDU bytes (default 7935)");
- module_param(awdl_collect_us, uint, 0644);
- MODULE_PARM_DESC(awdl_collect_us, "AWDL A-MSDU bounded collect window in usec");
-+static unsigned int awdl_tx_window;	/* 0 = unlimited in-flight WMI TX frames */
-+module_param(awdl_tx_window, uint, 0644);
-+MODULE_PARM_DESC(awdl_tx_window, "AWDL max in-flight WMI TX frames (0=unlimited, default)");
- module_param(awdl_tx_capacity, uint, 0644);
- MODULE_PARM_DESC(awdl_tx_capacity, "AWDL TX bridge queue capacity");
- module_param(awdl_home_channel, bool, 0644);
-@@ -255,6 +258,8 @@
- static atomic64_t awdl_tx_completed = ATOMIC64_INIT(0);
- static atomic64_t awdl_tx_dropped = ATOMIC64_INIT(0);
- static atomic64_t awdl_tx_retried = ATOMIC64_INIT(0);
-+static atomic64_t awdl_tx_win_timeout = ATOMIC64_INIT(0);
-+#define AWDL_TX_WINDOW_TIMEOUT_MS 200
- #define AWDL_TX_SUBMIT_RETRIES 10
- static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
- static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
-@@ -558,6 +563,29 @@
- 		accepting = awdl_bridge_accepting;
- 		spin_unlock_irqrestore(&awdl_bridge_lock, flags);
+@@ -31,7 +31,9 @@ static unsigned int awdl_bw = 20;	/* TX/monitor bandwidth MHz: 20/40/80/160 */
+ static unsigned int awdl_mcs = 8;
+ static unsigned int awdl_nss = 1;
+ static unsigned int awdl_attempts = 3;
+-static unsigned int awdl_amsdu;		/* 0=off, 1=single-wrap, 2=multi-MSDU */
++/* Sentinel for untouched sysfs param: resolves per-band (5 GHz VHT -> amsdu=2, win=4; 2.4 GHz -> 0, 0). */
++#define AWDL_PARAM_AUTO		0xffffffffu
++static unsigned int awdl_amsdu = AWDL_PARAM_AUTO;	/* AUTO=2 on 5 GHz VHT, 0 on 2.4 GHz/OFDM */
+ static unsigned int awdl_amsdu_max = 5;
+ static unsigned int awdl_amsdu_bytes = 7935;
+ static unsigned int awdl_collect_us = 1000;
+@@ -142,12 +144,8 @@ static int awdl_amsdu_set(const char *val, const struct kernel_param *kp)
  
-+		/*
-+		 * Optional TX window: do not hand more than awdl_tx_window frames to the
-+		 * firmware at once. A lost completion must not wedge the queue, so give
-+		 * up waiting after AWDL_TX_WINDOW_TIMEOUT_MS and submit anyway.
-+		 */
-+		if (READ_ONCE(awdl_tx_window) && accepting) {
-+			unsigned long win_end = jiffies +
-+				msecs_to_jiffies(AWDL_TX_WINDOW_TIMEOUT_MS);
+ 	if (rc)
+ 		return rc;
+-	if (v > 2)
++	if (v > 2 && v != AWDL_PARAM_AUTO)
+ 		return -EINVAL;
+-	if (v && !READ_ONCE(awdl_allow_unsafe)) {
+-		pr_warn("AWDL: awdl_amsdu=%u refused (firmware SSR on WCN7851); set awdl_allow_unsafe=1 to override\n", v);
+-		return -EPERM;
+-	}
+ 	WRITE_ONCE(*(unsigned int *)kp->arg, v);
+ 	return 0;
+ }
+@@ -155,7 +153,13 @@ static const struct kernel_param_ops awdl_amsdu_ops = {
+ 	.set = awdl_amsdu_set, .get = param_get_uint,
+ };
+ module_param_cb(awdl_amsdu, &awdl_amsdu_ops, &awdl_amsdu, 0644);
+-MODULE_PARM_DESC(awdl_amsdu, "AWDL A-MSDU aggregation: 0=off, 1=single, 2=multi-MSDU");
++MODULE_PARM_DESC(awdl_amsdu, "AWDL A-MSDU: unset/auto=2 on 5 GHz VHT and 0 on 2.4 GHz/OFDM, 0=off, 1=single, 2=multi-MSDU");
++static unsigned int awdl_tx_window = AWDL_PARAM_AUTO;
++static atomic_t awdl_fw_inflight = ATOMIC_INIT(0);
++static atomic64_t awdl_last_cmp_ns = ATOMIC64_INIT(0);
++static atomic64_t awdl_tx_win_timeout = ATOMIC64_INIT(0);
++module_param(awdl_tx_window, uint, 0644);
++MODULE_PARM_DESC(awdl_tx_window, "Max WMI mgmt-TX frames in flight: unset/auto=4 on 5 GHz and 0 on 2.4 GHz, 0=unlimited");
+ module_param(awdl_amsdu_max, uint, 0644);
+ MODULE_PARM_DESC(awdl_amsdu_max, "AWDL A-MSDU max subframes (1..5)");
+ module_param(awdl_amsdu_bytes, uint, 0644);
+@@ -247,6 +251,33 @@ static struct wlan_objmgr_vdev *awdl_bridge_vdev;
+ static struct net_device *awdl_bridge_dev;
+ static uint8_t awdl_bridge_id = WLAN_INVALID_VDEV_ID;
+ static uint16_t awdl_bridge_freq;
 +
-+			while ((s64)(atomic64_read(&awdl_tx_submitted) -
-+				     atomic64_read(&awdl_tx_completed)) >=
-+			       (s64)READ_ONCE(awdl_tx_window)) {
-+				if (time_after(jiffies, win_end)) {
-+					atomic64_inc(&awdl_tx_win_timeout);
-+					break;
++static inline bool awdl_5ghz(void)
++{
++	return READ_ONCE(awdl_bridge_freq) >= 5000;
++}
++
++/*
++ * Effective A-MSDU / TX-window values (ported from metroid-airdrop 7ef662f):
++ * - On 2.4 GHz or legacy OFDM (awdl_phy == 0), A-MSDU is forced off unless
++ *   awdl_allow_unsafe=1, because OFDM + A-MSDU triggers WCN7851 FW SSR.
++ * - On 5 GHz VHT/HE, untouched params default to amsdu=2 and tx_window=4.
++ */
++static inline unsigned int awdl_amsdu_eff(void)
++{
++	unsigned int v = READ_ONCE(awdl_amsdu);
++
++	if ((!awdl_5ghz() || !READ_ONCE(awdl_phy)) && !READ_ONCE(awdl_allow_unsafe))
++		return 0u;
++	return v != AWDL_PARAM_AUTO ? v : (awdl_5ghz() ? 2u : 0u);
++}
++
++static inline unsigned int awdl_tx_window_eff(void)
++{
++	unsigned int v = READ_ONCE(awdl_tx_window);
++
++	return v != AWDL_PARAM_AUTO ? v : (awdl_5ghz() ? 4u : 0u);
++}
+ static bool awdl_bridge_accepting;
+ static bool awdl_bridge_queue_stopped;
+ static atomic64_t awdl_tx_pending = ATOMIC64_INIT(0);
+@@ -369,9 +400,13 @@ static QDF_STATUS awdl_bridge_complete(void *ctx, qdf_nbuf_t buf,
+ 	(void)tx_compl_params;
+ 	atomic64_set(&awdl_tx_last_status, (long long)status);
+ 	atomic64_inc(&awdl_tx_completed);
++	atomic_dec_if_positive(&awdl_fw_inflight);
++	atomic64_set(&awdl_last_cmp_ns, (long long)ktime_get_ns());
+ 	if (buf)
+ 		cds_packet_free(buf);
+ 	awdl_bridge_done();
++	if (awdl_tx_window_eff())
++		awdl_collect_expire(&awdl_collect_timer);
+ 	return QDF_STATUS_SUCCESS;
+ }
+ 
+@@ -468,7 +503,7 @@ static u64 awdl_collect_delay_locked(struct awdl_bridge_item *lead)
+ 	struct awdl_bridge_item *it;
+ 	u64 elapsed_ns, budget_ns;
+ 
+-	if (READ_ONCE(awdl_amsdu) != 2 || !lead->agg.eligible ||
++	if (awdl_amsdu_eff() != 2 || !lead->agg.eligible ||
+ 	    !collect_us || goal < 2 || !awdl_bridge_accepting)
+ 		return 0;
+ 
+@@ -547,6 +582,21 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		}
+ 		item = list_first_entry(&awdl_bridge_queue,
+ 					struct awdl_bridge_item, list);
++		{
++			unsigned int win = awdl_tx_window_eff();
++
++			if (win && atomic_read(&awdl_fw_inflight) >= (int)win) {
++				if (ktime_get_ns() - (u64)atomic64_read(&awdl_last_cmp_ns) <
++				    200ULL * NSEC_PER_MSEC) {
++					hrtimer_start(&awdl_collect_timer, ms_to_ktime(20),
++						      HRTIMER_MODE_REL);
++					spin_unlock_irqrestore(&awdl_bridge_lock, flags);
++					return;
 +				}
-+				if (!READ_ONCE(awdl_bridge_accepting) ||
-+				    cds_is_driver_recovering())
-+					break;
-+				usleep_range(100, 300);
++				atomic64_inc(&awdl_tx_win_timeout);
++				atomic64_set(&awdl_last_cmp_ns, (long long)ktime_get_ns());
 +			}
 +		}
-+
- 		hb_dt = (s64)(ktime_get_ns() - item->enqueued_ns);
- 		atomic64_add(hb_dt, &awdl_hb_wait_sum_ns);
- 		awdl_hb_max(&awdl_hb_wait_max_ns, hb_dt);
-@@ -1108,7 +1136,7 @@
+ 		delay_ns = awdl_collect_delay_locked(item);
+ 		if (delay_ns) {
+ 			hrtimer_start(&awdl_collect_timer,
+@@ -572,7 +622,7 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		    !wmi_service_enabled(wma->wmi_handle, wmi_service_mgmt_tx_wmi))
+ 			goto drop;
+ 
+-		if (READ_ONCE(awdl_amsdu) == 2 && item->agg.eligible)
++		if (awdl_amsdu_eff() == 2 && item->agg.eligible)
+ 			nfol = awdl_agg_gather(item, fol);
+ 
+ 		if (nfol) {
+@@ -607,7 +657,7 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		}
+ 
+ 		/* Single-subframe A-MSDU wrap mode (awdl_amsdu == 1) */
+-		if (!nfol && READ_ONCE(awdl_amsdu) == 1 &&
++		if (!nfol && awdl_amsdu_eff() == 1 &&
+ 		    data[0] == 0x88 && data[1] == 0x00 && len > AWDL_AGG_QOS_HDR) {
+ 			uint16_t plen = len - AWDL_AGG_QOS_HDR;
+ 
+@@ -660,6 +710,7 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		mgmt.use_6mbps = item->freq > 3000;
+ 		mgmt.tx_type = GENERIC_NODOWLOAD_ACK_COMP_INDEX;
+ 
++		atomic_inc(&awdl_fw_inflight);
+ 		hb_t0 = (s64)ktime_get_ns();
+ 		status = wlan_mgmt_txrx_mgmt_frame_tx(peer, wma->mac_context, buf,
+ 						      NULL, awdl_bridge_complete,
+@@ -699,6 +750,7 @@ static void awdl_bridge_worker(struct work_struct *work)
+ 		}
+ 		wlan_objmgr_peer_release_ref(peer, WLAN_MGMT_NB_ID);
+ 		if (QDF_IS_STATUS_ERROR(status)) {
++			atomic_dec_if_positive(&awdl_fw_inflight);
+ 			pr_err_ratelimited("AWDLTX: submit fail vdev=%u fc=%02x%02x status=%d\n",
+ 					   id, data[1], data[0], status);
+ 			cds_packet_free(buf);
+@@ -896,6 +948,8 @@ int wma_awdl_bridge_start(struct wlan_objmgr_vdev *ndi_vdev,
+ 	spin_lock_irqsave(&awdl_bridge_lock, flags);
+ 	init_completion(&awdl_bridge_drain_comp);
+ 	hrtimer_init(&awdl_collect_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	atomic_set(&awdl_fw_inflight, 0);
++	atomic64_set(&awdl_last_cmp_ns, (long long)ktime_get_ns());
+ 	awdl_collect_timer.function = awdl_collect_expire;
+ 	awdl_bridge_wq = wq;
+ 	awdl_bridge_vdev = ndi_vdev;
+@@ -1108,7 +1162,7 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
  	spin_unlock_irqrestore(&awdl_rx_filter_lock, flags);
  
  	scnprintf(buf, len,
 -		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld",
-+		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld tx_win=%u tx_win_to=%lld",
++		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld tx_win_to=%lld",
  		  (long long)atomic64_read(&awdl_tx_accepted),
  		  (long long)atomic64_read(&awdl_tx_submitted),
  		  (long long)atomic64_read(&awdl_tx_completed),
-@@ -1117,7 +1145,9 @@
+@@ -1117,7 +1171,16 @@ void wma_awdl_bridge_get_stats(char *buf, size_t len)
  		  (long long)atomic64_read(&awdl_tx_amsdu_frames),
  		  (long long)atomic64_read(&awdl_tx_last_status),
  		  rx_armed, rx_active, rx_reply,
 -		  (long long)atomic64_read(&awdl_tx_retried));
 +		  (long long)atomic64_read(&awdl_tx_retried),
-+		  READ_ONCE(awdl_tx_window),
 +		  (long long)atomic64_read(&awdl_tx_win_timeout));
++}
++
++void wma_awdl_bridge_get_tune(unsigned int *amsdu, unsigned int *win)
++{
++	if (amsdu)
++		*amsdu = awdl_amsdu_eff();
++	if (win)
++		*win = awdl_tx_window_eff();
  }
  
  static int awdl_tx_stats_get(char *buf, const struct kernel_param *kp)

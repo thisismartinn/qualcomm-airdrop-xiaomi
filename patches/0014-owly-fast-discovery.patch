@@ -1,0 +1,41 @@
+diff --git a/crates/owly-airdrop/src/proto/mdns.rs b/crates/owly-airdrop/src/proto/mdns.rs
+index 3282c11..07eaff5 100644
+--- a/crates/owly-airdrop/src/proto/mdns.rs
++++ b/crates/owly-airdrop/src/proto/mdns.rs
+@@ -683,7 +683,11 @@ const MAX_CACHE: usize = 256;
+ const MAX_TTL: Duration = Duration::from_secs(120);
+ 
+ const FIRST_QUERY: Duration = Duration::from_millis(20);
+-const MAX_QUERY_INTERVAL: Duration = Duration::from_secs(10);
++const MAX_QUERY_INTERVAL: Duration = Duration::from_secs(2);
++/// The gap after the first query. A multicast frame is heard only by a peer
++/// on our channel at that moment, so early queries are repeated quickly
++/// instead of backing off from a second.
++const FIRST_INTERVAL: Duration = Duration::from_millis(250);
+ 
+ /// Browses `_airdrop._tcp` (MDNS-6).
+ #[derive(Debug)]
+@@ -702,7 +706,7 @@ impl Browser {
+             hosts: Vec::new(),
+             events: VecDeque::new(),
+             next_query: now + FIRST_QUERY,
+-            interval: Duration::from_secs(1),
++            interval: FIRST_INTERVAL,
+         }
+     }
+ 
+@@ -737,10 +741,13 @@ impl Browser {
+     }
+ 
+     fn query(&self) -> Vec<u8> {
++        // Not QU: a unicast answer to port 5353 goes to only one of the
++        // sockets sharing it on this link (the receiver's), so the browser
++        // asks for multicast answers.
+         let mut questions = vec![Question {
+             name: Name::service(),
+             qtype: rtype::PTR,
+-            unicast: false,
++            unicast: false,
+         }];
+         for (label, i) in &self.instances {
+             if i.srv.is_none() || i.txt.is_none() {
