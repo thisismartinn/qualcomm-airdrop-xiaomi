@@ -32,6 +32,10 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
         const val ACTION_TURN_OFF = "com.th0rgal.razrairdrop.ACTION_TURN_OFF"
         const val ACTION_EXTEND = "com.th0rgal.razrairdrop.ACTION_EXTEND_EVERYONE"
         const val ACTION_DISMISS_LIVE = "com.th0rgal.razrairdrop.ACTION_DISMISS_LIVE"
+        const val ACTION_OPEN_SAVED = "com.th0rgal.razrairdrop.ACTION_OPEN_SAVED"
+        const val ACTION_SHARE_SAVED = "com.th0rgal.razrairdrop.ACTION_SHARE_SAVED"
+        const val ACTION_DISMISS_DONE = "com.th0rgal.razrairdrop.ACTION_DISMISS_DONE"
+        const val ACTION_DEMOTE_DONE = "com.th0rgal.razrairdrop.ACTION_DEMOTE_DONE"
         const val CHANNEL_ID = "airdrop_incoming_v2"
         private const val LEGACY_CHANNEL_ID = "airdrop_incoming"
         private const val NOTIF_ID = 8771
@@ -116,27 +120,39 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 Log.i(TAG, "Transfer progress: stage=$stage sender=$sender file=$file pct=$progress detail=$detail")
                 when (stage) {
                     "transfer" -> AirDropLiveAlert.showProgress(appCtx, sender, file, progress, detail, thumbBmp)
-                    "done" -> {
-                        // Prefer a real preview of the saved photo (read through root); else the offer thumbnail.
-                        val pending = goAsync()
-                        CoroutineScope(Dispatchers.IO).launch {
-                            try {
-                                var preview = thumbBmp
-                                if (preview == null && savedPath.isNotBlank() && AirDropThumb.isImageName(savedPath)) {
-                                    val tmp = java.io.File(appCtx.cacheDir, "rx-preview.bin")
-                                    if (AirDropController.copyForPreview(savedPath, tmp)) preview = AirDropThumb.load(tmp.absolutePath, 768)
-                                    tmp.delete()
-                                }
-                                AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir, preview)
-                            } finally {
-                                pending.finish()
-                            }
-                        }
-                    }
+                    "done" -> postDone(appCtx, goAsync(), sender, file, detail, dir, savedPath,
+                        intent.getStringExtra("thumb").orEmpty(), promoted = true)
                     else -> AirDropLiveAlert.hide(appCtx)  // "hide" or unknown
                 }
             }
             ACTION_DISMISS_LIVE -> AirDropLiveAlert.hide(appCtx)
+            ACTION_DISMISS_DONE -> AirDropLiveAlert.hideDone(appCtx)
+            ACTION_DEMOTE_DONE -> {
+                if (AirDropLiveAlert.doneStillShown(appCtx)) {
+                    postDone(
+                        appCtx, goAsync(),
+                        intent.getStringExtra("sender").orEmpty(), intent.getStringExtra("file").orEmpty(),
+                        intent.getStringExtra("detail").orEmpty(), intent.getStringExtra("dir").orEmpty(),
+                        intent.getStringExtra("path").orEmpty(), intent.getStringExtra("thumb").orEmpty(),
+                        promoted = false,
+                    )
+                }
+            }
+            ACTION_OPEN_SAVED, ACTION_SHARE_SAVED -> {
+                val path = intent.getStringExtra("path").orEmpty()
+                val share = intent.action == ACTION_SHARE_SAVED
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val ok = AirDropController.openSaved(path, share)
+                        Log.i(TAG, "openSaved share=$share ok=$ok path=$path")
+                        // Collapse the chip once the user acted on it.
+                        AirDropLiveAlert.hideDone(appCtx)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_TURN_OFF, ACTION_EXTEND -> {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -182,6 +198,26 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
 
     private fun actionNoAuth(title: String, pi: PendingIntent) =
         NotificationCompat.Action.Builder(0, title, pi).setAuthenticationRequired(false).build()
+
+    /** Builds the preview (offer thumbnail, else a root-read copy of the saved image) and posts the done notice. */
+    private fun postDone(
+        appCtx: Context, pending: PendingResult, sender: String, file: String, detail: String,
+        dir: String, savedPath: String, thumbPath: String, promoted: Boolean,
+    ) {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                var preview = AirDropThumb.load(thumbPath)
+                if (preview == null && savedPath.isNotBlank() && AirDropThumb.isImageName(savedPath)) {
+                    val tmp = java.io.File(appCtx.cacheDir, "rx-preview.bin")
+                    if (AirDropController.copyForPreview(savedPath, tmp)) preview = AirDropThumb.load(tmp.absolutePath, 768)
+                    tmp.delete()
+                }
+                AirDropLiveAlert.showDone(appCtx, sender, file, detail, dir, preview, savedPath, thumbPath, promoted)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
 
     private fun showIncomingNotification(context: Context, summary: String, thumb: android.graphics.Bitmap? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

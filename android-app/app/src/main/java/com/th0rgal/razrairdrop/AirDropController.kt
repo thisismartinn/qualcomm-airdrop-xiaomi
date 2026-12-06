@@ -390,6 +390,36 @@ object AirDropController {
         return res != null && res.exitCode == 0 && dst.length() > 0
     }
 
+    /**
+     * Opens (or shares) a received file through root: looks the file up in MediaStore so viewers get
+     * a proper content:// URI, falling back to file:// when it has not been indexed yet.
+     */
+    suspend fun openSaved(path: String, share: Boolean): Boolean {
+        if (path.isBlank()) return false
+        val where = shellQuote("_data='" + path.replace("'", "''") + "'")
+        val action = if (share) "android.intent.action.SEND" else "android.intent.action.VIEW"
+        val launch = if (share) {
+            "am start --user 0 -a $action -t \"\$mime\" --eu android.intent.extra.STREAM \"\$uri\" --grant-read-uri-permission"
+        } else {
+            "am start --user 0 -a $action -d \"\$uri\" -t \"\$mime\" --grant-read-uri-permission"
+        }
+        val script = """
+            q() { content query --uri content://media/external/file --projection _id:mime_type --where $where 2>/dev/null | head -n 1; }
+            r="${'$'}(q)"
+            if [ -z "${'$'}r" ]; then
+              am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d ${shellQuote("file://$path")} >/dev/null 2>&1
+              sleep 2; r="${'$'}(q)"
+            fi
+            id="${'$'}(printf '%s' "${'$'}r" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')"
+            mime="${'$'}(printf '%s' "${'$'}r" | sed -n 's/.*mime_type=\([^,]*\).*/\1/p')"
+            [ -n "${'$'}mime" ] || mime="*/*"
+            if [ -n "${'$'}id" ]; then uri="content://media/external/file/${'$'}id"; else uri=${shellQuote("file://$path")}; fi
+            $launch
+        """.trimIndent()
+        val res = runCatching { runRoot(script, timeoutMs = 20_000L) }.getOrNull()
+        return res != null && res.exitCode == 0
+    }
+
     suspend fun sendFiles(peer: AirDropPeer, filePaths: List<String>, thumbPath: String? = null): SendResult {
         if (filePaths.isEmpty()) return SendResult(false, "No files to send")
         val targetArgs = when {

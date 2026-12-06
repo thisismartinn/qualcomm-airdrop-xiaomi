@@ -92,10 +92,15 @@ object AirDropLiveAlert {
     }
 
     /**
-     * Completion notice: stays until dismissed (no short timeout), says where the files went,
-     * and one tap opens that folder in the Files app.
+     * Completion notice. It first appears as a Live Update (status-bar chip / island) with quick
+     * actions - Open, Share, Dismiss - then, after [PROMOTED_DONE_MS], is quietly re-posted as an
+     * ordinary persistent notification so it does not hog the chip. Tapping it opens the folder.
      */
-    fun showDone(context: Context, sender: String, file: String, extra: String = "", dir: String = "", preview: android.graphics.Bitmap? = null) {
+    fun showDone(
+        context: Context, sender: String, file: String, extra: String = "", dir: String = "",
+        preview: android.graphics.Bitmap? = null, savedPath: String = "", thumbPath: String = "",
+        promoted: Boolean = true,
+    ) {
         if (!canPost(context)) return
         ensureChannel(context)
         val shownDir = AirDropFolders.friendly(dir.ifBlank { "/sdcard/Download/AirDrop" })
@@ -104,7 +109,7 @@ object AirDropLiveAlert {
         val title = if (extra.isBlank()) "${info.name} received" else "${info.name} ${extra} received"
         val firstLine = listOf("From $who", info.size).filter { it.isNotBlank() }.joinToString(" \u00b7 ")
         val folderIntent = AirDropFolders.openPendingIntent(context, dir, 21)
-        val n = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
+        val b = NotificationCompat.Builder(context, RECEIVED_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setLargeIcon(preview ?: AirDropAvatar.make(context, who))
             .setColor(AirDropAvatar.ACCENT)
@@ -118,23 +123,76 @@ object AirDropLiveAlert {
                 else NotificationCompat.BigTextStyle().bigText("$firstLine\nSaved to $shownDir")
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
             .setContentIntent(folderIntent)
-            .addAction(
-                NotificationCompat.Action.Builder(0, "Open folder", folderIntent)
-                    .setAuthenticationRequired(true).build()
+        if (savedPath.isNotBlank()) {
+            b.addAction(0, "Open", fileAction(context, AirDropBroadcastReceiver.ACTION_OPEN_SAVED, 31, savedPath))
+            b.addAction(0, "Share", fileAction(context, AirDropBroadcastReceiver.ACTION_SHARE_SAVED, 32, savedPath))
+        } else {
+            b.addAction(NotificationCompat.Action.Builder(0, "Open folder", folderIntent).setAuthenticationRequired(true).build())
+        }
+        if (promoted) {
+            b.setOngoing(true).setAutoCancel(false)
+            b.addAction(
+                0, "Dismiss",
+                PendingIntent.getBroadcast(
+                    context, 33,
+                    Intent(context, AirDropBroadcastReceiver::class.java)
+                        .setAction(AirDropBroadcastReceiver.ACTION_DISMISS_DONE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
             )
-            .build()
+            promote(b, "Saved")
+            b.setDefaults(NotificationCompat.DEFAULT_ALL)
+        } else {
+            // Demoted copy: keep it around quietly, no sound, no chip.
+            b.setOngoing(false).setAutoCancel(true).setOnlyAlertOnce(true).setSilent(true)
+        }
         // The progress notification is replaced by this one.
         NotificationManagerCompat.from(context).cancel(NOTIF_ID)
-        NotificationManagerCompat.from(context).notify(RECEIVED_NOTIF_ID, n)
-        context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).edit()
-            .putString("last_received", "$sender|$file|$extra|$dir|${System.currentTimeMillis()}")
-            .apply()
+        NotificationManagerCompat.from(context).notify(RECEIVED_NOTIF_ID, b.build())
+        if (promoted) {
+            context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).edit()
+                .putString("last_received", "$sender|$file|$extra|$dir|${System.currentTimeMillis()}")
+                .apply()
+            scheduleDemote(context, sender, file, extra, dir, savedPath, thumbPath)
+        }
     }
+
+    private const val PROMOTED_DONE_MS = 20_000L
+
+    private fun fileAction(context: Context, action: String, code: Int, path: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, code,
+            Intent(context, AirDropBroadcastReceiver::class.java).setAction(action).putExtra("path", path),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun scheduleDemote(
+        context: Context, sender: String, file: String, extra: String, dir: String, path: String, thumb: String,
+    ) {
+        val pi = PendingIntent.getBroadcast(
+            context, 34,
+            Intent(context, AirDropBroadcastReceiver::class.java)
+                .setAction(AirDropBroadcastReceiver.ACTION_DEMOTE_DONE)
+                .putExtra("sender", sender).putExtra("file", file).putExtra("detail", extra)
+                .putExtra("dir", dir).putExtra("path", path).putExtra("thumb", thumb),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        runCatching {
+            context.getSystemService(android.app.AlarmManager::class.java)
+                .set(android.app.AlarmManager.RTC, System.currentTimeMillis() + PROMOTED_DONE_MS, pi)
+        }
+    }
+
+    fun hideDone(context: Context) {
+        NotificationManagerCompat.from(context).cancel(RECEIVED_NOTIF_ID)
+    }
+
+    /** True while the completion notice is still on screen (so a late demote does not resurrect a dismissed one). */
+    fun doneStillShown(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == RECEIVED_NOTIF_ID }
 
     fun hide(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIF_ID)
