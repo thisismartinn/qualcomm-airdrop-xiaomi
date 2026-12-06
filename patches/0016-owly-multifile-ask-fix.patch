@@ -1,0 +1,127 @@
+diff --git a/crates/owly-airdrop/src/proto/archive/extract.rs b/crates/owly-airdrop/src/proto/archive/extract.rs
+index 7069b4a..81e5b09 100644
+--- a/crates/owly-airdrop/src/proto/archive/extract.rs
++++ b/crates/owly-airdrop/src/proto/archive/extract.rs
+@@ -231,21 +231,30 @@ impl Rules {
+             .allowed
+             .iter()
+             .any(|a| path == a.path && a.is_directory == entry.is_dir());
+-        let wrapped_file = self
++        let wrapped_item = self
+             .allowed
+             .iter()
+-            .any(|a| !a.is_directory && a.path.components().len() == 2 && path == a.path);
++            .any(|a| a.path.components().len() == 2 && path == a.path && a.is_directory == entry.is_dir());
++        let inside_wrapped_dir = self.allowed.iter().any(|a| {
++            a.is_directory
++                && a.path.components().len() == 2
++                && path.starts_with(&a.path)
++                && path != a.path
++        });
+         let wrapper = !listed
+             && entry.is_dir()
+             && self.allowed.iter().any(|a| {
+-                !a.is_directory
+-                    && a.path.components().len() == 2
++                a.path.components().len() == 2
+                     && a.path.parent().as_ref() == Some(&path)
+             });
+         let item = if wrapper || !listed && entry.is_file() && self.is_sidecar(&path) {
+             Item::Skip
+-        } else if wrapped_file && entry.is_file() {
+-            Item::File(RelPath::file_name(path.last())?)
++        } else if wrapped_item {
++            let dest = RelPath::file_name(path.last())?;
++            if entry.is_dir() { Item::Dir(dest) } else { Item::File(dest) }
++        } else if inside_wrapped_dir {
++            let dest = RelPath(path.components()[1..].to_vec());
++            if entry.is_dir() { Item::Dir(dest) } else { Item::File(dest) }
+         } else if listed || self.is_inside_directory(&path) {
+             if entry.is_dir() {
+                 Item::Dir(path.clone())
+diff --git a/crates/owly-airdrop/src/proto/messages.rs b/crates/owly-airdrop/src/proto/messages.rs
+index 6c5ffcd..3832bfb 100644
+--- a/crates/owly-airdrop/src/proto/messages.rs
++++ b/crates/owly-airdrop/src/proto/messages.rs
+@@ -222,10 +222,9 @@ impl AskRequest {
+             Some(_) => return Err(Error("Items is not an array")),
+         };
+         let offer = match (files.is_empty(), items.is_empty()) {
+-            (false, true) => Offer::Files(files),
++            (false, _) => Offer::Files(files),
+             (true, false) => Offer::Urls(items),
+             (true, true) => return Err(Error("nothing offered")),
+-            (false, false) => return Err(Error("both files and URLs offered")),
+         };
+         Ok(AskRequest {
+             transfer_id,
+diff --git a/crates/owly-airdrop/src/proto/receiver.rs b/crates/owly-airdrop/src/proto/receiver.rs
+index d958b35..876652f 100644
+--- a/crates/owly-airdrop/src/proto/receiver.rs
++++ b/crates/owly-airdrop/src/proto/receiver.rs
+@@ -522,30 +522,39 @@ impl Connection {
+     }
+ 
+     fn ask(&mut self, value: &plist::Value) {
+-        let Ok(request) = AskRequest::from_plist(value) else {
+-            self.fail(400);
+-            return;
++        let request = match AskRequest::from_plist(value) {
++            Ok(r) => r,
++            Err(e) => {
++                eprintln!("owly: /Ask rejected (plist): {e}");
++                self.fail(400);
++                return;
++            }
+         };
+         // ASK-5: every path is checked before anyone is asked about it, and
+         // what's written must be what the prompt names: `FileBomPath` is
+-        // `./<FileName>`, or `./<folder>/<FileName>` for a regular file, as
+-        // Photos wraps each file of a multi-photo share. Extraction drops the
+-        // folder.
+-        if let Offer::Files(files) = &request.offer
+-            && files.iter().any(|f| {
++        // `./<FileName>`, or `./<folder>/<FileName>` (for both regular files
++        // and directory bundles such as Live Photos .pvt in a multi-photo share).
++        // Extraction drops the wrapper folder.
++        if let Offer::Files(files) = &request.offer {
++            for f in files {
+                 let (Ok(name), Ok(path)) =
+                     (RelPath::file_name(&f.name), RelPath::parse(&f.bom_path))
+                 else {
+-                    return true;
++                    eprintln!("owly: /Ask rejected (bad path): name={:?} bom_path={:?}", f.name, f.bom_path);
++                    self.fail(400);
++                    return;
+                 };
+-                name != path
+-                    && !(!f.is_directory
+-                        && path.components().len() == 2
+-                        && path.last() == name.last())
+-            })
+-        {
+-            self.fail(400);
+-            return;
++                if name != path
++                    && !(path.components().len() == 2 && path.last() == name.last())
++                {
++                    eprintln!(
++                        "owly: /Ask rejected (bom_path mismatch): name={:?} bom_path={:?} is_dir={}",
++                        f.name, f.bom_path, f.is_directory
++                    );
++                    self.fail(400);
++                    return;
++                }
++            }
+         }
+         self.events.push_back(Event::Ask(request.clone()));
+         self.events
+@@ -801,7 +810,7 @@ mod tests {
+             ("./folder/../photo.jpg", false),
+             ("./folder/deeper/photo.jpg", false),
+             ("./folder/other.jpg", false),
+-            ("./folder/photo.jpg", true),
++            ("./folder/deeper/photo.pvt", true),
+         ] {
+             let mut connection = Connection::new(Arc::new(Config::new("Receiver")));
+             connection.ask(&offered(&[("photo.jpg", path, directory)]));

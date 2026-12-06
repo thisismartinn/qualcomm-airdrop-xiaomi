@@ -38,6 +38,7 @@ git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0012-owly-jpeg2000-thumbnails.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0013-owly-stable-schedule-149-all-slots.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0014-owly-fast-discovery.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0015-owly-browse-from-an-ephemeral-port.patch"
+git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0016-owly-multifile-ask-fix.patch"
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"
