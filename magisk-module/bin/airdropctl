@@ -394,19 +394,19 @@ radio_up() {
     # - Keep awdl_amsdu=0 and awdl_bw=20 (amsdu>0 and bw=80 trigger WCN7851 FW SSR).
     # - 2.4 GHz Ch 6: OFDM 54 Mbps (~96 KB/s, 5x baseline, 0% 5 GHz wlan0 loss).
     # - 5 GHz Ch 44/149: VHT MCS8 NSS2 (~394 KB/s, 20x baseline, 0 drops).
-    # VHT80 is opt-in: `touch /data/adb/razr-airdrop/try_vht80` (or $CFG_DIR/try_vht80) on a 5 GHz
-    # channel in 36..48 / 149..161. The driver puts monitor + NDI on one 80 MHz block and falls
-    # back to 20 MHz by itself if the firmware refuses (see awdl_status bw=).
+    # VHT80 was removed: it left the WCN7851 firmware in a bad state and caused a kernel panic.
+    # Stale opt-in flags are cleaned up and ignored.
+    rm -f "$CFG_DIR/try_vht80" "$CFG_DIR/try_vht80.failed" 2>/dev/null || true
     _want_bw=20
-    if [ -f "$CFG_DIR/try_vht80" ] && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
-      _want_bw=80
-      [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 1 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
-    else
-      [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
-    fi
+    [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
     [ -w "$PARAMS/awdl_bw" ]          && echo "$_want_bw" > "$PARAMS/awdl_bw"  2>/dev/null || true
     [ -w "$PARAMS/awdl_amsdu" ]       && echo 0   > "$PARAMS/awdl_amsdu"       2>/dev/null || true
     [ -w "$PARAMS/awdl_tx_capacity" ] && echo 256 > "$PARAMS/awdl_tx_capacity" 2>/dev/null || true
+    # Optional TX in-flight window (patch 0009). Off (0) unless `echo N > $CFG_DIR/tx_window` (N=1..64).
+    _txw=0
+    [ -f "$CFG_DIR/tx_window" ] && _txw="$(tr -cd '0-9' < "$CFG_DIR/tx_window" | head -c 3)"
+    [ -n "$_txw" ] || _txw=0
+    [ -w "$PARAMS/awdl_tx_window" ] && echo "$_txw" > "$PARAMS/awdl_tx_window" 2>/dev/null || true
     if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
       [ -w "$PARAMS/awdl_phy" ]       && echo 3   > "$PARAMS/awdl_phy"         2>/dev/null || true
       [ -w "$PARAMS/awdl_mcs" ]       && echo 8   > "$PARAMS/awdl_mcs"         2>/dev/null || true
@@ -417,15 +417,6 @@ radio_up() {
     fi
     if ! echo 1 > "$PARAMS/awdl_enable" 2>/dev/null; then
       wifi_log "awdl_enable=1 failed (requested bw=$_want_bw); dmesg: $(dmesg 2>/dev/null | grep -i 'awdl\|wlan.*ssr\|subsystem' | tail -n 6 | tr '\n' '|')"
-      if [ "$_want_bw" = "80" ]; then
-        # VHT80 left the radio unhappy: park the opt-in flag, go back to 20 MHz and retry once.
-        mv -f "$CFG_DIR/try_vht80" "$CFG_DIR/try_vht80.failed" 2>/dev/null || rm -f "$CFG_DIR/try_vht80"
-        [ -w "$PARAMS/awdl_allow_unsafe" ] && echo 0 > "$PARAMS/awdl_allow_unsafe" 2>/dev/null || true
-        [ -w "$PARAMS/awdl_bw" ] && echo 20 > "$PARAMS/awdl_bw" 2>/dev/null || true
-        _want_bw=20
-        wifi_log "VHT80 disabled after failure; retrying at 20 MHz"
-        sleep 1
-      fi
       echo 1 > "$PARAMS/awdl_enable" 2>/dev/null || { set_error "Could not enable AWDL (driver/firmware in a bad state). Reboot the phone, or try: restart --full"; return 1; }
     fi
     wifi_log "awdl enabled: $(sed -n 's/.*\(freq=[0-9]* bw=[0-9]*\).*/\1/p' "$PARAMS/awdl_status" 2>/dev/null | head -n 1) (requested bw=$_want_bw)"

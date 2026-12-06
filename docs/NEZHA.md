@@ -240,12 +240,15 @@ All tests loaded strictly in RAM from `/data/local/tmp/awdl/` (`/vendor`, `/vend
 2. **2.4 GHz `wlan0` + `awdlmon0` coexistence:** patch 0005 re-adds `AWDLMON_CFG:` logging in `dp_mon_ht2_rx_ring_cfg()` (earlier version was dropped when 0002 was rewritten). Collect `dmesg | grep AWDLMON_CFG` with `wlan0` on 2.4 GHz and on 5 GHz before changing any code. Also: `airdropctl` forces AWDL to 2437 MHz when `wlan0` is on a different 5 GHz channel (avoids MCC; branch `claude-test`).
 3. **Daily-driver packaging:** update `magisk-module` defaults (`Xiaomi 17 Ultra`) and package a flashable KernelSU/Magisk zip + companion APK in CI.
 
-## VHT80 (patch 0008, opt-in)
+## VHT80 (removed from the module)
 
-`patches/nezha/0008-qcacld-3.0-nezha-awdl-vht80-ndi-layout.patch` starts the AWDL monitor **and** NDI vdevs on one 80 MHz
-block (36..48 -> centre 42, 149..161 -> 155) and falls back to 20 MHz if the firmware refuses it. Before, only the monitor vdev
-was widened while the NDI stayed at 20 MHz; that mismatch is a suspect (unproven) for the WCN7851 SSR seen with `awdl_bw=80`.
-Design adapted from metroid-airdrop (MIT). Off by default: it runs only when `/data/adb/razr-airdrop/try_vht80` exists
-(airdropctl then sets `awdl_allow_unsafe=1`, `awdl_bw=80`). `awdl_status` shows `bw=` (what the monitor vdev really came up with);
-`airdropd.log` logs "awdl enabled: freq=... bw=...". 40/160 MHz settings now behave as 20 MHz.
-Not validated on a WCN7851: treat the first test as a possible firmware crash.
+Patch 0008 (VHT80 NDI layout) is still in `patches/nezha/`, but the module no longer enables it: `awdl_bw=80` left the WCN7851
+firmware in a bad state ("driver in a bad state, please reboot") and one run ended in a kernel panic. `airdropctl` always uses
+20 MHz and deletes any stale `try_vht80` flag. Channel 149 (VHT MCS8 NSS2, 20 MHz) is the performance default.
+
+## TX window (patch 0009, opt-in)
+
+`awdl_tx_window` limits how many AWDL frames are in flight in the firmware (0 = unlimited, the default). A frame whose completion
+does not arrive within 200 ms stops blocking the queue (`tx_win_to` in `awdl_status` counts these). Idea from metroid-airdrop
+issue #18 (WCN7750). Enable for a test with `echo 4 > /data/adb/razr-airdrop/tx_window` and restart AirDrop; keep `awdl_amsdu=0`.
+

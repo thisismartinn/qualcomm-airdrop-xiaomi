@@ -1,0 +1,74 @@
+AWDL: optional TX in-flight window (awdl_tx_window, default 0 = off), with 200 ms completion timeout.
+
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -162,6 +162,9 @@
+ MODULE_PARM_DESC(awdl_amsdu_bytes, "AWDL A-MSDU max MPDU bytes (default 7935)");
+ module_param(awdl_collect_us, uint, 0644);
+ MODULE_PARM_DESC(awdl_collect_us, "AWDL A-MSDU bounded collect window in usec");
++static unsigned int awdl_tx_window;	/* 0 = unlimited in-flight WMI TX frames */
++module_param(awdl_tx_window, uint, 0644);
++MODULE_PARM_DESC(awdl_tx_window, "AWDL max in-flight WMI TX frames (0=unlimited, default)");
+ module_param(awdl_tx_capacity, uint, 0644);
+ MODULE_PARM_DESC(awdl_tx_capacity, "AWDL TX bridge queue capacity");
+ module_param(awdl_home_channel, bool, 0644);
+@@ -255,6 +258,8 @@
+ static atomic64_t awdl_tx_completed = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_dropped = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_retried = ATOMIC64_INIT(0);
++static atomic64_t awdl_tx_win_timeout = ATOMIC64_INIT(0);
++#define AWDL_TX_WINDOW_TIMEOUT_MS 200
+ #define AWDL_TX_SUBMIT_RETRIES 10
+ static atomic64_t awdl_tx_amsdu_frames = ATOMIC64_INIT(0);
+ static atomic64_t awdl_tx_last_status = ATOMIC64_INIT(-1);
+@@ -558,6 +563,29 @@
+ 		accepting = awdl_bridge_accepting;
+ 		spin_unlock_irqrestore(&awdl_bridge_lock, flags);
+ 
++		/*
++		 * Optional TX window: do not hand more than awdl_tx_window frames to the
++		 * firmware at once. A lost completion must not wedge the queue, so give
++		 * up waiting after AWDL_TX_WINDOW_TIMEOUT_MS and submit anyway.
++		 */
++		if (READ_ONCE(awdl_tx_window) && accepting) {
++			unsigned long win_end = jiffies +
++				msecs_to_jiffies(AWDL_TX_WINDOW_TIMEOUT_MS);
++
++			while ((s64)(atomic64_read(&awdl_tx_submitted) -
++				     atomic64_read(&awdl_tx_completed)) >=
++			       (s64)READ_ONCE(awdl_tx_window)) {
++				if (time_after(jiffies, win_end)) {
++					atomic64_inc(&awdl_tx_win_timeout);
++					break;
++				}
++				if (!READ_ONCE(awdl_bridge_accepting) ||
++				    cds_is_driver_recovering())
++					break;
++				usleep_range(100, 300);
++			}
++		}
++
+ 		hb_dt = (s64)(ktime_get_ns() - item->enqueued_ns);
+ 		atomic64_add(hb_dt, &awdl_hb_wait_sum_ns);
+ 		awdl_hb_max(&awdl_hb_wait_max_ns, hb_dt);
+@@ -1108,7 +1136,7 @@
+ 	spin_unlock_irqrestore(&awdl_rx_filter_lock, flags);
+ 
+ 	scnprintf(buf, len,
+-		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld",
++		  "tx_acc=%lld tx_sub=%lld tx_cmp=%lld tx_drop=%lld tx_pend=%lld tx_amsdu=%lld tx_st=%lld rx_flt=%u/%u(%d) tx_retry=%lld tx_win=%u tx_win_to=%lld",
+ 		  (long long)atomic64_read(&awdl_tx_accepted),
+ 		  (long long)atomic64_read(&awdl_tx_submitted),
+ 		  (long long)atomic64_read(&awdl_tx_completed),
+@@ -1117,7 +1145,9 @@
+ 		  (long long)atomic64_read(&awdl_tx_amsdu_frames),
+ 		  (long long)atomic64_read(&awdl_tx_last_status),
+ 		  rx_armed, rx_active, rx_reply,
+-		  (long long)atomic64_read(&awdl_tx_retried));
++		  (long long)atomic64_read(&awdl_tx_retried),
++		  READ_ONCE(awdl_tx_window),
++		  (long long)atomic64_read(&awdl_tx_win_timeout));
+ }
+ 
+ static int awdl_tx_stats_get(char *buf, const struct kernel_param *kp)
