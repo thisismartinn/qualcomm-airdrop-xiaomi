@@ -212,10 +212,16 @@ check_auto_off() {
       if [ "$NOW_SECS" -lt "$ev_until" ]; then
         return 0
       fi
-      if [ "$_xfer_active" = "1" ]; then
+      # A running transfer may finish past the deadline, but only for a short grace period: a stale
+      # "transfer active" flag must never keep the radio on after the Everyone window is over.
+      if [ "$_xfer_active" = "1" ] && [ $((NOW_SECS - ev_until)) -lt 120 ]; then
+        if [ $(( (NOW_SECS - ev_until) % 30 )) -eq 0 ]; then
+          echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window over; waiting for the active transfer"
+        fi
         return 0
       fi
-      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended; running set-mode off"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended (transfer_active=${_xfer_active:-0}); running set-mode off"
+      _xfer_active=0
       "$CTL" set-mode off >/dev/null 2>&1 || true
       rm -f "$EVERYONE_FILE"
       broadcast_state_changed
