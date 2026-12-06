@@ -443,8 +443,16 @@ radio_up() {
     _vht80=0
     grep -q ' bw=80 ' "$PARAMS/awdl_status" 2>/dev/null && _vht80=1
     wifi_log "owly standalone: OWLY_VHT80=$_vht80"
-    OWLY_VHT80="$_vht80" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+    # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
+    # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
+    _presence=share
+    [ -f "$CFG_DIR/presence" ] && _presence="$(tr -cd 'a-z' < "$CFG_DIR/presence" | head -c 8)"
+    case "$_presence" in fixed|share) ;; *) _presence=share ;; esac
+    wifi_log "owly standalone: presence=$_presence"
+    # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
+    RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
+        --presence "$_presence" \
         --monitor awdlmon0 \
         --tap awdl0 \
         --channel "$AWDL_CHANNEL" \
