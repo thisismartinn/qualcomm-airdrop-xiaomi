@@ -1,0 +1,264 @@
+diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+index a586b05..6772699 100644
+--- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
++++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
+@@ -978,6 +978,8 @@ int wma_awdl_bridge_set_freq(uint16_t freq)
+ 	return 0;
+ }
+ 
++static void awdl_ndi_peer_probe_cleanup(uint8_t vdev_id);
++
+ int wma_awdl_bridge_stop(void)
+ {
+ 	struct workqueue_struct *wq;
+@@ -1011,6 +1013,7 @@ int wma_awdl_bridge_stop(void)
+ 				id, (long long)atomic64_read(&awdl_tx_pending));
+ 	}
+ 
++	awdl_ndi_peer_probe_cleanup(id);
+ 	wma_awdl_rx_filter_clear(id);
+ 
+ 	spin_lock_irqsave(&awdl_bridge_lock, flags);
+@@ -1197,4 +1200,242 @@ static const struct kernel_param_ops awdl_tx_stats_ops = {
+ module_param_cb(awdl_tx_stats, &awdl_tx_stats_ops, NULL, 0444);
+ MODULE_PARM_DESC(awdl_tx_stats, "AWDL TX bridge and RX MAC filter counters");
+ 
++/*
++ * M0 Experimental NDI Data Peer Probe (opt-in via sysfs `awdl_ndi_peer_probe`):
++ * Tests whether Xiaomi stock WCN7851 FW accepts WMI_PEER_TYPE_NAN_DATA peer
++ * creation and DP data-path TX on the existing `awdlndi0` VDEV without assert/SSR.
++ *
++ * Commands (write to /sys/module/qca_cld3_peach_v2/parameters/awdl_ndi_peer_probe):
++ *   create AA:BB:CC:DD:EE:FF  - create NDI data peer + mark DP state CONN
++ *   tx [AA:BB:CC:DD:EE:FF]    - queue a dummy 802.3 IPv6 frame on awdlndi0
++ *   delete                    - remove active probe peer cleanly
++ */
++static DEFINE_MUTEX(awdl_ndi_probe_lock);
++static bool awdl_ndi_probe_active;
++static uint8_t awdl_ndi_probe_vdev = WLAN_INVALID_VDEV_ID;
++static uint8_t awdl_ndi_probe_mac[ETH_ALEN];
++static char awdl_ndi_probe_status[256] = "idle";
++
++static int awdl_ndi_parse_mac(const char *s, uint8_t out[ETH_ALEN])
++{
++	unsigned int b[ETH_ALEN];
++	int i;
++
++	if (sscanf(s, "%02x:%02x:%02x:%02x:%02x:%02x",
++		   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != ETH_ALEN)
++		return -EINVAL;
++	for (i = 0; i < ETH_ALEN; i++)
++		out[i] = (uint8_t)b[i];
++	if (is_zero_ether_addr(out) || is_broadcast_ether_addr(out))
++		return -EINVAL;
++	return 0;
++}
++
++static void awdl_ndi_peer_probe_delete_locked(uint8_t expect_vdev)
++{
++	tp_wma_handle wma;
++	QDF_STATUS st;
++
++	if (!awdl_ndi_probe_active)
++		return;
++	if (expect_vdev != WLAN_INVALID_VDEV_ID &&
++	    awdl_ndi_probe_vdev != expect_vdev)
++		return;
++
++	wma = cds_get_context(QDF_MODULE_ID_WMA);
++	if (wma) {
++		st = wma_remove_peer(wma, awdl_ndi_probe_mac,
++				     awdl_ndi_probe_vdev, false);
++		pr_info("AWDL_NDI_PROBE: delete vdev=%u mac=%pM rc=%d\n",
++			awdl_ndi_probe_vdev, awdl_ndi_probe_mac, st);
++		scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++			  "deleted vdev=%u mac=%pM rc=%d",
++			  awdl_ndi_probe_vdev, awdl_ndi_probe_mac, st);
++	} else {
++		scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++			  "deleted_no_wma vdev=%u mac=%pM",
++			  awdl_ndi_probe_vdev, awdl_ndi_probe_mac);
++	}
++	awdl_ndi_probe_active = false;
++	awdl_ndi_probe_vdev = WLAN_INVALID_VDEV_ID;
++	memset(awdl_ndi_probe_mac, 0, sizeof(awdl_ndi_probe_mac));
++}
++
++static void awdl_ndi_peer_probe_cleanup(uint8_t vdev_id)
++{
++	mutex_lock(&awdl_ndi_probe_lock);
++	awdl_ndi_peer_probe_delete_locked(vdev_id);
++	mutex_unlock(&awdl_ndi_probe_lock);
++}
++
++static int awdl_ndi_peer_probe_set(const char *val,
++				   const struct kernel_param *kp)
++{
++	char cmd[96];
++	char *p;
++	uint8_t mac[ETH_ALEN];
++	uint8_t vdev_id;
++	tp_wma_handle wma;
++	void *soc;
++	QDF_STATUS st;
++	int ret = 0;
++
++	(void)kp;
++	strscpy(cmd, val ? val : "", sizeof(cmd));
++	p = strim(cmd);
++
++	mutex_lock(&awdl_ndi_probe_lock);
++	if (!strcmp(p, "delete") || !strcmp(p, "del") || !strcmp(p, "0")) {
++		awdl_ndi_peer_probe_delete_locked(WLAN_INVALID_VDEV_ID);
++		goto out;
++	}
++
++	if (!strncmp(p, "create ", 7)) {
++		if (awdl_ndi_parse_mac(skip_spaces(p + 7), mac)) {
++			ret = -EINVAL;
++			goto out;
++		}
++		vdev_id = READ_ONCE(awdl_bridge_id);
++		if (vdev_id == WLAN_INVALID_VDEV_ID) {
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "err=no_active_ndi_vdev");
++			ret = -ENODEV;
++			goto out;
++		}
++		wma = cds_get_context(QDF_MODULE_ID_WMA);
++		soc = cds_get_context(QDF_MODULE_ID_SOC);
++		if (!wma || !soc) {
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "err=no_wma_or_soc");
++			ret = -ENODEV;
++			goto out;
++		}
++
++		awdl_ndi_peer_probe_delete_locked(WLAN_INVALID_VDEV_ID);
++
++		if (cdp_find_peer_exist(soc, WMI_PDEV_ID_SOC, mac)) {
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "err=peer_exists mac=%pM", mac);
++			ret = -EEXIST;
++			goto out;
++		}
++
++		st = wma_create_peer(wma, mac, NULL, WMI_PEER_TYPE_NAN_DATA,
++				     vdev_id, NULL, false);
++		if (st != QDF_STATUS_SUCCESS) {
++			pr_warn("AWDL_NDI_PROBE: wma_create_peer failed vdev=%u mac=%pM st=%d\n",
++				vdev_id, mac, st);
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "create_fail vdev=%u mac=%pM st=%d",
++				  vdev_id, mac, st);
++			ret = -EIO;
++			goto out;
++		}
++
++		if (!cdp_find_peer_exist_on_vdev(soc, vdev_id, mac)) {
++			pr_warn("AWDL_NDI_PROBE: peer missing in DP vdev=%u mac=%pM\n",
++				vdev_id, mac);
++			wma_remove_peer(wma, mac, vdev_id, false);
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "dp_missing vdev=%u mac=%pM", vdev_id, mac);
++			ret = -ENOENT;
++			goto out;
++		}
++
++		cdp_peer_state_update(soc, mac, OL_TXRX_PEER_STATE_CONN);
++		awdl_ndi_probe_active = true;
++		awdl_ndi_probe_vdev = vdev_id;
++		memcpy(awdl_ndi_probe_mac, mac, ETH_ALEN);
++
++		pr_info("AWDL_NDI_PROBE: created vdev=%u mac=%pM dp_found=1 state=CONN\n",
++			vdev_id, mac);
++		scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++			  "created vdev=%u mac=%pM dp_found=1 state=CONN",
++			  vdev_id, mac);
++		goto out;
++	}
++
++	if (!strcmp(p, "tx") || !strncmp(p, "tx ", 3)) {
++		struct net_device *dev;
++		struct sk_buff *skb;
++		struct ethhdr *eth;
++		int tx_rc;
++
++		if (!strncmp(p, "tx ", 3)) {
++			if (awdl_ndi_parse_mac(skip_spaces(p + 3), mac)) {
++				ret = -EINVAL;
++				goto out;
++			}
++		} else if (awdl_ndi_probe_active) {
++			memcpy(mac, awdl_ndi_probe_mac, ETH_ALEN);
++		} else {
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "err=no_probe_peer");
++			ret = -ENOENT;
++			goto out;
++		}
++
++		dev = dev_get_by_name(&init_net, "awdlndi0");
++		if (!dev) {
++			scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++				  "err=no_awdlndi0_dev");
++			ret = -ENODEV;
++			goto out;
++		}
++
++		skb = alloc_skb(256, GFP_KERNEL);
++		if (!skb) {
++			dev_put(dev);
++			ret = -ENOMEM;
++			goto out;
++		}
++		skb_reserve(skb, 64);
++		eth = skb_put_zero(skb, sizeof(*eth) + 64);
++		memcpy(eth->h_dest, mac, ETH_ALEN);
++		memcpy(eth->h_source, dev->dev_addr, ETH_ALEN);
++		eth->h_proto = htons(ETH_P_IPV6);
++		skb->dev = dev;
++		skb->protocol = eth->h_proto;
++		skb_reset_mac_header(skb);
++		skb_set_network_header(skb, sizeof(*eth));
++
++		tx_rc = dev_queue_xmit(skb);
++		pr_info("AWDL_NDI_PROBE: tx dev=awdlndi0 mac=%pM rc=%d flags=0x%x\n",
++			mac, tx_rc, dev->flags);
++		scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
++			  "tx vdev=%u mac=%pM rc=%d flags=0x%x",
++			  awdl_ndi_probe_vdev, mac, tx_rc, dev->flags);
++		dev_put(dev);
++		goto out;
++	}
++
++	ret = -EINVAL;
++out:
++	mutex_unlock(&awdl_ndi_probe_lock);
++	return ret;
++}
++
++static int awdl_ndi_peer_probe_get(char *buf, const struct kernel_param *kp)
++{
++	int len;
++
++	(void)kp;
++	mutex_lock(&awdl_ndi_probe_lock);
++	len = scnprintf(buf, 300, "%s (active=%u vdev=%u mac=%pM)\n",
++			awdl_ndi_probe_status,
++			awdl_ndi_probe_active ? 1 : 0,
++			awdl_ndi_probe_vdev,
++			awdl_ndi_probe_mac);
++	mutex_unlock(&awdl_ndi_probe_lock);
++	return len;
++}
++
++static const struct kernel_param_ops awdl_ndi_peer_probe_ops = {
++	.set = awdl_ndi_peer_probe_set,
++	.get = awdl_ndi_peer_probe_get,
++};
++module_param_cb(awdl_ndi_peer_probe, &awdl_ndi_peer_probe_ops, NULL, 0644);
++MODULE_PARM_DESC(awdl_ndi_peer_probe,
++		 "Experimental NDI data-peer probe: create <mac> | tx [mac] | delete");
++
+ #endif /* _WMA_AWDL_BRIDGE_H_ */
