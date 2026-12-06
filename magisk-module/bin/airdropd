@@ -399,15 +399,47 @@ staging_current_bytes() {
     | awk '{ s += $1 } END { printf "%d", s + 0 }'
 }
 
+# "1.2 MB/s" / "340 KB/s" from bytes per second.
+fmt_rate() {
+  if [ "$1" -ge 1048576 ]; then
+    printf '%s.%s MB/s' $(( $1 / 1048576 )) $(( ($1 % 1048576) * 10 / 1048576 ))
+  else
+    printf '%s KB/s' $(( $1 / 1024 ))
+  fi
+}
+
+# "42 s" / "3 min 5 s" from seconds.
+fmt_eta() {
+  if [ "$1" -ge 600 ]; then printf '10+ min'
+  elif [ "$1" -ge 60 ]; then printf '%s min %s s' $(( $1 / 60 )) $(( $1 % 60 ))
+  else printf '%s s' "$1"; fi
+}
+
 # Called every 0.4 s while a transfer is active to broadcast real-time % to the island.
+# Progress = bytes owly has written to staging, or (when that lags because of write buffering)
+# the awdl0 RX byte counter minus ~7% protocol overhead (measured: 35.2 MB on the wire for a
+# 32.8 MB file). It never goes backwards, stays indeterminate until real bytes arrive, and is
+# broadcast at most once a second together with a smoothed speed and time left.
 poll_transfer_progress() {
   [ "$_xfer_active" = "1" ] || return 0
 
   cur="$(staging_current_bytes)"
+  rx_now="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"
+  rx_now="${rx_now:-0}"
+  [ -n "$_xfer_rx0" ] || _xfer_rx0="$rx_now"
+  est=$(( (rx_now - _xfer_rx0) * 100 / 107 ))
+  [ "$est" -lt 0 ] && est=0
+  if [ "$_xfer_total_bytes" -gt 0 ]; then
+    _cap=$(( _xfer_total_bytes * 98 / 100 ))
+    [ "$est" -gt "$_cap" ] && est="$_cap"
+  fi
+  [ "$est" -gt "$cur" ] && cur="$est"
+  [ "$cur" -lt "${_xfer_cur_prev:-0}" ] && cur="$_xfer_cur_prev"
+  _xfer_cur_prev="$cur"
 
-  # Stall guard: no new bytes for 45 s -> drop the notification and stop polling.
+  # Stall guard: <4 KB of new data for 45 s -> drop the notification and stop polling.
   now_s="$(date +%s)"
-  if [ "$cur" != "$_xfer_last_bytes" ]; then
+  if [ "$cur" -ge $(( ${_xfer_last_bytes:--1} + 4096 )) ] || [ "${_xfer_last_bytes:--1}" -lt 0 ]; then
     _xfer_last_bytes="$cur"
     _xfer_last_move="$now_s"
   elif [ $((now_s - ${_xfer_last_move:-$now_s})) -ge 45 ]; then
@@ -416,38 +448,44 @@ poll_transfer_progress() {
     return 0
   fi
 
-  # Always compute a human-readable current size string for the detail field.
-  # This ensures the island shows e.g. "4.2M" even when total size is unknown.
+  # Smoothed speed, sampled at least 2 s apart.
+  if [ -z "$_sp_t" ]; then _sp_t="$now_s"; _sp_b="$cur"; _sp_rate=0; fi
+  if [ $((now_s - _sp_t)) -ge 2 ]; then
+    _inst=$(( (cur - _sp_b) / (now_s - _sp_t) ))
+    [ "$_inst" -lt 0 ] && _inst=0
+    if [ "${_sp_rate:-0}" -eq 0 ]; then _sp_rate="$_inst"; else _sp_rate=$(( (_sp_rate * 3 + _inst) / 4 )); fi
+    _sp_t="$now_s"; _sp_b="$cur"
+  fi
+
   if [ "$cur" -ge 1048576 ]; then
-    cur_mb_int=$(( cur / 1048576 ))
-    cur_mb_frac=$(( (cur % 1048576) * 10 / 1048576 ))
-    _cur_label="${cur_mb_int}.${cur_mb_frac} MB"
+    _cur_label="$(( cur / 1048576 )).$(( (cur % 1048576) * 10 / 1048576 )) MB"
   elif [ "$cur" -ge 1024 ]; then
-    cur_kb_int=$(( cur / 1024 ))
-    cur_kb_frac=$(( (cur % 1024) * 10 / 1024 ))
-    _cur_label="${cur_kb_int}.${cur_kb_frac} KB"
+    _cur_label="$(( cur / 1024 )).$(( (cur % 1024) * 10 / 1024 )) KB"
   else
     _cur_label="${cur} B"
   fi
 
-  if [ "$_xfer_total_bytes" -gt 0 ]; then
+  if [ "$cur" -le 0 ]; then
+    pct=-1
+    _detail=""
+  elif [ "$_xfer_total_bytes" -gt 0 ]; then
     pct=$(( cur * 100 / _xfer_total_bytes ))
-    # Clamp to 1..99 (never 0 and never 100 until "delivered" terminal)
     [ "$pct" -lt 1 ] && pct=1
     [ "$pct" -gt 99 ] && pct=99
-
-    # Format human detail string: "11.2 / 24.9 MB"
-    tot_mb_int=$(( _xfer_total_bytes / 1048576 ))
-    tot_mb_frac=$(( (_xfer_total_bytes % 1048576) * 10 / 1048576 ))
-    _detail="${_cur_label} / ${tot_mb_int}.${tot_mb_frac} MB"
+    _detail="${_cur_label} / $(( _xfer_total_bytes / 1048576 )).$(( (_xfer_total_bytes % 1048576) * 10 / 1048576 )) MB"
+    if [ "${_sp_rate:-0}" -ge 1024 ]; then
+      _left=$(( (_xfer_total_bytes - cur) / _sp_rate ))
+      [ "$_left" -lt 0 ] && _left=0
+      _detail="$_detail · $(fmt_rate "$_sp_rate") · $(fmt_eta "$_left") left"
+    fi
   else
-    # Total unknown: broadcast current size so island shows e.g. "4.2M" instead of "•••"
     pct=-1
     _detail="$_cur_label"
   fi
 
-  if [ "$pct" != "$_xfer_last_pct" ] || [ "$_xfer_active" = "1" ]; then
+  if [ "$pct" != "$_xfer_last_pct" ] || [ "$now_s" != "$_xfer_last_bc" ]; then
     _xfer_last_pct="$pct"
+    _xfer_last_bc="$now_s"
     broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "$pct" "$_detail" "" "" "$_xfer_thumb"
   fi
 }
@@ -660,6 +698,7 @@ check_incoming_prompt() {
       # Start real-time progress tracking
       _xfer_active=1
       : > "$RUN_DIR/xfer.start" 2>/dev/null || true
+      _xfer_rx0="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"; _xfer_cur_prev=0; _sp_t=""; _sp_rate=0; _xfer_last_bc=""
       _xfer_last_bytes=-1
       _xfer_last_move="$(date +%s)"
       _xfer_sender="$_sender"
@@ -768,6 +807,7 @@ dispatch_ctl_line() {
   if [ "$req" = "accept" ]; then
     _xfer_active=1
     : > "$RUN_DIR/xfer.start" 2>/dev/null || true
+    _xfer_rx0="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"; _xfer_cur_prev=0; _sp_t=""; _sp_rate=0; _xfer_last_bc=""
     _xfer_last_bytes=-1
     _xfer_last_move="$(date +%s)"
     _xfer_sender="${_ask_last_sender:-Unknown}"

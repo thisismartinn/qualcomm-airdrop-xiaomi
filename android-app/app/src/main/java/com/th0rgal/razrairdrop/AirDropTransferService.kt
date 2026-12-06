@@ -175,16 +175,35 @@ class AirDropTransferService : Service() {
         startFg(sendDetail.ifBlank { "Sending\u2026" })
 
         val poller = scope.launch {
-            // Real progress: owly prints "sent / total bytes"; airdropctl exposes the latest line.
+            // Real progress: owly prints "sent / total bytes" (airdropctl caps it at what the peer has
+            // acknowledged). Shown monotonic, with a smoothed speed and time left.
+            var lastBytes = 0L
+            var lastAt = 0L
+            var rate = 0.0
+            var best = 0L
             while (true) {
                 delay(1000)
                 val p = AirDropController.sendProgress() ?: continue
-                val pct = (p.first * 100 / p.second).toInt().coerceIn(0, 99)
-                if (pct != sendPct) {
+                if (p.second <= 0L) continue
+                val sent = maxOf(best, p.first.coerceAtMost(p.second))
+                best = sent
+                val now = System.currentTimeMillis()
+                if (lastAt == 0L) { lastAt = now; lastBytes = sent }
+                else if (now - lastAt >= 2000) {
+                    val inst = (sent - lastBytes) * 1000.0 / (now - lastAt)
+                    rate = if (rate == 0.0) inst else rate * 0.75 + inst * 0.25
+                    lastAt = now; lastBytes = sent
+                }
+                val pct = (sent * 100 / p.second).toInt().coerceIn(if (sent > 0) 1 else 0, 99)
+                val tail = if (rate >= 1024) {
+                    " \u00b7 ${AirDropText.rate(rate.toLong())} \u00b7 ${AirDropText.eta(((p.second - sent) / rate).toLong())} left"
+                } else ""
+                val stats = "$pct% \u00b7 " + AirDropText.progressDetail(
+                    "${AirDropText.humanSize(sent)} / ${AirDropText.humanSize(p.second)}"
+                ) + tail
+                if (pct != sendPct || stats != sendStats) {
                     sendPct = pct
-                    sendStats = "$pct% \u00b7 " + AirDropText.progressDetail(
-                        "${AirDropText.humanSize(p.first)} / ${AirDropText.humanSize(p.second)}"
-                    )
+                    sendStats = stats
                     runCatching {
                         NotificationManagerCompat.from(this@AirDropTransferService)
                             .notify(NOTIF_ID, buildProgressNotif(sendDetail.ifBlank { "Sending\u2026" }, ongoing = true))

@@ -929,12 +929,32 @@ cmd_send() {
   return "$rc"
 }
 
+# Highest bytes_acked among established TCP sockets on the AWDL link (fe80::/%awdl0). It is what
+# the peer has actually acknowledged, unlike owly's counter, which runs ahead by the socket and
+# driver queues. Prints nothing when `ss` is missing or has no such socket.
+awdl_acked_bytes() {
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -tin 2>/dev/null | awk '
+    /^ESTAB/ { link = ($0 ~ /fe80|awdl0/) ? 1 : 0; next }
+    link && match($0, /bytes_acked:[0-9]+/) {
+      v = substr($0, RSTART + 12, RLENGTH - 12) + 0
+      if (v > best) best = v
+    }
+    END { if (best > 0) printf "%d", best }'
+}
+
 cmd_send_progress() {
-  # "<bytes_sent> <bytes_total>" of the send in flight (0 0 if none / not started).
+  # "<bytes_sent> <bytes_total>" of the send in flight (0 0 if none / not started). The sent count
+  # is capped at what the peer has acknowledged, so the bar tracks the air, not our buffers.
   _f="$(ls -t "$RUN_DIR"/send.out.* 2>/dev/null | head -n 1)"
   [ -n "$_f" ] && [ -f "$RUN_DIR/send.active" ] || { echo "0 0"; return 0; }
-  tail -c 400 "$_f" 2>/dev/null | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
-    | awk '{ if (NF >= 3) print $1, $3; else print "0 0" }' | grep . || echo "0 0"
+  _line="$(tail -c 400 "$_f" 2>/dev/null | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
+    | awk '{ if (NF >= 3) print $1, $3; else print "0 0" }')"
+  [ -n "$_line" ] || { echo "0 0"; return 0; }
+  _sent="${_line%% *}"; _total="${_line##* }"
+  _acked="$(awdl_acked_bytes)"
+  if [ -n "$_acked" ] && [ "$_acked" -lt "$_sent" ] 2>/dev/null; then _sent="$_acked"; fi
+  echo "$_sent $_total"
 }
 
 cmd_cancel() {

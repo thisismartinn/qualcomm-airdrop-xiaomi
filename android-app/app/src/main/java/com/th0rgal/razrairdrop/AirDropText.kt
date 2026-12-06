@@ -47,10 +47,26 @@ object AirDropText {
         else -> "$bytes B"
     }
 
-    /** `"3.1 MB / 6.8 MB"` (airdropd's detail) -> `"3.1 of 6.8 MB"`; other text is returned unchanged. */
+    /**
+     * `"3.1 MB / 6.8 MB · 450 KB/s · 12 s left"` (airdropd's detail) -> `"3.1 of 6.8 MB · 450 KB/s · 12 s left"`.
+     * Only the leading "cur / total" part is rewritten; anything else is returned unchanged.
+     */
     fun progressDetail(detail: String): String {
-        val m = Regex("^([0-9.]+)\\s*(B|KB|MB|GB)?\\s*/\\s*([0-9.]+)\\s*(B|KB|MB|GB)$").find(detail.trim()) ?: return detail
+        val parts = detail.trim().split("\u00b7").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return detail
+        val m = Regex("^([0-9.]+)\\s*(B|KB|MB|GB)?\\s*/\\s*([0-9.]+)\\s*(B|KB|MB|GB)$").find(parts[0])
+            ?: return detail
         val (cur, curUnit, tot, totUnit) = m.destructured
-        return if (curUnit.isEmpty() || curUnit == totUnit) "$cur of $tot $totUnit" else "$cur $curUnit of $tot $totUnit"
+        val head = if (curUnit.isEmpty() || curUnit == totUnit) "$cur of $tot $totUnit" else "$cur $curUnit of $tot $totUnit"
+        return (listOf(head) + parts.drop(1)).joinToString(" \u00b7 ")
+    }
+
+    fun rate(bytesPerSec: Long): String =
+        if (bytesPerSec >= 1_048_576) "%.1f MB/s".format(bytesPerSec / 1_048_576.0) else "${bytesPerSec / 1024} KB/s"
+
+    fun eta(seconds: Long): String = when {
+        seconds >= 600 -> "10+ min"
+        seconds >= 60 -> "${seconds / 60} min ${seconds % 60} s"
+        else -> "$seconds s"
     }
 }
