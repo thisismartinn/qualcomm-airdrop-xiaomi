@@ -257,6 +257,46 @@ resolve_download_dir() {
   printf '%s' "$dl_dir"
 }
 
+resolve_media_dir() {
+  m_dir="/sdcard/DCIM/AirDrop"
+  for cfg in /data/adb/razr-airdrop/config.env "$RUN_DIR/config/config.env"; do
+    if [ -f "$cfg" ]; then
+      cfg_m="$( ( . "$cfg" 2>/dev/null; printf '%s' "${MEDIA_DIR:-}" ) )"
+      [ -n "$cfg_m" ] && m_dir="$cfg_m"
+      break
+    fi
+  done
+  printf '%s' "$m_dir"
+}
+
+is_media_name() {
+  case "$(printf '%s' "${1##*.}" | tr 'A-Z' 'a-z')" in
+    jpg|jpeg|png|heic|heif|gif|webp|bmp|dng|avif|mp4|mov|m4v|3gp|mkv|webm|avi) return 0 ;;
+  esac
+  return 1
+}
+
+# Moves photos/videos that arrived since the transfer started from the downloads folder into the
+# Gallery folder, indexes them, and prints the final path of the last one moved (empty if none).
+route_media_files() {
+  dl="$1"; media="$(resolve_media_dir)"; last=""
+  [ -d "$dl" ] && [ -f "$RUN_DIR/xfer.start" ] || return 0
+  mkdir -p "$media" 2>/dev/null || return 0
+  for f in $(find "$dl" -maxdepth 1 -type f -cnewer "$RUN_DIR/xfer.start" 2>/dev/null | tr ' ' '\001'); do
+    f="$(printf '%s' "$f" | tr '\001' ' ')"
+    base="$(basename "$f")"
+    is_media_name "$base" || continue
+    dst="$media/$base"; n=1
+    while [ -e "$dst" ]; do dst="$media/${base%.*}-$n.${base##*.}"; n=$((n + 1)); done
+    if mv "$f" "$dst" 2>/dev/null; then
+      last="$dst"
+      uri_f="$(printf '%s' "$dst" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
+      am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$uri_f" >/dev/null 2>&1 || true
+    fi
+  done
+  printf '%s' "$last"
+}
+
 scan_received_files() {
   dl_dir="$(resolve_download_dir)"
   [ -d "$dl_dir" ] || return 0
@@ -619,6 +659,7 @@ check_incoming_prompt() {
       record_peer_name "$_sender"
       # Start real-time progress tracking
       _xfer_active=1
+      : > "$RUN_DIR/xfer.start" 2>/dev/null || true
       _xfer_last_bytes=-1
       _xfer_last_move="$(date +%s)"
       _xfer_sender="$_sender"
@@ -640,6 +681,11 @@ check_incoming_prompt() {
         if [ -z "$_saved_path" ] || [ ! -e "$_saved_path" ]; then
           _newest="$(ls -1tc "$_saved_dir" 2>/dev/null | head -n1)"
           [ -n "$_newest" ] && _saved_path="$_saved_dir/$_newest"
+        fi
+        _routed="$(route_media_files "$_saved_dir")"
+        if [ -n "$_routed" ]; then
+          _saved_path="$_routed"
+          _saved_dir="$(dirname "$_routed")"
         fi
         _done_file="${_xfer_file:-}"
         [ -n "$_saved_path" ] && _done_file="$(basename "$_saved_path")"
@@ -721,6 +767,7 @@ dispatch_ctl_line() {
   # Ask-mode: the user accepted an offer -> start live progress tracking
   if [ "$req" = "accept" ]; then
     _xfer_active=1
+    : > "$RUN_DIR/xfer.start" 2>/dev/null || true
     _xfer_last_bytes=-1
     _xfer_last_move="$(date +%s)"
     _xfer_sender="${_ask_last_sender:-Unknown}"

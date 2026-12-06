@@ -543,7 +543,8 @@ private fun AirDropSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeader("RECEIVED FILES")
                         Text(
-                            text = "Saved to ${AirDropFolders.friendly(state.downloadDir)}",
+                            text = "Photos & videos \u2192 ${AirDropFolders.friendly(state.mediaDir)}\n" +
+                                "Other files \u2192 ${AirDropFolders.friendly(state.downloadDir)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.fgStrong,
                         )
@@ -555,9 +556,13 @@ private fun AirDropSettingsScreen(
                             )
                         }
                         FilledTonalButton(
+                            onClick = { context.startActivity(AirDropFolders.openIntent(context, state.mediaDir)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Open photos folder") }
+                        FilledTonalButton(
                             onClick = { context.startActivity(AirDropFolders.openIntent(context, state.downloadDir)) },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Open folder") }
+                        ) { Text("Open downloads folder") }
                     }
                 }
             }

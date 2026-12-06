@@ -37,6 +37,8 @@ OWLY_BIN="${OWLY_BIN:-$MODDIR/bin/owly}"
 DEVICE_NAME="$(getprop ro.product.model 2>/dev/null)"
 [ -n "$DEVICE_NAME" ] || DEVICE_NAME="Android"
 DOWNLOAD_DIR="/sdcard/Download/AirDrop"
+# Photos and videos land here instead, so the Gallery shows them.
+MEDIA_DIR="/sdcard/DCIM/AirDrop"
 RECEIVE_MODE="off"
 PREFERRED_MODE="ask"
 AWDL_CHANNEL="149"
@@ -62,6 +64,13 @@ load_config() {
     # shellcheck disable=SC1090
     . "$CFG_FILE"
   fi
+  # Older versions used one folder for everything; if that was the Gallery folder, files other
+  # than photos/videos belong in Downloads now.
+  case "$DOWNLOAD_DIR" in
+    /sdcard/DCIM/AirDrop|/sdcard/DCIM/AirDrop/|/sdcard/Pictures/AirDrop|/sdcard/Pictures/AirDrop/)
+      DOWNLOAD_DIR="/sdcard/Download/AirDrop" ;;
+  esac
+  [ -n "$MEDIA_DIR" ] || MEDIA_DIR="/sdcard/DCIM/AirDrop"
   normalize_channel
 }
 
@@ -74,6 +83,7 @@ save_config() {
   {
     printf 'DEVICE_NAME=%s\n' "$(shell_quote "$DEVICE_NAME")"
     printf 'DOWNLOAD_DIR=%s\n' "$(shell_quote "$DOWNLOAD_DIR")"
+    printf 'MEDIA_DIR=%s\n' "$(shell_quote "$MEDIA_DIR")"
     printf 'RECEIVE_MODE=%s\n' "$(shell_quote "$RECEIVE_MODE")"
     printf 'PREFERRED_MODE=%s\n' "$(shell_quote "$PREFERRED_MODE")"
     printf 'AWDL_CHANNEL=%s\n' "$(shell_quote "$AWDL_CHANNEL")"
@@ -685,6 +695,10 @@ cmd_set_config() {
         DOWNLOAD_DIR="${2:-$DOWNLOAD_DIR}"
         shift 2
         ;;
+      --media-dir)
+        MEDIA_DIR="${2:-$MEDIA_DIR}"
+        shift 2
+        ;;
       --channel)
         AWDL_CHANNEL="${2:-6}"
         shift 2
@@ -1038,6 +1052,7 @@ emit_state_json() {
   printf '"preferred_mode":"%s",' "$(json_escape "$PREFERRED_MODE")"
   printf '"device_name":"%s",' "$(json_escape "$DEVICE_NAME")"
   printf '"download_dir":"%s",' "$(json_escape "$DOWNLOAD_DIR")"
+  printf '"media_dir":"%s",' "$(json_escape "$MEDIA_DIR")"
   printf '"channel":%s,' "$AWDL_CHANNEL"
   printf '"freq":%s,' "$AWDL_FREQ"
   printf '"mac":"%s",' "$(json_escape "$AWDL_MAC")"
