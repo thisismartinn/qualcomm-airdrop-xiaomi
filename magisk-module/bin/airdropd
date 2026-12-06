@@ -195,10 +195,13 @@ check_auto_off() {
 
     # "Everyone for N minutes" window: hard stop at the deadline (unless a transfer is running),
     # and no idle auto-off while the window is open.
+    # NOTE: $EVERYONE_FILE stores Unix epoch seconds (date +%s), whereas $NOW_SECS is /proc/uptime.
     if [ -f "$EVERYONE_FILE" ]; then
       ev_until="$(cat "$EVERYONE_FILE" 2>/dev/null | tr -cd '0-9')"
       [ -n "$ev_until" ] || ev_until=0
-      if [ "$NOW_SECS" -lt "$ev_until" ]; then
+      now_epoch="$(date +%s 2>/dev/null | tr -cd '0-9')"
+      [ -n "$now_epoch" ] || now_epoch=0
+      if [ "$now_epoch" -lt "$ev_until" ]; then
         return 0
       fi
       # A running transfer may finish past the deadline, but only for a short grace period: a stale
@@ -208,13 +211,14 @@ check_auto_off() {
         _sp="$(cat "$RUN_DIR/send.active" 2>/dev/null | tr -cd '0-9')"
         [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null && _busy=1
       fi
-      if [ "$_busy" = "1" ] && [ $((NOW_SECS - ev_until)) -lt 120 ]; then
-        if [ $(( (NOW_SECS - ev_until) % 30 )) -eq 0 ]; then
-          echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window over; waiting for the active transfer"
+      _over=$((now_epoch - ev_until))
+      if [ "$_busy" = "1" ] && [ "$_over" -lt 120 ]; then
+        if [ $(( _over % 30 )) -eq 0 ]; then
+          echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window over; waiting for the active transfer (${_over}s/120s)"
         fi
         return 0
       fi
-      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended (busy=${_busy:-0}, ${NOW_SECS}>=${ev_until}); running set-mode off"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Everyone window ended (busy=${_busy:-0}, ${now_epoch}>=${ev_until}); running set-mode off"
       _xfer_active=0
       rm -f "$RUN_DIR/send.active" 2>/dev/null || true
       "$CTL" set-mode off >/dev/null 2>&1 || true
@@ -428,14 +432,29 @@ parse_total_bytes_from_log() {
   printf '0'
 }
 
-# Sum the bytes written so far into owly's staging area. owly extracts an upload into a
-# *directory* named .owly-staging-XXXX under the destination (files live inside it), so
-# look inside it; a plain file with that prefix is still counted for safety.
+# Sum bytes written so far into owly's staging area for the CURRENT transfer only.
+# Using -newer "$RUN_DIR/xfer.start" ignores leftover .owly-staging-* dirs from earlier failed transfers.
 staging_current_bytes() {
   dl_dir="$(resolve_download_dir)"
   [ -d "$dl_dir" ] || { printf '0'; return; }
-  find "$dl_dir" -maxdepth 4 -path '*/.owly-staging-*' -type f -exec stat -c %s {} + 2>/dev/null \
-    | awk '{ s += $1 } END { printf "%d", s + 0 }'
+  if [ -f "$RUN_DIR/xfer.start" ]; then
+    find "$dl_dir" -maxdepth 4 -path '*/.owly-staging-*' -type f -newer "$RUN_DIR/xfer.start" -exec stat -c %s {} + 2>/dev/null \
+      | awk '{ s += $1 } END { printf "%d", s + 0 }'
+  else
+    find "$dl_dir" -maxdepth 4 -path '*/.owly-staging-*' -type f -exec stat -c %s {} + 2>/dev/null \
+      | awk '{ s += $1 } END { printf "%d", s + 0 }'
+  fi
+}
+
+# "1.2 MB" / "340.5 KB" / "512 B" from bytes.
+fmt_size() {
+  if [ "$1" -ge 1048576 ]; then
+    printf '%s.%s MB' $(( $1 / 1048576 )) $(( ($1 % 1048576) * 10 / 1048576 ))
+  elif [ "$1" -ge 1024 ]; then
+    printf '%s.%s KB' $(( $1 / 1024 )) $(( ($1 % 1024) * 10 / 1024 ))
+  else
+    printf '%s B' "$1"
+  fi
 }
 
 # "1.2 MB/s" / "340 KB/s" from bytes per second.
@@ -454,25 +473,31 @@ fmt_eta() {
   else printf '%s s' "$1"; fi
 }
 
-# Called every 0.4 s while a transfer is active to broadcast real-time % to the island.
-# Progress = bytes owly has written to staging, or (when that lags because of write buffering)
-# the awdl0 RX byte counter minus ~7% protocol overhead (measured: 35.2 MB on the wire for a
-# 32.8 MB file). It never goes backwards, stays indeterminate until real bytes arrive, and is
-# broadcast at most once a second together with a smoothed speed and time left.
+# Called every 0.4 s while a transfer is active to broadcast real-time % to the notification.
+# Ground truth is owly's flushed staging file size (patch 0011). Only before the staging file
+# appears (cur == 0) do we fall back to awdl0 RX bytes, so compressed/overhead wire traffic
+# never overrides the true uncompressed byte count.
 poll_transfer_progress() {
   [ "$_xfer_active" = "1" ] || return 0
 
-  cur="$(staging_current_bytes)"
-  rx_now="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"
-  rx_now="${rx_now:-0}"
-  [ -n "$_xfer_rx0" ] || _xfer_rx0="$rx_now"
-  est=$(( (rx_now - _xfer_rx0) * 100 / 107 ))
-  [ "$est" -lt 0 ] && est=0
-  if [ "$_xfer_total_bytes" -gt 0 ]; then
-    _cap=$(( _xfer_total_bytes * 98 / 100 ))
-    [ "$est" -gt "$_cap" ] && est="$_cap"
+  stg="$(staging_current_bytes)"
+  stg="${stg:-0}"
+  if [ "$stg" -gt 0 ]; then
+    cur="$stg"
+  else
+    rx_now="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"
+    rx_now="${rx_now:-0}"
+    [ -n "$_xfer_rx0" ] || _xfer_rx0="$rx_now"
+    cur=$(( (rx_now - _xfer_rx0) * 100 / 107 ))
+    [ "$cur" -lt 0 ] && cur=0
+    if [ "$_xfer_total_bytes" -gt 0 ]; then
+      _cap=$(( _xfer_total_bytes * 95 / 100 ))
+      [ "$cur" -gt "$_cap" ] && cur="$_cap"
+    fi
   fi
-  [ "$est" -gt "$cur" ] && cur="$est"
+  if [ "$_xfer_total_bytes" -gt 0 ] && [ "$cur" -gt "$_xfer_total_bytes" ]; then
+    cur="$_xfer_total_bytes"
+  fi
   [ "$cur" -lt "${_xfer_cur_prev:-0}" ] && cur="$_xfer_cur_prev"
   _xfer_cur_prev="$cur"
 
@@ -496,13 +521,7 @@ poll_transfer_progress() {
     _sp_t="$now_s"; _sp_b="$cur"
   fi
 
-  if [ "$cur" -ge 1048576 ]; then
-    _cur_label="$(( cur / 1048576 )).$(( (cur % 1048576) * 10 / 1048576 )) MB"
-  elif [ "$cur" -ge 1024 ]; then
-    _cur_label="$(( cur / 1024 )).$(( (cur % 1024) * 10 / 1024 )) KB"
-  else
-    _cur_label="${cur} B"
-  fi
+  _cur_label="$(fmt_size "$cur")"
 
   if [ "$cur" -le 0 ]; then
     pct=-1
@@ -511,7 +530,7 @@ poll_transfer_progress() {
     pct=$(( cur * 100 / _xfer_total_bytes ))
     [ "$pct" -lt 1 ] && pct=1
     [ "$pct" -gt 99 ] && pct=99
-    _detail="${_cur_label} / $(( _xfer_total_bytes / 1048576 )).$(( (_xfer_total_bytes % 1048576) * 10 / 1048576 )) MB"
+    _detail="${_cur_label} / $(fmt_size "$_xfer_total_bytes")"
     if [ "${_sp_rate:-0}" -ge 1024 ]; then
       _left=$(( (_xfer_total_bytes - cur) / _sp_rate ))
       [ "$_left" -lt 0 ] && _left=0
@@ -619,6 +638,7 @@ check_incoming_prompt() {
   offer_header=""
   offer_files=""
   offer_count=0
+  offer_total_bytes=0
   # auto_has_prompt: set to 1 when accept?[y/N] is encountered within an offer block (ask mode)
   auto_has_prompt=0
   # terminal_in_offer: set to 1 when a completed/failed/declined line appeared inside an offer block
@@ -632,6 +652,7 @@ check_incoming_prompt() {
       offer_header="$line"
       offer_files=""
       offer_count=0
+      offer_total_bytes=0
       in_offer=1
       prompt_active=0
       auto_has_prompt=0
@@ -656,6 +677,8 @@ check_incoming_prompt() {
         trimmed="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         if [ -n "$trimmed" ]; then
           offer_count=$((offer_count + 1))
+          _fb="$(printf '%s' "$trimmed" | grep -oiE '[0-9][0-9,]* bytes?' | tail -n1 | tr -cd '0-9')"
+          [ -n "$_fb" ] && offer_total_bytes=$((offer_total_bytes + _fb))
           if [ "$offer_count" -eq 1 ]; then
             offer_files="$trimmed"
           elif [ "$offer_count" -eq 2 ]; then
@@ -722,6 +745,7 @@ check_incoming_prompt() {
       _ask_last_file="$(printf '%s' "$offer_files" | sed 's/,.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
       [ -z "$_ask_last_file" ] && _ask_last_file="file"
       _ask_last_count="$offer_count"
+      _ask_last_total_bytes="$offer_total_bytes"
       _ask_last_thumb="$(prepare_thumb)"
       printf '%s\n' "$summary" > "$PENDING_FILE"
       chmod 0644 "$PENDING_FILE" 2>/dev/null || true
@@ -752,7 +776,11 @@ check_incoming_prompt() {
       _xfer_sender="$_sender"
       _xfer_file="$_file"
       _xfer_last_pct=-1
-      _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+      if [ "${offer_total_bytes:-0}" -gt 0 ]; then
+        _xfer_total_bytes="$offer_total_bytes"
+      else
+        _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+      fi
       _xfer_thumb="$(prepare_thumb)"
       echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] transfer total_bytes=$_xfer_total_bytes"
       broadcast_transfer_progress "$_sender" "$_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
@@ -864,7 +892,11 @@ dispatch_ctl_line() {
     _xfer_sender="${_ask_last_sender:-Unknown}"
     _xfer_file="${_ask_last_file:-file}"
     _xfer_last_pct=-1
-    _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+    if [ "${_ask_last_total_bytes:-0}" -gt 0 ]; then
+      _xfer_total_bytes="$_ask_last_total_bytes"
+    else
+      _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+    fi
     _xfer_thumb="${_ask_last_thumb:-}"
     broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
   fi
