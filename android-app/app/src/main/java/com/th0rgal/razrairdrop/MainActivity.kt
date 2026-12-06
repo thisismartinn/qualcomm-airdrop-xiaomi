@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -555,6 +557,7 @@ private fun AirDropSettingsScreen(
                                 color = palette.fgMuted,
                             )
                         }
+                        ReceivedStrip(refreshKey = lastReceived?.lastOrNull().orEmpty() + state.discoverable)
                         FilledTonalButton(
                             onClick = { context.startActivity(AirDropFolders.openIntent(context, state.mediaDir)) },
                             modifier = Modifier.fillMaxWidth(),
@@ -1078,6 +1081,64 @@ private fun SectionHeader(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = palette.fgSubtle,
     )
+}
+
+/** Thumbnails of the most recent received files; tap one to open it. */
+@Composable
+private fun ReceivedStrip(refreshKey: String) {
+    val context = LocalContext.current
+    val palette = LocalOrbPalette.current
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf(ReceivedItems.load()) }
+    LaunchedEffect(refreshKey) {
+        // The daemon records a transfer a moment before the notification; read again shortly after.
+        items = ReceivedItems.load()
+        delay(2500)
+        items = ReceivedItems.load()
+    }
+    if (items.isEmpty()) return
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items.forEach { item ->
+            val bmp by produceState<android.graphics.Bitmap?>(null, item.path, item.size) {
+                value = ReceivedItems.thumbnail(context, item)
+            }
+            Column(
+                modifier = Modifier.width(84.dp).clickable {
+                    scope.launch {
+                        val ok = AirDropController.openSaved(item.path, share = false)
+                        if (!ok) Toast.makeText(context, "Couldn\u2019t open ${item.name}", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier.size(84.dp).clip(RoundedCornerShape(14.dp)).background(palette.fgMuted.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val b = bmp
+                    if (b != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = b.asImageBitmap(),
+                            contentDescription = item.name,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(
+                            text = item.name.substringAfterLast('.', "?").uppercase().take(4),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.fgMuted,
+                        )
+                    }
+                }
+                Text(item.name, style = MaterialTheme.typography.labelSmall, color = palette.fgStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(AirDropFolders.friendly(item.dir), style = MaterialTheme.typography.labelSmall, color = palette.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 @Composable

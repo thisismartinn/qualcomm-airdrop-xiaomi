@@ -285,6 +285,7 @@ is_media_name() {
 # Gallery folder, indexes them, and prints the final path of the last one moved (empty if none).
 route_media_files() {
   dl="$1"; media="$(resolve_media_dir)"; last=""
+  rm -f "$RUN_DIR/route.list"
   [ -d "$dl" ] && [ -f "$RUN_DIR/xfer.start" ] || return 0
   mkdir -p "$media" 2>/dev/null || return 0
   for f in $(find "$dl" -maxdepth 1 -type f -cnewer "$RUN_DIR/xfer.start" 2>/dev/null | tr ' ' '\001'); do
@@ -295,11 +296,32 @@ route_media_files() {
     while [ -e "$dst" ]; do dst="$media/${base%.*}-$n.${base##*.}"; n=$((n + 1)); done
     if mv "$f" "$dst" 2>/dev/null; then
       last="$dst"
+      printf '%s\n' "$dst" >> "$RUN_DIR/route.list" 2>/dev/null
       uri_f="$(printf '%s' "$dst" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
       am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$uri_f" >/dev/null 2>&1 || true
     fi
   done
   printf '%s' "$last"
+}
+
+# Appends what just arrived (media moved to the Gallery folder, plus anything left in the downloads
+# folder) to received.tsv: epoch, sender, path, size. The app reads it for its "Received" strip.
+record_received() {
+  _rs="$1"; _dl="$2"; _tsv="$RUN_DIR/received.tsv"; _now="$(date +%s)"
+  {
+    [ -f "$RUN_DIR/route.list" ] && cat "$RUN_DIR/route.list"
+    [ -d "$_dl" ] && [ -f "$RUN_DIR/xfer.start" ] && \
+      find "$_dl" -maxdepth 1 -mindepth 1 -cnewer "$RUN_DIR/xfer.start" ! -name '.owly-staging-*' 2>/dev/null
+  } | while IFS= read -r _p; do
+    [ -e "$_p" ] || continue
+    _sz="$(stat -c %s "$_p" 2>/dev/null | tr -cd '0-9')"
+    printf '%s\t%s\t%s\t%s\n' "$_now" "$_rs" "$_p" "${_sz:-0}" >> "$_tsv"
+  done
+  if [ -f "$_tsv" ]; then
+    tail -n 100 "$_tsv" > "$_tsv.tmp" 2>/dev/null && mv -f "$_tsv.tmp" "$_tsv"
+    chmod 0666 "$_tsv" 2>/dev/null || true
+  fi
+  rm -f "$RUN_DIR/route.list"
 }
 
 scan_received_files() {
@@ -731,6 +753,7 @@ check_incoming_prompt() {
           _saved_path="$_routed"
           _saved_dir="$(dirname "$_routed")"
         fi
+        record_received "${_xfer_sender:-Unknown}" "$(resolve_download_dir)"
         _done_file="${_xfer_file:-}"
         [ -n "$_saved_path" ] && _done_file="$(basename "$_saved_path")"
         _done_sender="${_xfer_sender:-Unknown}"
