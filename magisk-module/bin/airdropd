@@ -807,7 +807,9 @@ log_discovery_heartbeat() {
   _hb_seen="$(cat "$RUN_DIR/receive.log" "$RUN_DIR/standalone.log" 2>/dev/null | grep -c 'seen by' | tr -cd '0-9')"
   _hb_st="$(cat /sys/module/qca_cld3_peach_v2/parameters/awdl_status 2>/dev/null)"
   _hb_wl="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
-  echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] disc: peers=${_hb_peers:-0} awdl0_rx_pkts=${_hb_rx:-?} seen_by=${_hb_seen:-0} wlan0=${_hb_wl:-off} $(printf '%s' "$_hb_st" | grep -o -E '(freq|bw|tx_retry|tx_drop)=[0-9]+' | tr '\n' ' ')" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
+  # Latest owly STATS line (tx/rx counts, no_overlap = peer sequence never shares our channel, timer lateness).
+  _hb_owl="$(grep 'STATS tx_action' "$RUN_DIR/standalone.log" 2>/dev/null | tail -n 1 | sed 's/^.*STATS //' | cut -c1-300)"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] disc: peers=${_hb_peers:-0} awdl0_rx_pkts=${_hb_rx:-?} seen_by=${_hb_seen:-0} wlan0=${_hb_wl:-off} $(printf '%s' "$_hb_st" | grep -o -E '(freq|bw|tx_retry|tx_drop|tx_win|tx_win_to)=[0-9]+' | tr '\n' ' ') owly[${_hb_owl:-none}]" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
 }
 
 dispatch_ctl_line() {
