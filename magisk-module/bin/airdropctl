@@ -387,7 +387,7 @@ radio_up() {
       [ -f "$CFG_DIR/tx_window" ] && _txw="$(tr -cd '0-9' < "$CFG_DIR/tx_window" | head -c 3)"
       [ -n "$_txw" ] || _txw=4
       [ -w "$PARAMS/awdl_phy" ]         && echo 3    > "$PARAMS/awdl_phy"         2>/dev/null || true
-      [ -w "$PARAMS/awdl_mcs" ]         && echo 8    > "$PARAMS/awdl_mcs"         2>/dev/null || true
+      [ -w "$PARAMS/awdl_mcs" ]         && echo 7    > "$PARAMS/awdl_mcs"         2>/dev/null || true
       [ -w "$PARAMS/awdl_nss" ]         && echo 2    > "$PARAMS/awdl_nss"         2>/dev/null || true
       [ -w "$PARAMS/awdl_amsdu_bytes" ] && echo 7935 > "$PARAMS/awdl_amsdu_bytes" 2>/dev/null || true
       [ -w "$PARAMS/awdl_amsdu" ]       && echo "$_amsdu" > "$PARAMS/awdl_amsdu"  2>/dev/null || true
