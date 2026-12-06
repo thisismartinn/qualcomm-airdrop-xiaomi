@@ -175,40 +175,54 @@ class AirDropTransferService : Service() {
         startFg(sendDetail.ifBlank { "Sending\u2026" })
 
         val poller = scope.launch {
-            // Real progress: owly prints "sent / total bytes" (airdropctl caps it at what the peer has
-            // acknowledged). Shown monotonic, with a smoothed speed and time left.
+            // Real progress: airdropctl reports the step ("preparing", "finding", "waiting", "sending")
+            // and, once data flows, owly's byte count capped at what the peer acknowledged. Polled
+            // every 500 ms starting immediately so quick sends still show each step.
             var lastBytes = 0L
             var lastAt = 0L
             var rate = 0.0
             var best = 0L
+            fun post() = runCatching {
+                NotificationManagerCompat.from(this@AirDropTransferService)
+                    .notify(NOTIF_ID, buildProgressNotif(sendDetail.ifBlank { "Sending\u2026" }, ongoing = true))
+            }
             while (true) {
-                delay(1000)
-                val p = AirDropController.sendProgress() ?: continue
-                if (p.second <= 0L) continue
-                val sent = maxOf(best, p.first.coerceAtMost(p.second))
-                best = sent
-                val now = System.currentTimeMillis()
-                if (lastAt == 0L) { lastAt = now; lastBytes = sent }
-                else if (now - lastAt >= 2000) {
-                    val inst = (sent - lastBytes) * 1000.0 / (now - lastAt)
-                    rate = if (rate == 0.0) inst else rate * 0.75 + inst * 0.25
-                    lastAt = now; lastBytes = sent
-                }
-                val pct = (sent * 100 / p.second).toInt().coerceIn(if (sent > 0) 1 else 0, 99)
-                val tail = if (rate >= 1024) {
-                    " \u00b7 ${AirDropText.rate(rate.toLong())} \u00b7 ${AirDropText.eta(((p.second - sent) / rate).toLong())} left"
-                } else ""
-                val stats = "$pct% \u00b7 " + AirDropText.progressDetail(
-                    "${AirDropText.humanSize(sent)} / ${AirDropText.humanSize(p.second)}"
-                ) + tail
-                if (pct != sendPct || stats != sendStats) {
-                    sendPct = pct
-                    sendStats = stats
-                    runCatching {
-                        NotificationManagerCompat.from(this@AirDropTransferService)
-                            .notify(NOTIF_ID, buildProgressNotif(sendDetail.ifBlank { "Sending\u2026" }, ongoing = true))
+                val p = AirDropController.sendProgress()
+                if (p != null) {
+                    if (p.total > 0L && p.stage == "sending") {
+                        val sent = maxOf(best, p.sent.coerceAtMost(p.total))
+                        best = sent
+                        val now = System.currentTimeMillis()
+                        if (lastAt == 0L) { lastAt = now; lastBytes = sent }
+                        else if (now - lastAt >= 2000) {
+                            val inst = (sent - lastBytes) * 1000.0 / (now - lastAt)
+                            rate = if (rate == 0.0) inst else rate * 0.75 + inst * 0.25
+                            lastAt = now; lastBytes = sent
+                        }
+                        val pct = (sent * 100 / p.total).toInt().coerceIn(if (sent > 0) 1 else 0, 99)
+                        val tail = if (rate >= 1024) {
+                            " \u00b7 ${AirDropText.rate(rate.toLong())} \u00b7 ${AirDropText.eta(((p.total - sent) / rate).toLong())} left"
+                        } else ""
+                        val stats = "$pct% \u00b7 " + AirDropText.progressDetail(
+                            "${AirDropText.humanSize(sent)} / ${AirDropText.humanSize(p.total)}"
+                        ) + tail
+                        if (pct != sendPct || stats != sendStats) {
+                            sendPct = pct; sendStats = stats; post()
+                        }
+                    } else {
+                        val label = when (p.stage) {
+                            "preparing" -> "Preparing\u2026"
+                            "finding" -> "Finding $displayName\u2026"
+                            "waiting" -> "Waiting for $displayName to accept"
+                            "sending" -> "Sending\u2026"
+                            else -> ""
+                        }
+                        if (label.isNotBlank() && label != sendStats) {
+                            sendPct = -1; sendStats = label; post()
+                        }
                     }
                 }
+                delay(500)
             }
         }
         scope.launch {
@@ -219,12 +233,11 @@ class AirDropTransferService : Service() {
             }
 
             poller.cancel()
-            // Clean up staging dir now that transfer is complete
-            runCatching { stagingDir?.deleteRecursively() }
-            runCatching { AirDropController.releaseRadio() }
-
+            // Report the outcome the moment the transfer ends; housekeeping comes after.
             isRunning = false
             finishWithResult(displayName, result)
+            runCatching { stagingDir?.deleteRecursively() }
+            runCatching { AirDropController.releaseRadio() }
             stopSelf(startId)
         }
 

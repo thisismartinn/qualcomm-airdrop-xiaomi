@@ -846,12 +846,19 @@ cmd_send() {
     esac
   done
 
+  # A previous send may still be tearing the radio down in the background; this send supersedes it.
+  _cp="$(cat "$RUN_DIR/send.cleanup.pid" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_cp" ] && kill "$_cp" 2>/dev/null
+  rm -f "$RUN_DIR/send.cleanup.pid"
+  : > "$RUN_DIR/send.begin" 2>/dev/null || true
+
   ephemeral=0
   if ! read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
     ephemeral=1
     radio_up || {
       err_msg="$(cat "$LAST_ERR_FILE" 2>/dev/null)"
       [ -z "$err_msg" ] && err_msg="Failed to bring up AWDL radio"
+      rm -f "$RUN_DIR/send.begin"
       printf '{"ok":false,"error":"%s"}\n' "$(json_escape "$err_msg")"
       return 1
     }
@@ -913,18 +920,24 @@ cmd_send() {
     clear_error
   fi
 
-  if [ "$ephemeral" = "1" ] && [ ! -f "$EPHEMERAL_FLAG" ] && [ "$RECEIVE_MODE" = "off" ]; then
-    stop_pidfile "$RUN_DIR/standalone.pid"
-    echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
-    wifi_restore
-    rm -f "$PEERS_FILE"
-    write_state
-  fi
-
+  rm -f "$RUN_DIR/send.begin"
   if [ "$rc" -eq 0 ]; then
     printf '{"ok":true,"exit_code":0,"output":"%s"}\n' "$(json_escape "$output")"
   else
     printf '{"ok":false,"exit_code":%d,"output":"%s"}\n' "$rc" "$(json_escape "$output")"
+  fi
+
+  # Radio teardown (stop owly, disable AWDL, restore Wi-Fi) takes seconds; do it after the result
+  # has been handed back so the app can report "Sent" the moment the transfer ends.
+  if [ "$ephemeral" = "1" ] && [ ! -f "$EPHEMERAL_FLAG" ] && [ "$RECEIVE_MODE" = "off" ]; then
+    (
+      stop_pidfile "$RUN_DIR/standalone.pid"
+      echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
+      wifi_restore
+      rm -f "$PEERS_FILE" "$RUN_DIR/send.cleanup.pid"
+      write_state
+    ) >/dev/null 2>&1 </dev/null &
+    echo "$!" > "$RUN_DIR/send.cleanup.pid" 2>/dev/null || true
   fi
   return "$rc"
 }
@@ -944,19 +957,31 @@ awdl_acked_bytes() {
 }
 
 cmd_send_progress() {
-  # "<bytes_sent> <bytes_total>" of the send in flight (0 0 if none / not started). The sent count
-  # is capped at what the peer has acknowledged, so the bar tracks the air, not our buffers.
+  # "<bytes_sent> <bytes_total> <stage>" of the send in flight. stage is one of
+  #   idle | preparing (radio/Wi-Fi setup) | finding (looking for the peer) | waiting (for the
+  #   receiver to accept) | sending. Byte counts are 0 until data flows. The sent count is capped at
+  #   what the peer has acknowledged, so the bar tracks the air, not our buffers.
   _f="$(ls -t "$RUN_DIR"/send.out.* 2>/dev/null | head -n 1)"
-  [ -n "$_f" ] && [ -f "$RUN_DIR/send.active" ] || { echo "0 0"; return 0; }
+  if [ ! -f "$RUN_DIR/send.active" ]; then
+    if [ -n "$(find "$RUN_DIR/send.begin" -mmin -3 2>/dev/null)" ]; then echo "0 0 preparing"; else echo "0 0 idle"; fi
+    return 0
+  fi
+  [ -n "$_f" ] || { echo "0 0 finding"; return 0; }
   # owly redraws its counter with carriage returns (no newlines), so split on CR first; otherwise the
   # tail starts mid-number and yields a stale, tiny value.
-  _line="$(tail -c 800 "$_f" 2>/dev/null | tr '\r' '\n' | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
-    | awk '{ if (NF >= 3) print $1, $3; else print "0 0" }')"
-  [ -n "$_line" ] || { echo "0 0"; return 0; }
+  _txt="$(tail -c 800 "$_f" 2>/dev/null | tr '\r' '\n')"
+  _line="$(printf '%s\n' "$_txt" | grep -E '^[0-9]+ / [0-9]+ bytes' | tail -n 1 \
+    | awk '{ if (NF >= 3) print $1, $3 }')"
+  if [ -z "$_line" ]; then
+    if grep -q 'accepted' "$_f" 2>/dev/null; then echo "0 0 sending"
+    elif grep -q 'sending to' "$_f" 2>/dev/null; then echo "0 0 waiting"
+    else echo "0 0 finding"; fi
+    return 0
+  fi
   _sent="${_line%% *}"; _total="${_line##* }"
   _acked="$(awdl_acked_bytes)"
   if [ -n "$_acked" ] && [ "$_acked" -lt "$_sent" ] 2>/dev/null; then _sent="$_acked"; fi
-  echo "$_sent $_total"
+  echo "$_sent $_total sending"
 }
 
 cmd_cancel() {
