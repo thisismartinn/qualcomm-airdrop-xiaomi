@@ -1,26 +1,8 @@
 diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
-index 619d8aa..d4bcae3 100644
+index 619d8aa..0005f02 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
 +++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
-@@ -7965,6 +7965,17 @@ void dp_tx_comp_process_tx_status(struct dp_soc *soc,
- 	length = dp_tx_get_pkt_len(tx_desc);
- 
- 	dp_status = dp_tx_hw_to_qdf(ts->status);
-+	{
-+		static atomic_t wt_txc_cnt = ATOMIC_INIT(0);
-+		int n = atomic_inc_return(&wt_txc_cnt);
-+
-+		if (n <= 15 || (n % 250) == 0)
-+			pr_info("WONDER_TXC: n=%d st=%u dp_st=%u rel=%u tx_cnt=%u valid=%u pkt=%u bw=%u mcs=%u tid=%u peer=%u rssi=%d len=%u\n",
-+				n, ts->status, dp_status, ts->release_src,
-+				ts->transmit_cnt, ts->valid, ts->pkt_type,
-+				ts->bw, ts->mcs, ts->tid, ts->peer_id,
-+				ts->ack_frame_rssi, length);
-+	}
- 	if (soc->dp_debug_log_en) {
- 		dp_tx_comp_debug("--------------------\n"
- 				 "Tx Completion Stats:\n"
-@@ -9935,30 +9946,40 @@ static inline
+@@ -9935,30 +9935,40 @@ static inline
  void dp_tx_set_metadata_passthru(struct dp_vdev *vdev, qdf_nbuf_t nbuf,
  				 struct dp_tx_msdu_info_s *msdu_info)
  {
@@ -75,12 +57,55 @@ index 619d8aa..d4bcae3 100644
  }
  
  qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
-@@ -9996,6 +10017,8 @@ qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
+@@ -9996,9 +10006,26 @@ qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
  	/*
  	 * Pull the radiotap header before enqueueing the frame to TCL.
  	 */
-+	if (qdf_unlikely(qdf_nbuf_len(nbuf) <= qdf_nbuf_get_radiotap_len(nbuf)))
-+		return nbuf;
- 	qdf_nbuf_pull_head(nbuf, qdf_nbuf_get_radiotap_len(nbuf));
+-	qdf_nbuf_pull_head(nbuf, qdf_nbuf_get_radiotap_len(nbuf));
++	{
++		static atomic_t wt_txs_cnt = ATOMIC_INIT(0);
++		uint16_t rt_len = qdf_nbuf_get_radiotap_len(nbuf);
++		uint32_t orig_len = qdf_nbuf_len(nbuf);
++		uint8_t fc0 = (orig_len > rt_len) ? qdf_nbuf_data(nbuf)[rt_len] : 0;
++		int n;
  
- 	nbuf = dp_tx_send_msdu_single(vdev, nbuf, &msdu_info, peer_id, NULL);
+-	nbuf = dp_tx_send_msdu_single(vdev, nbuf, &msdu_info, peer_id, NULL);
++		if (qdf_unlikely(orig_len <= rt_len))
++			return nbuf;
++		qdf_nbuf_pull_head(nbuf, rt_len);
++
++		nbuf = dp_tx_send_msdu_single(vdev, nbuf, &msdu_info, peer_id, NULL);
++		n = atomic_inc_return(&wt_txs_cnt);
++		if (n <= 8 || (n % 500) == 0)
++			pr_info("WONDER_TXS: n=%d vdev=%u len=%u rt=%u fc0=0x%02x uc=%u ft=%u tid=%u encap=%u srch=%u meta=0x%x ret_null=%d\n",
++				n, vdev_id, orig_len, rt_len, fc0,
++				msdu_info.is_unicast, msdu_info.frame_type,
++				msdu_info.tid, vdev->tx_encap_type,
++				vdev->search_type, vdev->htt_tcl_metadata, nbuf == NULL);
++	}
+ 
+ 	return nbuf;
+ }
+diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.h b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.h
+index 7bd3533..0d0a938 100644
+--- a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.h
++++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.h
+@@ -725,6 +725,18 @@ void dp_tx_comp_process_tx_status_n_desc_wrapper(struct dp_soc *soc,
+ 						 struct dp_txrx_peer *txrx_peer,
+ 						 uint8_t ring_id)
+ {
++	if (qdf_unlikely(tx_desc && tx_desc->frm_type == dp_tx_frm_raw)) {
++		static atomic_t wt_txc_cnt = ATOMIC_INIT(0);
++		int n = atomic_inc_return(&wt_txc_cnt);
++
++		if (n <= 15 || (n % 250) == 0)
++			pr_info("WONDER_TXC: n=%d vdev_null=%d peer_null=%d st=%u rel=%u tx_cnt=%u valid=%u pkt=%u bw=%u mcs=%u tid=%u peer=%u rssi=%d len=%u\n",
++				n, vdev == NULL, txrx_peer == NULL,
++				ts->status, ts->release_src, ts->transmit_cnt,
++				ts->valid, ts->pkt_type, ts->bw, ts->mcs,
++				ts->tid, ts->peer_id, ts->ack_frame_rssi,
++				tx_desc->length);
++	}
+ 	if (qdf_unlikely(vdev && vdev->opmode == wlan_op_mode_passthru)) {
+ 		dp_tx_comp_process_tx_status_passthru(soc, tx_desc, ts,
+ 						      txrx_peer, ring_id);
