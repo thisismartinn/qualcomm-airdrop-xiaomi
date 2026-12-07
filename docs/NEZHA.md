@@ -252,3 +252,25 @@ firmware in a bad state ("driver in a bad state, please reboot") and one run end
 does not arrive within 200 ms stops blocking the queue (`tx_win_to` in `awdl_status` counts these). Idea from metroid-airdrop
 issue #18 (WCN7750). Enable for a test with `echo 4 > /data/adb/razr-airdrop/tx_window` and restart AirDrop; keep `awdl_amsdu=0`.
 
+## Wondertap (`WMI_VDEV_TYPE_WIFI_PASSTHRU` / `wondertap0`) — Verified Daily-Driver
+
+Stock `nezha` `amss20.bin` (`WLAN.GNG.2.0-01294.3`, `7,319,616` B) does not compile in Wondertap passthrough handlers, whereas OnePlus 15 EU (`CPH2747_17.0.1.203`) `amss20.bin` (`WLAN.GNG.2.0-01536`, `7,475,264` B, signed with the same Qualcomm common key) boots cleanly on `nezha` (`FW:2.0.0.0.32767.29 HW:PEACH_V2`) via a boot-loop-guarded KernelSU `post-fs-data.sh` bind-mount (`fw_pending`/`fw_skipped`) while keeping `nezha`'s own `bd_p1.elf` and `regdb_xiaomi.bin` untouched.
+
+### Kernel & Userspace Patches (`patches/nezha/wonder/` + `patches/0017-*`)
+1. `0001-qcacld-3.0-nezha-wonder-probe.patch`: exposes `wonder_probe` (`0`/`1`/`2`), `wonder_freq`, `wonder_bw` (default `80`), `wonder_phy`, `wonder_mcs`, `wonder_nss`, `wonder_cc`, and `wonder_mac`, targeting Apple AWDL BSSID `00:25:00:ff:94:73`.
+2. `0002-qcacld-3.0-nezha-wonder-policy-mgr-coex.patch`: adds `PM_PASSTHRU_MODE` to `policy_mgr` PCL handling so `wondertap0` coexists with `wlan0` in DBS (2.4 GHz `wlan0` + 5 GHz Ch 149 `wondertap0`, or 5 GHz `wlan0` + 2.4 GHz Ch 6 `wondertap0`).
+3. `0003-qca-wifi-host-cmn-nezha-wonder-tx-meta-from-80211.patch`: parses raw 802.11 MAC headers directly from `AF_PACKET` (`owly`) without `wonder.ko`'s 4-byte `struct wonder_txd`, sets `peer->bss_peer = 1` on the passthrough self-peer, keeps `DP_TX_DESC_FLAG_FAST`, and applies `raw_mode_war` WEP-bit SWAR for raw A-MSDU QoS Data frames.
+4. `0017-owly-standalone-amsdu-batch.patch`: adds opt-in `OWLY_AMSDU=1` (with non-blocking up-to-8-packet TAP burst coalescing in `driver.rs`/`native.rs`) and `OWLY_ADDBA=1` in `owly standalone`.
+
+### Hardware-Verified Benchmarks (Ch 149 / `5745 MHz`, `bw=80`, `mtu 8192`, 0 SSRs/errors)
+| Direction & Peer | Settings | Payload | Pure Time | Pure Speed |
+|---|---|---|---|---|
+| **Send → iPhone 8** | VHT80 MCS7 NSS2, `OWLY_VHT80=1 OWLY_AMSDU=1` | `33,554,432` B (32 MiB) | `2.49 s` | **13.49 MB/s** (`108 Mbps`) |
+| **Receive ← MacBook Pro** | HE80 MCS9 NSS2, `OWLY_VHT80=1 OWLY_AMSDU=1 OWLY_ADDBA=1` | `55,538,361` B (53 MiB) | `2.89 s` | **19.25 MB/s** (`154 Mbps`) |
+
+### Daily-Driver & Reboot Persistence
+- `magisk-module/post-fs-data.sh` bind-mounts `$MODDIR/firmware/peach/amss20.bin` before `cnss2` loads firmware (inert if absent; auto-disables on `fw_pending` if a boot fails).
+- `magisk-module/service.sh` clears `fw_pending` after `sys.boot_completed=1` and loads `qca_cld3_peach_v2-wonder.ko` in RAM.
+- `magisk-module/bin/airdropctl` auto-detects `wonder_probe`, brings up `wondertap0` at `5745/80 MHz` with `OWLY_VHT80=1 OWLY_AMSDU=1 OWLY_ADDBA=1` (or falls back to `2437 MHz` Reverse DBS if `wlan0` stays on 5 GHz), and restores `wlan0` cleanly on `stop`.
+
+
