@@ -183,7 +183,8 @@ is_softap_active() {
 }
 
 notify_app_state() {
-  am broadcast -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED -p com.th0rgal.razrairdrop >/dev/null 2>&1 || true
+  ( cmd activity broadcast -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED -p com.th0rgal.razrairdrop >/dev/null 2>&1 \
+    || am broadcast -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED -p com.th0rgal.razrairdrop >/dev/null 2>&1 ) </dev/null &
 }
 
 # ── Compatibility gate ──────────────────────────────────────────────────────
@@ -792,9 +793,14 @@ cmd_stop() {
   write_state
   notify_app_state
   # Clear any stuck receive-progress notification.
-  am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
-    -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
-    --es stage hide >/dev/null 2>&1 || true
+  (
+    cmd activity broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+      --es stage hide >/dev/null 2>&1 || \
+    am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+      --es stage hide >/dev/null 2>&1
+  ) </dev/null >/dev/null 2>&1 &
 }
 
 cmd_restart() {
@@ -960,7 +966,9 @@ cmd_browse() {
     "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$secs" \
     > "$out_file" 2>&1 || true
   # An empty result is often just a missed AWDL availability window: scan again, longer, once.
-  if ! grep -qE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null; then
+  # Skip the automatic rescan for short progressive probes (secs <= 3), where the caller
+  # (e.g. ShareActivity 2s -> 4s -> 6s) already drives the next round itself.
+  if [ "$secs" -gt 3 ] 2>/dev/null && ! grep -qE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null; then
     wifi_log "browse: nothing found in ${secs}s, rescanning for $((secs + 6))s"
     HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$((secs + 6))" \
@@ -1181,9 +1189,14 @@ cmd_cancel() {
     pkill -f "$OWLY_BIN send" 2>/dev/null || true
     printf '%s [airdropctl] send cancelled by user\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$RUN_DIR/send.log" 2>/dev/null || true
   fi
-  am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
-    -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
-    --es stage hide >/dev/null 2>&1 || true
+  (
+    cmd activity broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+      --es stage hide >/dev/null 2>&1 || \
+    am broadcast -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver -f 0x01000020 \
+      --es stage hide >/dev/null 2>&1
+  ) </dev/null >/dev/null 2>&1 &
   printf '{"ok":true,"cancelled":%s}\n' "$([ -n "$pid" ] && echo true || echo false)"
 }
 

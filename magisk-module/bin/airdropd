@@ -115,26 +115,30 @@ prepare_thumb() {
   printf '%s' "$_dst"
 }
 
+send_broadcast() {
+  ( cmd activity broadcast "$@" >/dev/null 2>&1 || am broadcast "$@" >/dev/null 2>&1 ) </dev/null &
+}
+
 broadcast_incoming_request() {
   summary="$1"
   thumb="${2:-}"
   count="${3:-0}"
   total_bytes="${4:-0}"
-  am broadcast \
+  send_broadcast \
     -a com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
     -f 0x01000020 \
     --es summary "$summary" \
     --es thumb "$thumb" \
     --ei count "$count" \
-    --el total_bytes "$total_bytes" >/dev/null 2>&1 || true
+    --el total_bytes "$total_bytes"
 }
 
 broadcast_state_changed() {
-  am broadcast \
+  send_broadcast \
     -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
-    -f 0x01000020 >/dev/null 2>&1 || true
+    -f 0x01000020
 }
 
 # Broadcast transfer progress for auto-mode receiving (and done/hide states).
@@ -150,7 +154,7 @@ broadcast_transfer_progress() {
   saved_path="${6:-}"
   saved_dir="${7:-}"
   thumb="${8:-}"
-  am broadcast \
+  send_broadcast \
     -a com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS \
     -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
     -f 0x01000020 \
@@ -161,7 +165,7 @@ broadcast_transfer_progress() {
     --es detail   "$detail" \
     --es path     "$saved_path" \
     --es dir      "$saved_dir" \
-    --es thumb    "$thumb" >/dev/null 2>&1 || true
+    --es thumb    "$thumb"
 }
 
 is_discoverable() {
@@ -318,7 +322,7 @@ route_media_files() {
       last="$dst"
       printf '%s\n' "$dst" >> "$RUN_DIR/route.list" 2>/dev/null
       uri_f="$(printf '%s' "$dst" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
-      am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$uri_f" >/dev/null 2>&1 || true
+      send_broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$uri_f"
     fi
   done
   printf '%s' "$last"
@@ -362,9 +366,9 @@ scan_received_files() {
   printf '%s\n' "$candidates" | while IFS= read -r f; do
     [ -f "$f" ] || continue
     uri_f="$(printf '%s' "$f" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
-    am broadcast \
+    send_broadcast \
       -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-      -d "file://$uri_f" >/dev/null 2>&1 || true
+      -d "file://$uri_f"
   done
 }
 

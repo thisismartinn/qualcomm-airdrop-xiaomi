@@ -282,7 +282,11 @@ private fun ShareSheetScreen(
             var merged = linkedMapOf<String, AirDropPeer>()
             var lastErr: String? = null
             for (round in 1..3) {
-                val secs = if (round == 1) 6 else 8
+                val secs = when (round) {
+                    1 -> 2
+                    2 -> 4
+                    else -> 6
+                }
                 val (found, err) = AirDropController.browse(secs)
                 lastErr = err
                 found.forEach { merged[it.id] = it }
