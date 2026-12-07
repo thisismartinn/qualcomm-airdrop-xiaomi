@@ -1,8 +1,8 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..e4a7c12 100644
+index 1b9a4d3..99bb235 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-@@ -1072,3 +1072,174 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+@@ -1072,3 +1072,193 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
