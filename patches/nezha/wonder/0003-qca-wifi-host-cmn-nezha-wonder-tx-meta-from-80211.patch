@@ -1,8 +1,26 @@
 diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
-index 619d8aa..2f77454 100644
+index 619d8aa..d4bcae3 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
 +++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
-@@ -9935,30 +9935,40 @@ static inline
+@@ -7965,6 +7965,17 @@ void dp_tx_comp_process_tx_status(struct dp_soc *soc,
+ 	length = dp_tx_get_pkt_len(tx_desc);
+ 
+ 	dp_status = dp_tx_hw_to_qdf(ts->status);
++	{
++		static atomic_t wt_txc_cnt = ATOMIC_INIT(0);
++		int n = atomic_inc_return(&wt_txc_cnt);
++
++		if (n <= 15 || (n % 250) == 0)
++			pr_info("WONDER_TXC: n=%d st=%u dp_st=%u rel=%u tx_cnt=%u valid=%u pkt=%u bw=%u mcs=%u tid=%u peer=%u rssi=%d len=%u\n",
++				n, ts->status, dp_status, ts->release_src,
++				ts->transmit_cnt, ts->valid, ts->pkt_type,
++				ts->bw, ts->mcs, ts->tid, ts->peer_id,
++				ts->ack_frame_rssi, length);
++	}
+ 	if (soc->dp_debug_log_en) {
+ 		dp_tx_comp_debug("--------------------\n"
+ 				 "Tx Completion Stats:\n"
+@@ -9935,30 +9946,40 @@ static inline
  void dp_tx_set_metadata_passthru(struct dp_vdev *vdev, qdf_nbuf_t nbuf,
  				 struct dp_tx_msdu_info_s *msdu_info)
  {
@@ -57,7 +75,7 @@ index 619d8aa..2f77454 100644
  }
  
  qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
-@@ -9996,6 +10006,8 @@ qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
+@@ -9996,6 +10017,8 @@ qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
  	/*
  	 * Pull the radiotap header before enqueueing the frame to TCL.
  	 */

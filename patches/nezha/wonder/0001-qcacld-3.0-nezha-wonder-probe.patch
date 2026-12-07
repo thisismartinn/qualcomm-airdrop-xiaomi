@@ -1,8 +1,31 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..4d7f6d9 100644
+index 1b9a4d3..0007e30 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-@@ -1072,3 +1072,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+@@ -158,7 +158,7 @@ wlan_hdd_convert_wonder_preamble_to_wmi(qdf_wondertap_rate_preamble_t preamble)
+ 		return WMI_RATE_PREAMBLE_EHT;
+ 	case WONDERTAP_RATE_PREAMBLE_LEGACY:
+ 	default:
+-		return WMI_RATE_PREAMBLE_CCK;
++		return WMI_RATE_PREAMBLE_OFDM;
+ 	}
+ }
+ 
+@@ -172,8 +172,11 @@ __wlan_hdd_wondertap_set_fixed_tx_rate(struct hdd_adapter *adapter,
+ 	int ret;
+ 
+ 	preamble = wlan_hdd_convert_wonder_preamble_to_wmi(params->preamble);
+-	rate_code = hdd_assemble_rate_code(preamble, params->nss - 1,
+-					   params->mcs);
++	if (params->mcs == 0xff)
++		rate_code = 0xff;
++	else
++		rate_code = hdd_assemble_rate_code(preamble, params->nss - 1,
++						   params->mcs);
+ 
+ 	ret = wma_cli_set_command(adapter->deflink->vdev_id,
+ 				  wmi_vdev_param_fixed_rate,
+@@ -1072,3 +1075,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
@@ -66,7 +89,7 @@ index 1b9a4d3..4d7f6d9 100644
 +	tr->bw = bw;
 +	tr->gi = WONDERTAP_RATE_GI_DEFAULT;
 +	tr->nss = (wonder_nss >= 1 && wonder_nss <= 2) ? wonder_nss : 2;
-+	tr->mcs = (wonder_mcs <= 11) ? wonder_mcs : 7;
++	tr->mcs = (wonder_mcs == 255) ? 0xff : ((wonder_mcs <= 11) ? wonder_mcs : 7);
 +}
 +
 +static int wonder_probe_set(const char *val, const struct kernel_param *kp)
