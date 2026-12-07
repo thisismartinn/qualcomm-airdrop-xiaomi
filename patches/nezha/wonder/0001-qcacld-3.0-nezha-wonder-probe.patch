@@ -1,8 +1,8 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..99bb235 100644
+index 1b9a4d3..4d7f6d9 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-@@ -1072,3 +1072,193 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+@@ -1072,3 +1072,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
@@ -79,7 +79,14 @@ index 1b9a4d3..99bb235 100644
 +	qdf_wondertap_tx_rate_params_t tr;
 +	qdf_wondertap_deinit_params_t dp;
 +	qdf_wondertap_rate_bw_t bw;
-+	const char *cc = (wonder_cc && wonder_cc[0] && wonder_cc[1]) ? wonder_cc : "US";
++	char cc[3] = "US";
++
++	if (wonder_cc && wonder_cc[0] >= 'A' && wonder_cc[0] <= 'Z' &&
++	    wonder_cc[1] >= 'A' && wonder_cc[1] <= 'Z') {
++		cc[0] = wonder_cc[0];
++		cc[1] = wonder_cc[1];
++		cc[2] = '\0';
++	}
 +	static const uint8_t probe_mac[ETH_ALEN] = {0x02, 0x17, 0xf2, 0x60, 0x00, 0x02};
 +	static const uint8_t probe_bssid[ETH_ALEN] = {0x00, 0x17, 0xf2, 0x00, 0x00, 0x00};
 +
@@ -184,10 +191,10 @@ index 1b9a4d3..99bb235 100644
 +static int wonder_probe_get(char *buf, const struct kernel_param *kp)
 +{
 +	(void)kp;
-+	return scnprintf(buf, 128, "active=%d last_rc=%d freq=%u bw=%u phy=%u mcs=%u nss=%u cc=%s\n",
++	return scnprintf(buf, 128, "active=%d last_rc=%d freq=%u bw=%u phy=%u mcs=%u nss=%u cc=%.2s\n",
 +			 wonder_probe_handle ? 1 : 0, wonder_probe_last_rc,
 +			 wonder_freq, wonder_bw, wonder_phy, wonder_mcs, wonder_nss,
-+			 (wonder_cc && wonder_cc[0]) ? wonder_cc : "US");
++			 (wonder_cc && wonder_cc[0] && wonder_cc[1]) ? wonder_cc : "US");
 +}
 +
 +static const struct kernel_param_ops wonder_probe_ops = {
