@@ -1,0 +1,149 @@
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index 03cb445..9e4b0a6 100644
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -68,6 +68,12 @@ pub trait Netif {
+     /// loses no packet, as with [`Air::recv`].
+     fn recv(&mut self) -> impl Future<Output = io::Result<Ipv6Packet>>;
+ 
++    /// Non-blocking drain of an immediately-ready outbound IPv6 packet, used
++    /// to coalesce bursts from TAP into A-MSDUs.
++    fn try_recv(&mut self) -> Option<Ipv6Packet> {
++        None
++    }
++
+     /// Hands the host a packet from a peer. One it can't take now is
+     /// dropped, as a full queue would drop it.
+     fn deliver(&mut self, packet: Ipv6Packet);
+@@ -230,8 +236,7 @@ impl<A: Air, N: Netif> Driver<A, N> {
+         tokio::time::Instant::from_std(self.epoch + Duration::from_micros(t.0.saturating_sub(1)))
+     }
+ 
+-    fn handle(&mut self, input: Input) {
+-        let actions: Vec<Action> = self.node.handle(input).collect();
++    fn apply_actions(&mut self, actions: Vec<Action>) {
+         for a in actions {
+             match a {
+                 Action::Transmit { at, frame } => self.transmit(at, frame),
+@@ -252,6 +257,16 @@ impl<A: Air, N: Netif> Driver<A, N> {
+         self.log_overlap();
+     }
+ 
++    fn handle(&mut self, input: Input) {
++        let actions: Vec<Action> = self.node.handle(input).collect();
++        self.apply_actions(actions);
++    }
++
++    fn handle_outbound_batch(&mut self, now: Time, packets: Vec<Ipv6Packet>) {
++        let actions: Vec<Action> = self.node.handle_outbound_batch(now, packets).collect();
++        self.apply_actions(actions);
++    }
++
+     /// Says when a shared radio's channel stops or starts overlapping the
+     /// master's sequence, as legacy's `NO OVERLAP` line did: the phone then
+     /// never addresses us, and nothing else explains the silence.
+@@ -452,7 +467,19 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+             r = d.netif.recv(), if d.takes_outbound() => match r {
+                 Ok(packet) => {
+                     let now = d.now();
+-                    d.handle(Input::Outbound { now, packet });
++                    if d.node.config().amsdu {
++                        let mut packets = Vec::with_capacity(8);
++                        packets.push(packet);
++                        while packets.len() < 8 {
++                            match d.netif.try_recv() {
++                                Some(p) => packets.push(p),
++                                None => break,
++                            }
++                        }
++                        d.handle_outbound_batch(now, packets);
++                    } else {
++                        d.handle(Input::Outbound { now, packet });
++                    }
+                 }
+                 Err(e) => return Err(e.to_string()),
+             },
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index 0d0fe3c..dfd89b0 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -309,6 +309,22 @@ impl Node {
+         out.into_iter()
+     }
+ 
++    /// Enqueue a batch of outbound IPv6 packets before servicing the TX queue,
++    /// allowing `send_unicast` to coalesce them into A-MSDUs when enabled.
++    pub fn handle_outbound_batch(
++        &mut self,
++        now: Time,
++        packets: Vec<Ipv6Packet>,
++    ) -> impl Iterator<Item = Action> + use<> {
++        let mut out = Vec::new();
++        for packet in packets {
++            self.enqueue(now, packet, &mut out);
++        }
++        self.service(now, &mut out);
++        out.push(Action::ArmTimer(self.deadline(now)));
++        out.into_iter()
++    }
++
+     pub fn config(&self) -> &Config {
+         &self.cfg
+     }
+diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
+index 3b10444..d0a0134 100644
+--- a/crates/owly-cli/src/standalone.rs
++++ b/crates/owly-cli/src/standalone.rs
+@@ -136,6 +136,10 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     cfg.rssi_threshold = args.rssi_min;
+     cfg.qos_data = true;
+     cfg.accept_psf_peers = true;
++    cfg.amsdu = std::env::var_os("OWLY_AMSDU").is_some_and(|v| v == "1");
++    cfg.accept_addba = std::env::var_os("OWLY_ADDBA").is_some_and(|v| v == "1");
++    let amsdu = cfg.amsdu;
++    let addba = cfg.accept_addba;
+ 
+     let (peers_tx, mut peers_rx) = watch::channel::<Vec<PeerInfo>>(Vec::new());
+     write_peers_file(&args.peers_file, &[]);
+@@ -146,12 +150,14 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     let mut failed = node.failed();
+ 
+     eprintln!(
+-        "{} is up on {} (ch {} / {} MHz, {:?}): {}%{} ({}) name={:?}",
++        "{} is up on {} (ch {} / {} MHz, {:?}, amsdu={}, addba={}): {}%{} ({}) name={:?}",
+         args.tap,
+         args.monitor,
+         channel.0,
+         channel.freq_mhz().unwrap_or(0),
+         presence,
++        amsdu,
++        addba,
+         mac.link_local(),
+         args.tap,
+         mac,
+diff --git a/crates/owly-radio/src/native.rs b/crates/owly-radio/src/native.rs
+index 20bbf6f..5af5a4f 100644
+--- a/crates/owly-radio/src/native.rs
++++ b/crates/owly-radio/src/native.rs
+@@ -189,6 +189,21 @@ impl Netif for Tap {
+         }
+     }
+ 
++    fn try_recv(&mut self) -> Option<Ipv6Packet> {
++        loop {
++            match self.fd.try_io(tokio::io::Interest::READABLE, |fd| {
++                Ok(nix::unistd::read(fd, &mut self.buf)?)
++            }) {
++                Ok(n) => {
++                    if let Some(packet) = Ipv6Packet::from_ethernet(&self.buf[..n]) {
++                        return Some(packet);
++                    }
++                }
++                Err(_) => return None,
++            }
++        }
++    }
++
+     fn deliver(&mut self, packet: Ipv6Packet) {
+         let frame = packet.to_ethernet();
+         if let Err(e) = nix::unistd::write(self.fd.get_ref(), &frame)
