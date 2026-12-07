@@ -22,10 +22,42 @@ Zero modifications to `/vendor`, `/vendor_dlkm`, or `/boot` — strictly RAM-onl
 
 ## CI Artifacts (`nezha-build.yml`)
 Each run publishes a draft release (`nezha-wonder-<sha>-<run>`) containing:
+- `nezha-airdrop-wonder-<sha>.zip` (flashable KernelSU / Magisk module)
+- `airdrop.apk` (2.2 MB companion Android app) + `airdrop-debug.apk`
 - `qca_cld3_peach_v2-wonder.ko` (+ ABI & BTF verification JSONs)
 - `owly-aarch64-musl` (static ARM64 binary with A-MSDU batching & ADDBA)
-- Companion Android APK (`*.apk`)
 - `SHA256SUMS`
+
+## Installation Guide (Xiaomi 17 Ultra `nezha`)
+
+> **Safety:** Zero modifications to `/vendor`, `/vendor_dlkm`, or `/boot`. Everything runs strictly in RAM + KernelSU bind-mount with an automatic boot-loop guard (`fw_pending`/`fw_skipped`).
+
+### Prerequisites
+- Rooted Xiaomi 17 Ultra (`nezha`, SM8850 / WCN7851 `peach_v2`, HyperOS `OS4.0.7.0.XPACNXM`, kernel `6.12.69`) with **KernelSU** or **Magisk**.
+- Latest release assets from **Releases**: `nezha-airdrop-wonder-<sha>.zip` and `airdrop.apk`.
+- OnePlus 15 EU (`CPH2747_17.0.1.203`) `amss20.bin` (`7,475,264` B, SHA-256 `7060066b715573d01ae258198105976221c87df07eeccd3c5ddad0c26614c117`) extracted from the official OTA *(not bundled in this repo)*.
+
+### Steps
+1. **Flash the module zip** (`nezha-airdrop-wonder-<sha>.zip`) in KernelSU Manager / Magisk Manager. **Do not reboot yet.**
+2. **Stage the Wondertap firmware** (via ADB or root shell):
+   ```bash
+   adb push amss20.bin /data/local/tmp/amss20.bin
+   adb shell su -c 'mkdir -p /data/adb/modules/razr-airdrop/firmware/peach && mv /data/local/tmp/amss20.bin /data/adb/modules/razr-airdrop/firmware/peach/amss20.bin && chmod 0644 /data/adb/modules/razr-airdrop/firmware/peach/amss20.bin'
+   ```
+3. **Install the companion app:**
+   ```bash
+   adb install -r airdrop.apk
+   ```
+4. **Reboot.** On boot:
+   - `post-fs-data.sh` bind-mounts `amss20.bin` before `cnss2` loads Wi-Fi firmware (if a boot ever fails before `boot_completed`, the next boot automatically skips the overlay).
+   - `service.sh` clears `fw_pending`, loads `qca_cld3_peach_v2-wonder.ko` in RAM, and starts `airdropd`.
+5. **Verify & use:**
+   - Open the **AirDrop** app, grant root permission, and verify **AWDL driver** is green.
+   - Set your iPhone / MacBook AirDrop to **"Everyone for 10 Minutes"**, then toggle **Ask** or **Auto-accept** (or share any file/photo via Android's Share sheet → **AirDrop**).
+   - Received photos & videos are saved to `DCIM/AirDrop`; other files are saved to `Download/AirDrop`.
+
+### Uninstall / Rollback
+Disable or remove the **Native AirDrop** module in KernelSU / Magisk Manager and reboot — stock firmware and driver are restored immediately.
 
 ## Credits
 Built on `nezha-port` and **[`th0rgal/razr-airdrop`](https://github.com/th0rgal/razr-airdrop)**, **[`t4t5/omdrop-owl`](https://github.com/t4t5/omdrop-owl)**, **[`seemoo-lab/owl`](https://github.com/seemoo-lab/owl)**, and **[`namvunhatle/metroid-airdrop`](https://github.com/namvunhatle/metroid-airdrop)**.
