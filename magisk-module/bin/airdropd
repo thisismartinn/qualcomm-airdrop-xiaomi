@@ -851,7 +851,7 @@ log_discovery_heartbeat() {
   _hb_peers="$(grep -c '[0-9a-fA-F]' "$PEERS_FILE" 2>/dev/null | tr -cd '0-9')"
   _hb_rx="$(cat /sys/class/net/awdl0/statistics/rx_packets 2>/dev/null)"
   _hb_seen="$(cat "$RUN_DIR/receive.log" "$RUN_DIR/standalone.log" 2>/dev/null | grep -c 'seen by' | tr -cd '0-9')"
-  _hb_st="$(cat /sys/module/qca_cld3_peach_v2/parameters/awdl_status 2>/dev/null)"
+  _hb_st="$(cat /sys/module/qca_cld3_peach_v2/parameters/wonder_probe 2>/dev/null || cat /sys/module/qca_cld3_peach_v2/parameters/awdl_status 2>/dev/null)"
   _hb_wl="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
   # Latest owly STATS line (tx/rx counts, no_overlap = peer sequence never shares our channel, timer lateness).
   _hb_owl="$(grep 'STATS tx_action' "$RUN_DIR/standalone.log" 2>/dev/null | tail -n 1 | sed 's/^.*STATS //' | cut -c1-300)"

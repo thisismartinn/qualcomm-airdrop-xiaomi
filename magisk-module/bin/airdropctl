@@ -1164,7 +1164,12 @@ emit_state_json() {
 
   awdl_en=false
   awdl_stat=""
-  if [ -r "$PARAMS/awdl_status" ]; then
+  if is_wonder_driver && [ -r "$PARAMS/wonder_probe" ]; then
+    awdl_stat="$(cat "$PARAMS/wonder_probe" 2>/dev/null)"
+    case "$awdl_stat" in
+      *active=1*) awdl_en=true ;;
+    esac
+  elif [ -r "$PARAMS/awdl_status" ]; then
     awdl_stat="$(cat "$PARAMS/awdl_status" 2>/dev/null)"
     case "$awdl_stat" in
       *enabled=1*) awdl_en=true ;;
