@@ -101,26 +101,75 @@ jobs:
             work-nezha/kbuild*.log
           retention-days: 7
 
+  owly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang/llvm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18
+      - name: Build static ARM64 owly (with A-MSDU batching & ADDBA)
+        env:
+          WORK_DIR: ${{ github.workspace }}/work-owly
+          OUT_DIR: ${{ github.workspace }}/out-owly
+        run: bash scripts/build/build_owly.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nezha-owly
+          path: out-owly/owly-aarch64-musl
+          retention-days: 7
+
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Gradle 8.9
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
+          unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
+      - name: Build companion Android APK
+        env:
+          GRADLE_BIN: ${{ runner.temp }}/gradle-8.9/bin/gradle
+          BUILD_OUT: ${{ github.workspace }}/out-apk
+        run: bash scripts/build/build_android_apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nezha-apk
+          path: out-apk/*.apk
+          retention-days: 7
+
   release:
-    needs: [ko]
-    if: always() && needs.ko.result == 'success'
+    needs: [ko, owly, apk]
+    if: always() && needs.ko.result == 'success' && needs.owly.result == 'success' && needs.apk.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dl }
-      - name: Publish experimental Wondertap draft release
+      - name: Publish Wondertap draft release (ko + owly + apk)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          mkdir rel; cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
+          mkdir rel
+          cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
+          cp dl/nezha-owly/owly-aarch64-musl rel/
+          cp dl/nezha-apk/*.apk rel/
           (cd rel && sha256sum * > SHA256SUMS)
           tag="nezha-wonder-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           cat > notes.md <<NOTES
-          Experimental RAM-only Wondertap feasibility build (qca_cld3_peach_v2-wonder.ko) for Xiaomi 17 Ultra (nezha).
-          Includes CONFIG_WONDER_SUPPORT=1 + CONFIG_DRIVER_PASSTHRU_MODE=1 + opt-in wonder_probe sysfs trigger.
+          Wondertap AirDrop build for Xiaomi 17 Ultra (nezha):
+          - \`qca_cld3_peach_v2-wonder.ko\` (CONFIG_WONDER_SUPPORT=1 + CONFIG_DRIVER_PASSTHRU_MODE=1 + raw_mode_war A-MSDU SWAR)
+          - \`owly-aarch64-musl\` (with OWLY_VHT80=1, OWLY_AMSDU=1 TAP burst coalescing, OWLY_ADDBA=1)
+          - Companion Android APK (fixed Download/AirDrop save location)
           Load in RAM only; never modify /vendor, /vendor_dlkm, or /boot.
           NOTES
           gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-            --title "nezha wonder probe $tag (draft)" --notes-file notes.md
+            --title "nezha wonder $tag (draft)" --notes-file notes.md
