@@ -1,8 +1,16 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..c9c9e66 100644
+index 1b9a4d3..8d064a0 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-@@ -158,7 +158,7 @@ wlan_hdd_convert_wonder_preamble_to_wmi(qdf_wondertap_rate_preamble_t preamble)
+@@ -17,6 +17,7 @@
+ #include <wma_api.h>
+ #include "cds_api.h"
+ #include "cdp_txrx_ctrl.h"
++#include "wlan_cm_roam_ucfg_api.h"
+ 
+ static struct hdd_wondertap_context *g_wt_ctx;
+ static DEFINE_MUTEX(g_wt_ctx_mutex);
+@@ -158,7 +159,7 @@ wlan_hdd_convert_wonder_preamble_to_wmi(qdf_wondertap_rate_preamble_t preamble)
  		return WMI_RATE_PREAMBLE_EHT;
  	case WONDERTAP_RATE_PREAMBLE_LEGACY:
  	default:
@@ -11,7 +19,7 @@ index 1b9a4d3..c9c9e66 100644
  	}
  }
  
-@@ -172,14 +172,16 @@ __wlan_hdd_wondertap_set_fixed_tx_rate(struct hdd_adapter *adapter,
+@@ -172,14 +173,16 @@ __wlan_hdd_wondertap_set_fixed_tx_rate(struct hdd_adapter *adapter,
  	int ret;
  
  	preamble = wlan_hdd_convert_wonder_preamble_to_wmi(params->preamble);
@@ -36,7 +44,7 @@ index 1b9a4d3..c9c9e66 100644
  
  	switch (params->gi) {
  	case WONDERTAP_RATE_GI_SHORT:
-@@ -1072,3 +1074,213 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+@@ -1072,3 +1075,274 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
@@ -250,3 +258,64 @@ index 1b9a4d3..c9c9e66 100644
 +};
 +module_param_cb(wonder_probe, &wonder_probe_ops, NULL, 0644);
 +MODULE_PARM_DESC(wonder_probe, "Wondertap probe: 1=init+set_freq+deinit, 2=init(keep), 3=live set_freq+rate, 0=deinit");
++
++static int wonder_roam_last_rc;
++
++static int wonder_roam_set(const char *val, const struct kernel_param *kp)
++{
++	struct hdd_context *hdd_ctx;
++	struct hdd_adapter *sta_adapter;
++	struct qdf_mac_addr target_bssid;
++	unsigned int b[6];
++	unsigned int freq = 0;
++	QDF_STATUS status;
++
++	(void)kp;
++	if (!val || sscanf(val, "%x:%x:%x:%x:%x:%x %u",
++			   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5],
++			   &freq) < 6) {
++		pr_err("WONDER_ROAM: expected 'aa:bb:cc:dd:ee:ff [freq_mhz]'\n");
++		wonder_roam_last_rc = -EINVAL;
++		return -EINVAL;
++	}
++	target_bssid.bytes[0] = (uint8_t)b[0];
++	target_bssid.bytes[1] = (uint8_t)b[1];
++	target_bssid.bytes[2] = (uint8_t)b[2];
++	target_bssid.bytes[3] = (uint8_t)b[3];
++	target_bssid.bytes[4] = (uint8_t)b[4];
++	target_bssid.bytes[5] = (uint8_t)b[5];
++
++	hdd_ctx = cds_get_context(QDF_MODULE_ID_HDD);
++	if (!hdd_ctx || !hdd_ctx->pdev) {
++		wonder_roam_last_rc = -ENODEV;
++		return -ENODEV;
++	}
++	sta_adapter = hdd_get_adapter(hdd_ctx, QDF_STA_MODE);
++	if (!sta_adapter || !sta_adapter->deflink) {
++		wonder_roam_last_rc = -ENODEV;
++		return -ENODEV;
++	}
++
++	status = ucfg_wlan_cm_roam_invoke(hdd_ctx->pdev,
++					  sta_adapter->deflink->vdev_id,
++					  &target_bssid, freq,
++					  CM_ROAMING_USER);
++	wonder_roam_last_rc = qdf_status_to_os_return(status);
++	pr_info("WONDER_ROAM: invoke(vdev=%u bssid=%pM freq=%u) status=%d rc=%d\n",
++		sta_adapter->deflink->vdev_id, target_bssid.bytes, freq,
++		status, wonder_roam_last_rc);
++	return wonder_roam_last_rc;
++}
++
++static int wonder_roam_get(char *buf, const struct kernel_param *kp)
++{
++	(void)kp;
++	return scnprintf(buf, 64, "last_rc=%d\n", wonder_roam_last_rc);
++}
++
++static const struct kernel_param_ops wonder_roam_ops = {
++	.set = wonder_roam_set,
++	.get = wonder_roam_get,
++};
++module_param_cb(wonder_roam, &wonder_roam_ops, NULL, 0644);
++MODULE_PARM_DESC(wonder_roam, "Invoke STA L2 roam: '<bssid> [freq_mhz]' for cross-band DBS");
