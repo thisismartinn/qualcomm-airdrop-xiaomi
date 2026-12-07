@@ -185,8 +185,8 @@ class AirDropBleScanReceiver : BroadcastReceiver() {
                     try {
                         val cached = AirDropController.readCachedState()
                         if (cached?.discoverable == true) return@launch
-                        Log.i("AirDropBleScanner", "Nearby Apple AirDrop BLE beacon detected; waking for 2 min")
-                        val state = AirDropController.everyone(2, appCtx)
+                        Log.i("AirDropBleScanner", "Nearby Apple AirDrop BLE beacon detected; waking for 90 s")
+                        val state = AirDropController.everyoneSeconds(90, appCtx)
                         AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
                         AirDropController.requestTileSync(appCtx)
                     } catch (e: Exception) {

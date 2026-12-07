@@ -63,11 +63,35 @@ index 03cb445..9e4b0a6 100644
                  }
                  Err(e) => return Err(e.to_string()),
              },
+diff --git a/crates/owly-awdl/src/lib.rs b/crates/owly-awdl/src/lib.rs
+index 0bff0a1..483a1b4 100644
+--- a/crates/owly-awdl/src/lib.rs
++++ b/crates/owly-awdl/src/lib.rs
+@@ -51,7 +51,8 @@ pub use channel::{Channel, Sequence};
+ pub use frame::Frame;
+ pub use ip::Ipv6Packet;
+ pub use node::{
+-    Action, Config, Input, MAX_PEERS, Node, Presence, RadioConstraints, Stats, UNICAST_QUEUE,
++    AMSDU_MAX_OVERRIDE, Action, Config, Input, MAX_PEERS, Node, Presence, RadioConstraints, Stats,
++    UNICAST_QUEUE,
+ };
+ pub use peer::PeerInfo;
+ pub use rate::TxRate;
 diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
-index 0d0fe3c..5656f13 100644
+index 0d0fe3c..df2a4ea 100644
 --- a/crates/owly-awdl/src/node.rs
 +++ b/crates/owly-awdl/src/node.rs
-@@ -309,6 +309,22 @@ impl Node {
+@@ -229,6 +229,9 @@ const BURST_PAUSE_US: u64 = 500;
+ const AMSDU_PACKETS: usize = 8;
+ /// What a peer that announces no HT capabilities is assumed to take.
+ const AMSDU_DEFAULT_MAX: usize = 3839;
++/// Optional runtime override (via `OWLY_AMSDU_MAX`) for maximum TX A-MSDU size in bytes.
++pub static AMSDU_MAX_OVERRIDE: core::sync::atomic::AtomicUsize =
++    core::sync::atomic::AtomicUsize::new(0);
+ 
+ struct Queued {
+     packet: Ipv6Packet,
+@@ -309,6 +312,22 @@ impl Node {
          out.into_iter()
      }
  
@@ -90,7 +114,7 @@ index 0d0fe3c..5656f13 100644
      pub fn config(&self) -> &Config {
          &self.cfg
      }
-@@ -852,9 +868,14 @@ impl Node {
+@@ -852,9 +871,17 @@ impl Node {
              let rate = self.cfg.rate.for_peer(peer.ht.as_ref());
              let mut batch = Vec::from([q]);
              if self.cfg.amsdu && peer.ht.is_some() {
@@ -98,7 +122,10 @@ index 0d0fe3c..5656f13 100644
 -                    .ht
 -                    .map_or(AMSDU_DEFAULT_MAX, |h| h.max_amsdu())
 +                let peer_max = peer.ht.map_or(AMSDU_DEFAULT_MAX, |h| h.max_amsdu());
-+                let vht_floor = if tlv::ADVERTISE_VHT80.load(core::sync::atomic::Ordering::Relaxed) {
++                let override_max = AMSDU_MAX_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++                let vht_floor = if override_max > 0 {
++                    override_max
++                } else if tlv::ADVERTISE_VHT80.load(core::sync::atomic::Ordering::Relaxed) {
 +                    7935
 +                } else {
 +                    0
@@ -109,21 +136,24 @@ index 0d0fe3c..5656f13 100644
                  let mut len = frame::amsdu_subframe_len(batch[0].packet.data.len());
                  let mut rest = VecDeque::new();
 diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
-index 3b10444..d0a0134 100644
+index 3b10444..16f67e0 100644
 --- a/crates/owly-cli/src/standalone.rs
 +++ b/crates/owly-cli/src/standalone.rs
-@@ -136,6 +136,10 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+@@ -136,6 +136,13 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
      cfg.rssi_threshold = args.rssi_min;
      cfg.qos_data = true;
      cfg.accept_psf_peers = true;
 +    cfg.amsdu = std::env::var_os("OWLY_AMSDU").is_some_and(|v| v == "1");
 +    cfg.accept_addba = std::env::var_os("OWLY_ADDBA").is_some_and(|v| v == "1");
++    if let Some(max_b) = std::env::var("OWLY_AMSDU_MAX").ok().and_then(|s| s.parse::<usize>().ok()) {
++        owly_awdl::AMSDU_MAX_OVERRIDE.store(max_b, std::sync::atomic::Ordering::Relaxed);
++    }
 +    let amsdu = cfg.amsdu;
 +    let addba = cfg.accept_addba;
  
      let (peers_tx, mut peers_rx) = watch::channel::<Vec<PeerInfo>>(Vec::new());
      write_peers_file(&args.peers_file, &[]);
-@@ -146,12 +150,14 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+@@ -146,12 +153,14 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
      let mut failed = node.failed();
  
      eprintln!(
@@ -140,10 +170,27 @@ index 3b10444..d0a0134 100644
          args.tap,
          mac,
 diff --git a/crates/owly-radio/src/native.rs b/crates/owly-radio/src/native.rs
-index 20bbf6f..5af5a4f 100644
+index 20bbf6f..09af474 100644
 --- a/crates/owly-radio/src/native.rs
 +++ b/crates/owly-radio/src/native.rs
-@@ -189,6 +189,21 @@ impl Netif for Tap {
+@@ -48,8 +48,14 @@ impl Native {
+     ) -> io::Result<Native> {
+         let monitor_index = if_index(monitor)?;
+         let mut rtnl = Rtnl::open()?;
+-        if let Err(e) = rtnl.set_mtu(monitor_index, MONITOR_MTU) {
+-            tracing::info!("{monitor} keeps its MTU, not {MONITOR_MTU}: {e}");
++        let cur_mtu = std::fs::read_to_string(format!("/sys/class/net/{monitor}/mtu"))
++            .ok()
++            .and_then(|m| m.trim().parse::<u32>().ok())
++            .unwrap_or(0);
++        if cur_mtu < MONITOR_MTU {
++            if let Err(e) = rtnl.set_mtu(monitor_index, MONITOR_MTU) {
++                tracing::info!("{monitor} keeps its MTU, not {MONITOR_MTU}: {e}");
++            }
+         }
+         let monitor_mtu = std::fs::read_to_string(format!("/sys/class/net/{monitor}/mtu"))
+             .ok()
+@@ -189,6 +195,21 @@ impl Netif for Tap {
          }
      }
  

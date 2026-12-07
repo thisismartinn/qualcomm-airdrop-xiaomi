@@ -262,8 +262,11 @@ private fun ShareSheetScreen(
     var peerStates by remember { mutableStateOf<Map<String, PeerState>>(emptyMap()) }
     var transferStarted by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
+    var scanAttempt by remember { mutableIntStateOf(0) }
 
     fun scanPeers() {
+        scanAttempt += 1
+        AirDropBleWake.setShareActive(context, true)
         scope.launch {
             scanning = true
             statusMessage = "Looking for devices\u2026"
@@ -308,10 +311,18 @@ private fun ShareSheetScreen(
         }
     }
 
-    LaunchedEffect(transferStarted) {
+    LaunchedEffect(transferStarted, scanAttempt) {
         if (transferStarted) {
             kotlinx.coroutines.delay(600)
             onDismiss()
+        } else if (scanAttempt > 0) {
+            kotlinx.coroutines.delay(60_000L)
+            if (!transferStarted) {
+                AirDropBleWake.setShareActive(context, false)
+                AirDropController.releaseRadio()
+                scanning = false
+                statusMessage = "Idle timeout (60 s) \u2014 tap Scan again"
+            }
         }
     }
 

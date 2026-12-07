@@ -758,20 +758,31 @@ cmd_start() {
 
 cmd_everyone() {
   # "Everyone for 10 minutes": receive from any device for a fixed window, then switch off.
-  # `everyone [minutes]` starts/extends the window, `everyone off` ends it now.
+  # `everyone [minutes|<N>s]` starts/extends the window, `everyone off` ends it now.
   arg="${1:-10}"
-  if [ "$arg" = "off" ] || [ "$arg" = "0" ]; then
+  if [ "$arg" = "off" ] || [ "$arg" = "0" ] || [ "$arg" = "0s" ]; then
     cmd_stop
     return 0
   fi
-  case "$arg" in ''|*[!0-9]*) arg=10 ;; esac
-  [ "$arg" -gt 60 ] && arg=60
+  case "$arg" in
+    *s)
+      secs="${arg%s}"
+      case "$secs" in ''|*[!0-9]*) secs=90 ;; esac
+      [ "$secs" -lt 15 ] && secs=15
+      [ "$secs" -gt 3600 ] && secs=3600
+      ;;
+    *)
+      case "$arg" in ''|*[!0-9]*) arg=10 ;; esac
+      [ "$arg" -gt 60 ] && arg=60
+      secs=$(( arg * 60 ))
+      ;;
+  esac
   mode="$PREFERRED_MODE"
   [ "$mode" = "off" ] && mode="ask"
   if ! read_pid "$RUN_DIR/receive.pid" >/dev/null; then
     cmd_start "$mode" || return 1
   fi
-  echo $(( $(date +%s) + arg * 60 )) > "$EVERYONE_FILE"
+  echo $(( $(date +%s) + secs )) > "$EVERYONE_FILE"
   chmod 0644 "$EVERYONE_FILE" 2>/dev/null || true
   write_state
   notify_app_state

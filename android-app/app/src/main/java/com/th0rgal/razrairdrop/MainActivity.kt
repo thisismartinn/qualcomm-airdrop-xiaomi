@@ -931,7 +931,7 @@ private fun AirDropSettingsScreen(
                                     color = palette.fgStrong,
                                 )
                                 Text(
-                                    text = "Hardware-filtered BLE scan (~0% idle battery). Automatically wakes AirDrop for 2 min when a nearby iPhone/Mac opens Share.",
+                                    text = "Hardware-filtered BLE scan (~0% idle battery). Automatically wakes AirDrop for 90 s when a nearby iPhone/Mac opens Share.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.fgMuted,
                                 )

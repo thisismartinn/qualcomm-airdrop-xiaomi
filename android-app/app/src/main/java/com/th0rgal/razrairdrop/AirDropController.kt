@@ -240,6 +240,12 @@ object AirDropController {
         return parseCommandState(res)
     }
 
+    suspend fun everyoneSeconds(seconds: Int, context: Context? = null): AirDropState {
+        val res = runCtl("everyone ${seconds}s", timeoutMs = 60_000L)
+        context?.let { requestTileSync(it) }
+        return parseCommandState(res)
+    }
+
     suspend fun toggle(context: Context? = null): AirDropState {
         val res = runCtl("toggle", timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
