@@ -61,6 +61,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Silent foreground service keeping inbound BLE AirDrop prompt alive when app is closed -->
+        <service
+            android:name=".AirDropBleMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- Runs the actual AirDrop send in the background (user can dismiss ShareActivity immediately) -->
         <service
             android:name=".AirDropTransferService"
