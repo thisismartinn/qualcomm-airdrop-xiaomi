@@ -135,6 +135,42 @@ index 0d0fe3c..df2a4ea 100644
                      .min(self.cfg.max_frame.saturating_sub(frame::HEADER_LEN + 2));
                  let mut len = frame::amsdu_subframe_len(batch[0].packet.data.len());
                  let mut rest = VecDeque::new();
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index 3314135..506f5a1 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -439,6 +439,22 @@ fn random_service_id() -> io::Result<String> {
+     Ok(mdns::service_id(bytes))
+ }
+ 
++fn stable_service_id(iface_name: &str) -> io::Result<String> {
++    if let Ok(text) = std::fs::read_to_string(format!("/sys/class/net/{iface_name}/address")) {
++        let parts: Vec<u8> = text
++            .trim()
++            .split(':')
++            .filter_map(|h| u8::from_str_radix(h, 16).ok())
++            .collect();
++        if parts.len() == 6 {
++            let mut bytes = [0u8; 6];
++            bytes.copy_from_slice(&parts);
++            return Ok(mdns::service_id(bytes));
++        }
++    }
++    random_service_id()
++}
++
+ /// BLE-5: a fresh tag per advert.
+ fn random_tag() -> io::Result<[u8; 3]> {
+     let mut tag = [0; 3];
+@@ -749,7 +765,7 @@ async fn run_receiver(
+     let (receiver, mut events) = Receiver::bind(addr, &identity, Options::new(config, dir)).await?;
+     tokio::spawn(receiver.run());
+ 
+-    let service_id = random_service_id()?;
++    let service_id = stable_service_id(&iface.name)?;
+     let registration = if no_mdns {
+         None
+     } else {
 diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
 index 3b10444..16f67e0 100644
 --- a/crates/owly-cli/src/standalone.rs
