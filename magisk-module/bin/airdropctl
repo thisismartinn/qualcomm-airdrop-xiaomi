@@ -376,10 +376,16 @@ radio_up() {
 
   _mon_iface="awdlmon0"
   _vht80=0
+  _owly_amsdu=0
+  _owly_addba=0
 
   if is_wonder_driver; then
     _mon_iface="wondertap0"
     if ! is_awdl_enabled; then
+      _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+      if [ "$WIFI_OFF_MODE" = "auto" ] && [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
+        wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
+      fi
       _cc="$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n1)"
       [ -n "$_cc" ] || _cc="US"
       _want_bw=20
@@ -417,7 +423,11 @@ radio_up() {
       fi
       wifi_log "wondertap enabled: $(cat "$PARAMS/wonder_probe" 2>/dev/null)"
     fi
-    grep -q 'bw=80' "$PARAMS/wonder_probe" 2>/dev/null && _vht80=1
+    if grep -q 'bw=80' "$PARAMS/wonder_probe" 2>/dev/null; then
+      _vht80=1
+      _owly_amsdu=1
+      _owly_addba=1
+    fi
     ip link set wondertap0 mtu 8192 2>/dev/null || true
     ip link set wondertap0 up || { set_error "Failed bringing wondertap0 up"; return 1; }
   else
@@ -497,7 +507,7 @@ radio_up() {
     : > "$RUN_DIR/standalone.log"
     chmod 0644 "$RUN_DIR/standalone.log" 2>/dev/null || true
     # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
-    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80"
+    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba"
     # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
     # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
     _presence=share
@@ -505,7 +515,8 @@ radio_up() {
     case "$_presence" in fixed|share) ;; *) _presence=share ;; esac
     wifi_log "owly standalone: presence=$_presence"
     # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
-    RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+    RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" \
+      HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --presence "$_presence" \
         --monitor "$_mon_iface" \
