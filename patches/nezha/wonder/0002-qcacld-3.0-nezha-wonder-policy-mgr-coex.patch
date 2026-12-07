@@ -1,5 +1,5 @@
 diff --git a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
-index 1111111..2222222 100644
+index 0618481..7c549e9 100644
 --- a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
 +++ b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
 @@ -2181,6 +2181,7 @@ static QDF_STATUS policy_mgr_mode_specific_modification_on_pcl(
@@ -10,3 +10,29 @@ index 1111111..2222222 100644
  		status = QDF_STATUS_SUCCESS;
  		break;
  	case PM_LL_LT_SAP_MODE:
+diff --git a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_tables_2x2_dbs_sbs_i.h b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_tables_2x2_dbs_sbs_i.h
+index 54a260a..60a0a9b 100644
+--- a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_tables_2x2_dbs_sbs_i.h
++++ b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_tables_2x2_dbs_sbs_i.h
+@@ -66,7 +66,9 @@ pm_second_connection_pcl_dbs_sbs_2x2_table = {
+ 	[PM_NDI_MODE] = {PM_MAX_PCL_TYPE, PM_MAX_PCL_TYPE, PM_MAX_PCL_TYPE},
+ 	[PM_LL_LT_SAP_MODE] = {PM_SBS_CH_MCC_CH, PM_SBS_CH_MCC_CH,
+ 			       PM_SBS_CH_MCC_CH},
+-	[PM_PASSTHRU_MODE] = {PM_24G, PM_24G, PM_24G} },
++	[PM_PASSTHRU_MODE] = {PM_SCC_CH_SBS_CH_24G,
++			      PM_SCC_CH_SBS_CH_24G,
++			      PM_SBS_CH_24G_SCC_CH} },
+ 
+ 	[PM_STA_5_2x2] = {
+ 	[PM_STA_MODE] = {PM_SBS_CH_SCC_CH_24G,
+@@ -81,7 +83,9 @@ pm_second_connection_pcl_dbs_sbs_2x2_table = {
+ 	[PM_NDI_MODE] = {PM_MAX_PCL_TYPE, PM_MAX_PCL_TYPE, PM_MAX_PCL_TYPE},
+ 	[PM_LL_LT_SAP_MODE] = {PM_SBS_CH_MCC_CH, PM_SBS_CH_MCC_CH,
+ 			       PM_SBS_CH_MCC_CH},
+-	[PM_PASSTHRU_MODE] = {PM_24G, PM_24G, PM_24G} },
++	[PM_PASSTHRU_MODE] = {PM_SCC_CH_SBS_CH_24G,
++			      PM_SCC_CH_SBS_CH_24G,
++			      PM_SBS_CH_24G_SCC_CH} },
+ 
+ 	[PM_P2P_CLI_24_1x1] = {
+ 	[PM_STA_MODE] = {PM_5G_SCC_CH, PM_SCC_CH_5G, PM_5G_SCC_CH},

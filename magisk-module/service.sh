@@ -23,6 +23,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
   [ "$i" -ge 90 ] && break
 done
 log "Boot completed (waited $((i * 2))s)"
+rm -f "$CFG_DIR/fw_pending" 2>/dev/null || true
 
 # 2. Wait briefly for stock Wi-Fi driver to settle before RAM swap
 i=0
@@ -32,12 +33,13 @@ while ! grep -q '^qca_cld3_peach_v2 ' /proc/modules 2>/dev/null; do
   [ "$i" -ge 30 ] && break
 done
 
-# 3. Load patched AWDL kernel module strictly in RAM
-if [ ! -e /sys/module/qca_cld3_peach_v2/parameters/awdl_enable ]; then
-  log "Loading RAM-only qca_cld3_peach_v2-awdl.ko"
+# 3. Load patched AWDL / Wondertap kernel module strictly in RAM
+if [ ! -e /sys/module/qca_cld3_peach_v2/parameters/awdl_enable ] &&
+   [ ! -e /sys/module/qca_cld3_peach_v2/parameters/wonder_probe ]; then
+  log "Loading RAM-only patched qca_cld3_peach_v2.ko"
   "$MODDIR/bin/airdropctl" load >> "$LOG" 2>&1 || log "WARN: module load returned $?"
 else
-  log "Patched qca_cld3_peach_v2-awdl.ko already active"
+  log "Patched qca_cld3_peach_v2.ko already active"
 fi
 
 # 3b. Wi-Fi was turned off by AirDrop (Wi-Fi-off option) and the phone then rebooted/crashed:

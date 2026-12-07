@@ -1,5 +1,5 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..b2b8c51 100644
+index 1b9a4d3..c9c9e66 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 @@ -158,7 +158,7 @@ wlan_hdd_convert_wonder_preamble_to_wmi(qdf_wondertap_rate_preamble_t preamble)
@@ -36,7 +36,7 @@ index 1b9a4d3..b2b8c51 100644
  
  	switch (params->gi) {
  	case WONDERTAP_RATE_GI_SHORT:
-@@ -1072,3 +1074,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+@@ -1072,3 +1074,213 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
@@ -57,9 +57,9 @@ index 1b9a4d3..b2b8c51 100644
 +module_param(wonder_freq, uint, 0644);
 +MODULE_PARM_DESC(wonder_freq, "Wondertap center/primary frequency in MHz (default 5745)");
 +
-+static unsigned int wonder_bw = 20;
++static unsigned int wonder_bw = 80;
 +module_param(wonder_bw, uint, 0644);
-+MODULE_PARM_DESC(wonder_bw, "Wondertap bandwidth in MHz: 20, 40, 80, 160 (default 20)");
++MODULE_PARM_DESC(wonder_bw, "Wondertap bandwidth in MHz: 20, 40, 80, 160 (default 80)");
 +
 +static unsigned int wonder_phy = WONDERTAP_RATE_PREAMBLE_VHT;
 +module_param(wonder_phy, uint, 0644);
@@ -76,6 +76,10 @@ index 1b9a4d3..b2b8c51 100644
 +static char *wonder_cc = "US";
 +module_param(wonder_cc, charp, 0644);
 +MODULE_PARM_DESC(wonder_cc, "Wondertap ISO-3166 alpha-2 country code (default US)");
++
++static char *wonder_mac = "02:17:f2:60:00:02";
++module_param(wonder_mac, charp, 0644);
++MODULE_PARM_DESC(wonder_mac, "Wondertap self MAC address (default 02:17:f2:60:00:02)");
 +
 +static qdf_wondertap_rate_bw_t wonder_mhz_to_bw(unsigned int mhz)
 +{
@@ -121,8 +125,17 @@ index 1b9a4d3..b2b8c51 100644
 +		cc[1] = wonder_cc[1];
 +		cc[2] = '\0';
 +	}
-+	static const uint8_t probe_mac[ETH_ALEN] = {0x02, 0x17, 0xf2, 0x60, 0x00, 0x02};
++	uint8_t probe_mac[ETH_ALEN] = {0x02, 0x17, 0xf2, 0x60, 0x00, 0x02};
 +	static const uint8_t probe_bssid[ETH_ALEN] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
++	unsigned int m[ETH_ALEN];
++
++	if (wonder_mac &&
++	    sscanf(wonder_mac, "%x:%x:%x:%x:%x:%x",
++	           &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == ETH_ALEN) {
++		int i;
++		for (i = 0; i < ETH_ALEN; i++)
++			probe_mac[i] = (uint8_t)m[i];
++	}
 +
 +	(void)kp;
 +	if (rc || cmd > 3)
