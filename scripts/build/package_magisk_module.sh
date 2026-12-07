@@ -25,9 +25,10 @@ fi
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/razr-airdrop-magisk.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
+KO_BASENAME="$(basename "$KO_PATH")"
 cp -a "$MOD_SRC/." "$STAGE_DIR/"
 mkdir -p "$STAGE_DIR/bin"
-cp "$KO_PATH" "$STAGE_DIR/qca_cld3_peach_v2-awdl.ko"
+cp "$KO_PATH" "$STAGE_DIR/$KO_BASENAME"
 cp "$OWLY_PATH" "$STAGE_DIR/bin/owly"
 
 # Compatibility gate data: airdropctl refuses to insmod unless the running kernel and the
@@ -52,16 +53,19 @@ chmod 0755 \
   "$STAGE_DIR/bin/owly" \
   "$STAGE_DIR/bin/airdropctl" \
   "$STAGE_DIR/bin/airdropd"
+[[ -f "$STAGE_DIR/post-fs-data.sh" ]] && chmod 0755 "$STAGE_DIR/post-fs-data.sh"
 chmod 0644 \
   "$STAGE_DIR/META-INF/com/google/android/updater-script" \
   "$STAGE_DIR/module.prop" \
   "$STAGE_DIR/sepolicy.rule" \
-  "$STAGE_DIR/qca_cld3_peach_v2-awdl.ko" \
+  "$STAGE_DIR/$KO_BASENAME" \
   "$STAGE_DIR/compat.env"
 
 (
   cd "$STAGE_DIR"
-  sha256sum compat.env qca_cld3_peach_v2-awdl.ko bin/owly bin/airdropctl bin/airdropd service.sh sepolicy.rule > SHA256SUMS.txt
+  SUM_FILES=(compat.env "$KO_BASENAME" bin/owly bin/airdropctl bin/airdropd service.sh sepolicy.rule)
+  [[ -f post-fs-data.sh ]] && SUM_FILES+=(post-fs-data.sh)
+  sha256sum "${SUM_FILES[@]}" > SHA256SUMS.txt
 )
 chmod 0644 "$STAGE_DIR/SHA256SUMS.txt"
 

@@ -162,13 +162,18 @@ jobs:
           cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
           cp dl/nezha-owly/owly-aarch64-musl rel/
           cp dl/nezha-apk/*.apk rel/
+          KO_PATH="$PWD/rel/qca_cld3_peach_v2-wonder.ko" \
+            OWLY_PATH="$PWD/rel/owly-aarch64-musl" \
+            KERNELRELEASE_FILE="$PWD/rel/kernelrelease.txt" \
+            OUT_ZIP="$PWD/rel/nezha-airdrop-wonder-${GITHUB_SHA::7}.zip" \
+            bash scripts/build/package_magisk_module.sh
           (cd rel && sha256sum * > SHA256SUMS)
           tag="nezha-wonder-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           cat > notes.md <<NOTES
-          Wondertap AirDrop build for Xiaomi 17 Ultra (nezha):
-          - \`qca_cld3_peach_v2-wonder.ko\` (CONFIG_WONDER_SUPPORT=1 + CONFIG_DRIVER_PASSTHRU_MODE=1 + raw_mode_war A-MSDU SWAR)
-          - \`owly-aarch64-musl\` (with OWLY_VHT80=1, OWLY_AMSDU=1 TAP burst coalescing, OWLY_ADDBA=1)
-          - Companion Android APK (fixed Download/AirDrop save location)
+          Wondertap AirDrop release for Xiaomi 17 Ultra (nezha):
+          - \`nezha-airdrop-wonder-${GITHUB_SHA::7}.zip\` (flashable KernelSU/Magisk module; drop OnePlus 15 \`amss20.bin\` into \`/data/adb/modules/razr-airdrop/firmware/peach/amss20.bin\` for Wondertap firmware bind-mount)
+          - \`airdrop.apk\` (companion Android app — fixed \`Download/AirDrop\` save location, aligned notification icon)
+          - \`qca_cld3_peach_v2-wonder.ko\` & \`owly-aarch64-musl\` (with \`OWLY_VHT80=1\`, \`OWLY_AMSDU=1\`, \`OWLY_ADDBA=1\`)
           Load in RAM only; never modify /vendor, /vendor_dlkm, or /boot.
           NOTES
           gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \

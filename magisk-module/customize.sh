@@ -7,8 +7,8 @@ ui_print " Native AirDrop (AWDL / owly)"
 ui_print " RAM-only module: zero /vendor or /boot edits"
 ui_print "*************************************************"
 
-if [ ! -f "$MODPATH/qca_cld3_peach_v2-awdl.ko" ]; then
-  abort "! Missing qca_cld3_peach_v2-awdl.ko in module zip"
+if [ ! -f "$MODPATH/qca_cld3_peach_v2-wonder.ko" ] && [ ! -f "$MODPATH/qca_cld3_peach_v2-awdl.ko" ]; then
+  abort "! Missing qca_cld3_peach_v2-wonder.ko / qca_cld3_peach_v2-awdl.ko in module zip"
 fi
 
 if [ ! -f "$MODPATH/bin/owly" ]; then
