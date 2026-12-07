@@ -88,7 +88,7 @@ index 1b9a4d3..4d7f6d9 100644
 +		cc[2] = '\0';
 +	}
 +	static const uint8_t probe_mac[ETH_ALEN] = {0x02, 0x17, 0xf2, 0x60, 0x00, 0x02};
-+	static const uint8_t probe_bssid[ETH_ALEN] = {0x00, 0x17, 0xf2, 0x00, 0x00, 0x00};
++	static const uint8_t probe_bssid[ETH_ALEN] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
 +
 +	(void)kp;
 +	if (rc || cmd > 3)
