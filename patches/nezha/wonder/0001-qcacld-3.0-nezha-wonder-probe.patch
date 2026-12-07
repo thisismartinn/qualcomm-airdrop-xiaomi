@@ -1,5 +1,5 @@
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 1b9a4d3..0007e30 100644
+index 1b9a4d3..b2b8c51 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 @@ -158,7 +158,7 @@ wlan_hdd_convert_wonder_preamble_to_wmi(qdf_wondertap_rate_preamble_t preamble)
@@ -11,21 +11,32 @@ index 1b9a4d3..0007e30 100644
  	}
  }
  
-@@ -172,8 +172,11 @@ __wlan_hdd_wondertap_set_fixed_tx_rate(struct hdd_adapter *adapter,
+@@ -172,14 +172,16 @@ __wlan_hdd_wondertap_set_fixed_tx_rate(struct hdd_adapter *adapter,
  	int ret;
  
  	preamble = wlan_hdd_convert_wonder_preamble_to_wmi(params->preamble);
 -	rate_code = hdd_assemble_rate_code(preamble, params->nss - 1,
 -					   params->mcs);
-+	if (params->mcs == 0xff)
-+		rate_code = 0xff;
-+	else
+-
+-	ret = wma_cli_set_command(adapter->deflink->vdev_id,
+-				  wmi_vdev_param_fixed_rate,
+-				  rate_code, VDEV_CMD);
+-	if (ret)
+-		hdd_err("Set fixed tx rate for wondertap failed:%d", ret);
++	if (params->mcs != 0xff) {
 +		rate_code = hdd_assemble_rate_code(preamble, params->nss - 1,
 +						   params->mcs);
++
++		ret = wma_cli_set_command(adapter->deflink->vdev_id,
++					  wmi_vdev_param_fixed_rate,
++					  rate_code, VDEV_CMD);
++		if (ret)
++			hdd_err("Set fixed tx rate for wondertap failed:%d", ret);
++	}
  
- 	ret = wma_cli_set_command(adapter->deflink->vdev_id,
- 				  wmi_vdev_param_fixed_rate,
-@@ -1072,3 +1075,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+ 	switch (params->gi) {
+ 	case WONDERTAP_RATE_GI_SHORT:
+@@ -1072,3 +1074,200 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
  	hdd_release_rtnl_lock();
  	hdd_exit();
  }
