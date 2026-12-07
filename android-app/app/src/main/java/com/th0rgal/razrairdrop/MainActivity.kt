@@ -71,6 +71,9 @@ class MainActivity : ComponentActivity() {
                 AirDropBleWake.setDiscoverableActive(applicationContext, state.discoverable)
             }
         }
+        if (results[Manifest.permission.BLUETOOTH_SCAN] == true) {
+            AirDropBleScanner.sync(applicationContext)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
         AirDropTransferService.sweepStale(this)
         AirDropBroadcastReceiver.ensureIncomingChannel(this)
         AirDropLiveAlert.ensureChannel(this)
+        AirDropBleScanner.sync(applicationContext)
 
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
@@ -97,6 +101,12 @@ class MainActivity : ComponentActivity() {
                 != PackageManager.PERMISSION_GRANTED
             ) {
                 add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_SCAN)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
             }
         }
         if (missingPermissions.isNotEmpty()) {
@@ -904,6 +914,39 @@ private fun AirDropSettingsScreen(
                             Switch(
                                 checked = wifiOffInput,
                                 onCheckedChange = { wifiOffInput = it; configDirty = true },
+                            )
+                        }
+
+                        // Inbound BLE Auto-Wake
+                        var bleAutoWake by remember { mutableStateOf(AirDropBleScanner.isEnabled(context)) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Auto-wake on nearby AirDrop (BLE)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Hardware-filtered BLE scan (~0% idle battery). Automatically wakes AirDrop for 2 min when a nearby iPhone/Mac opens Share.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = bleAutoWake,
+                                onCheckedChange = { enabled ->
+                                    bleAutoWake = enabled
+                                    val armed = AirDropBleScanner.setEnabled(context, enabled)
+                                    feedback = when {
+                                        !enabled -> "BLE auto-wake disabled"
+                                        armed -> "BLE auto-wake armed"
+                                        else -> "BLE auto-wake saved (grant Nearby devices / enable Bluetooth)"
+                                    }
+                                },
                             )
                         }
 

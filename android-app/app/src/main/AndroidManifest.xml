@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Android 16 Live Updates (promoted ongoing notifications) -->
@@ -89,6 +93,17 @@
                 <action android:name="com.th0rgal.razrairdrop.ACTION_DECLINE_REQUEST" />
                 <!-- Auto-mode receive progress from airdropd: stage=transfer|done|hide -->
                 <action android:name="com.th0rgal.razrairdrop.ACTION_TRANSFER_PROGRESS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Hardware-offloaded inbound BLE AirDrop wake receiver + boot/BT re-arm -->
+        <receiver
+            android:name=".AirDropBleScanReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.th0rgal.razrairdrop.ACTION_BLE_WAKE_MATCH" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.bluetooth.adapter.action.STATE_CHANGED" />
             </intent-filter>
         </receiver>
 
