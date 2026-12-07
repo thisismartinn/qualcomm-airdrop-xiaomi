@@ -1,0 +1,12 @@
+diff --git a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
+index 1111111..2222222 100644
+--- a/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
++++ b/qcacld-3.0/components/cmn_services/policy_mgr/src/wlan_policy_mgr_pcl.c
+@@ -2181,6 +2181,7 @@ static QDF_STATUS policy_mgr_mode_specific_modification_on_pcl(
+ 	case PM_STA_MODE:
+ 	case PM_P2P_CLIENT_MODE:
+ 	case PM_NAN_DISC_MODE:
++	case PM_PASSTHRU_MODE:
+ 		status = QDF_STATUS_SUCCESS;
+ 		break;
+ 	case PM_LL_LT_SAP_MODE:
