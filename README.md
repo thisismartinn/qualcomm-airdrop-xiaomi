@@ -3,8 +3,8 @@
 **Experimental M0 probe branch testing whether Xiaomi 17 Ultra (`nezha`, SM8850 / WCN7851, HyperOS `OS4.0.7.0.XPACNXM`, kernel `6.12.69`) stock Wi-Fi firmware accepts `WMI_PEER_TYPE_NAN_DATA` peer creation and hardware data-path TX on `awdlndi0`.**
 
 ## Status
-- **State:** Experimental M0 probe implemented (`patches/nezha/0010-qcacld-3.0-nezha-awdl-ndi-peer-probe.patch`); **not yet built or tested on hardware**.
-- **Goal:** Determine if stock WCN7851 FW allows creating a data peer and sending frames through the DP TX path on `awdlndi0` without firmware assert/SSR — the prerequisite for hardware Block-Ack / A-MPDU (>1 MB/s send).
+- **M0 (Control Plane):** **PASS** — Stock WCN7851 FW (`WLAN.GNG.2.0`) accepted `WMI_PEER_TYPE_NAN_DATA` peer creation (`vdev=2`, `dp_found=1`) and deletion with **0 FW asserts and 0 SSR**. Host DP TX dropped only because `vdev_id=2` had no mapped TX descriptor flow pool (`Tx_desc prepare Fail`).
+- **M1 (DP TX Flow Pool + `AUTH`):** Implemented in `patches/nezha/0010-qcacld-3.0-nezha-awdl-ndi-peer-probe.patch` (`flow_pool_map_handler` / `unmap_handler` + `OL_TXRX_PEER_STATE_AUTH`); **building for hardware test**.
 
 ## How the M0 Probe Works
 Completely inert unless explicitly invoked via `/sys/module/qca_cld3_peach_v2/parameters/awdl_ndi_peer_probe` (auto-cleans up on `wma_awdl_bridge_stop()`):

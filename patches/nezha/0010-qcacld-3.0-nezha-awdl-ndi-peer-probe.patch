@@ -1,5 +1,5 @@
 diff --git a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
-index a586b05..6772699 100644
+index a586b05..0857c81 100644
 --- a/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
 +++ b/qcacld-3.0/core/wma/src/wma_awdl_bridge.h
 @@ -978,6 +978,8 @@ int wma_awdl_bridge_set_freq(uint16_t freq)
@@ -19,7 +19,7 @@ index a586b05..6772699 100644
  	wma_awdl_rx_filter_clear(id);
  
  	spin_lock_irqsave(&awdl_bridge_lock, flags);
-@@ -1197,4 +1200,242 @@ static const struct kernel_param_ops awdl_tx_stats_ops = {
+@@ -1197,4 +1200,269 @@ static const struct kernel_param_ops awdl_tx_stats_ops = {
  module_param_cb(awdl_tx_stats, &awdl_tx_stats_ops, NULL, 0444);
  MODULE_PARM_DESC(awdl_tx_stats, "AWDL TX bridge and RX MAC filter counters");
  
@@ -35,6 +35,7 @@ index a586b05..6772699 100644
 + */
 +static DEFINE_MUTEX(awdl_ndi_probe_lock);
 +static bool awdl_ndi_probe_active;
++static bool awdl_ndi_probe_pool_mapped;
 +static uint8_t awdl_ndi_probe_vdev = WLAN_INVALID_VDEV_ID;
 +static uint8_t awdl_ndi_probe_mac[ETH_ALEN];
 +static char awdl_ndi_probe_status[256] = "idle";
@@ -57,6 +58,7 @@ index a586b05..6772699 100644
 +static void awdl_ndi_peer_probe_delete_locked(uint8_t expect_vdev)
 +{
 +	tp_wma_handle wma;
++	struct cdp_soc_t *cdp_soc;
 +	QDF_STATUS st;
 +
 +	if (!awdl_ndi_probe_active)
@@ -64,6 +66,17 @@ index a586b05..6772699 100644
 +	if (expect_vdev != WLAN_INVALID_VDEV_ID &&
 +	    awdl_ndi_probe_vdev != expect_vdev)
 +		return;
++
++	cdp_soc = cds_get_context(QDF_MODULE_ID_SOC);
++	if (awdl_ndi_probe_pool_mapped && cdp_soc && cdp_soc->ops &&
++	    cdp_soc->ops->flowctl_ops &&
++	    cdp_soc->ops->flowctl_ops->flow_pool_unmap_handler) {
++		cdp_soc->ops->flowctl_ops->flow_pool_unmap_handler(
++			cdp_soc, WMI_PDEV_ID_SOC, awdl_ndi_probe_vdev);
++		pr_info("AWDL_NDI_PROBE: unmapped flow pool vdev=%u\n",
++			awdl_ndi_probe_vdev);
++	}
++	awdl_ndi_probe_pool_mapped = false;
 +
 +	wma = cds_get_context(QDF_MODULE_ID_WMA);
 +	if (wma) {
@@ -114,6 +127,9 @@ index a586b05..6772699 100644
 +	}
 +
 +	if (!strncmp(p, "create ", 7)) {
++		struct cdp_soc_t *cdp_soc;
++		QDF_STATUS pool_st = QDF_STATUS_E_NOSUPPORT;
++
 +		if (awdl_ndi_parse_mac(skip_spaces(p + 7), mac)) {
 +			ret = -EINVAL;
 +			goto out;
@@ -166,15 +182,26 @@ index a586b05..6772699 100644
 +		}
 +
 +		cdp_peer_state_update(soc, mac, OL_TXRX_PEER_STATE_CONN);
++		cdp_peer_state_update(soc, mac, OL_TXRX_PEER_STATE_AUTH);
++
++		cdp_soc = soc;
++		if (cdp_soc->ops && cdp_soc->ops->flowctl_ops &&
++		    cdp_soc->ops->flowctl_ops->flow_pool_map_handler) {
++			pool_st = cdp_soc->ops->flowctl_ops->flow_pool_map_handler(
++				cdp_soc, WMI_PDEV_ID_SOC, vdev_id);
++			if (QDF_IS_STATUS_SUCCESS(pool_st))
++				awdl_ndi_probe_pool_mapped = true;
++		}
++
 +		awdl_ndi_probe_active = true;
 +		awdl_ndi_probe_vdev = vdev_id;
 +		memcpy(awdl_ndi_probe_mac, mac, ETH_ALEN);
 +
-+		pr_info("AWDL_NDI_PROBE: created vdev=%u mac=%pM dp_found=1 state=CONN\n",
-+			vdev_id, mac);
++		pr_info("AWDL_NDI_PROBE: created vdev=%u mac=%pM dp_found=1 state=AUTH pool_rc=%d\n",
++			vdev_id, mac, pool_st);
 +		scnprintf(awdl_ndi_probe_status, sizeof(awdl_ndi_probe_status),
-+			  "created vdev=%u mac=%pM dp_found=1 state=CONN",
-+			  vdev_id, mac);
++			  "created vdev=%u mac=%pM dp_found=1 state=AUTH pool_rc=%d",
++			  vdev_id, mac, pool_st);
 +		goto out;
 +	}
 +
