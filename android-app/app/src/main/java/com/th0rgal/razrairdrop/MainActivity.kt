@@ -547,41 +547,6 @@ private fun AirDropSettingsScreen(
                 }
             }
 
-            // Where received files go + last received item
-            run {
-                val lastReceived = remember(state.discoverable, state.pendingRequest) {
-                    context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
-                        .getString("last_received", null)?.split("|")
-                }
-                OrbCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader("RECEIVED FILES")
-                        Text(
-                            text = "Photos & videos \u2192 ${AirDropFolders.friendly(state.mediaDir)}\n" +
-                                "Other files \u2192 ${AirDropFolders.friendly(state.downloadDir)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.fgStrong,
-                        )
-                        if (lastReceived != null && lastReceived.size >= 2) {
-                            Text(
-                                text = "Last: ${lastReceived[1]} from ${lastReceived[0]}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.fgMuted,
-                            )
-                        }
-                        ReceivedStrip(refreshKey = lastReceived?.lastOrNull().orEmpty() + state.discoverable)
-                        FilledTonalButton(
-                            onClick = { context.startActivity(AirDropFolders.openIntent(context, state.mediaDir)) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Open photos folder") }
-                        FilledTonalButton(
-                            onClick = { context.startActivity(AirDropFolders.openIntent(context, state.downloadDir)) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Open downloads folder") }
-                    }
-                }
-            }
-
             // Heads-up prompts need the channel at High importance; some ROMs lower it silently.
             if (AirDropBroadcastReceiver.incomingChannelDemoted(context)) {
                 OrbCard(borderColor = palette.blue) {

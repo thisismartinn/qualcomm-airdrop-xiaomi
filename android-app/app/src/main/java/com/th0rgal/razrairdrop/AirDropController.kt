@@ -437,14 +437,13 @@ object AirDropController {
         val quotedFiles = filePaths.joinToString(" ") { shellQuote(it) }
         val totalBytes = filePaths.sumOf { p -> runCatching { File(p).length() }.getOrDefault(0L) }
         val timeoutMs = ((totalBytes / 30_000L) * 1000L + 60_000L).coerceIn(180_000L, 1_800_000L)
-        // Small JPEG the receiver (iPhone) can show in its prompt; best effort, skipped on any failure.
-        val iconArg = thumbPath?.let {
-            val out = "$IPC_DIR_PATH/send_icon.jpg"
-            if (AirDropThumb.writeSendIcon(it, out)) {
-                runCatching { File(out).setReadable(true, false) }
-                " --icon ${shellQuote(out)}"
-            } else ""
-        }.orEmpty()
+        // Small JPEG the receiver (iPhone/Mac) can show in its prompt; best effort, skipped on any failure.
+        val iconSources = listOfNotNull(thumbPath, filePaths.firstOrNull())
+        val iconOut = "$IPC_DIR_PATH/send_icon.jpg"
+        val iconArg = if (iconSources.any { AirDropThumb.writeSendIcon(it, iconOut) }) {
+            runCatching { File(iconOut).setReadable(true, false) }
+            " --icon ${shellQuote(iconOut)}"
+        } else ""
         val res = runCtl("send $targetArgs$iconArg -- $quotedFiles", timeoutMs = timeoutMs)
         return parseSendResult(res)
     }

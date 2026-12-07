@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -21,18 +23,39 @@ import androidx.core.content.ContextCompat
  */
 class AirDropWakeService : Service() {
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val expireRunnable = Runnable {
+        Log.i(TAG, "Discoverable countdown reached 00:00; removing notification")
+        AirDropBleWake.stopInternal()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            handler.removeCallbacks(expireRunnable)
             AirDropBleWake.stopInternal()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
+        instance = this
         ensureChannel()
-        val notification = buildNotification()
+        val state = AirDropController.readCachedState()
+        val untilMs = (state?.everyoneUntil ?: 0L) * 1000L
+        val remainingMs = untilMs - System.currentTimeMillis()
+        if (untilMs > 0L && remainingMs <= 0L) {
+            handler.removeCallbacks(expireRunnable)
+            AirDropBleWake.stopInternal()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val notification = buildNotification(this, state)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -49,12 +72,23 @@ class AirDropWakeService : Service() {
             return START_NOT_STICKY
         }
 
+        scheduleExpiry(untilMs)
         val lowPower = intent?.getBooleanExtra(EXTRA_LOW_POWER, true) ?: true
         AirDropBleWake.startInternal(applicationContext, lowPower)
         return START_STICKY
     }
 
+    private fun scheduleExpiry(untilMs: Long) {
+        handler.removeCallbacks(expireRunnable)
+        if (untilMs > 0L) {
+            val delayMs = (untilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            handler.postDelayed(expireRunnable, delayMs)
+        }
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacks(expireRunnable)
+        if (instance === this) instance = null
         AirDropBleWake.stopInternal()
         super.onDestroy()
     }
@@ -74,8 +108,6 @@ class AirDropWakeService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification = buildNotification(this)
-
     companion object {
         private const val TAG = "AirDropWakeService"
         private const val CHANNEL_ID = "airdrop_discoverable"
@@ -83,16 +115,25 @@ class AirDropWakeService : Service() {
         private const val ACTION_STOP = "com.th0rgal.razrairdrop.WAKE_STOP"
         private const val EXTRA_LOW_POWER = "low_power"
 
+        @Volatile
+        private var instance: AirDropWakeService? = null
+
         /** Re-post the ongoing notification with fresh status text / countdown. */
         fun refresh(context: Context) {
             val appCtx = context.applicationContext
             val nm = appCtx.getSystemService(NotificationManager::class.java) ?: return
             if (nm.activeNotifications.none { it.id == NOTIF_ID }) return
-            runCatching { nm.notify(NOTIF_ID, buildNotification(appCtx)) }
+            val state = AirDropController.readCachedState()
+            val untilMs = (state?.everyoneUntil ?: 0L) * 1000L
+            if (untilMs > 0L && untilMs <= System.currentTimeMillis()) {
+                sync(appCtx, active = false, lowPower = true)
+                return
+            }
+            instance?.scheduleExpiry(untilMs)
+            runCatching { nm.notify(NOTIF_ID, buildNotification(appCtx, state)) }
         }
 
-        private fun buildNotification(ctx: Context): Notification {
-            val state = AirDropController.readCachedState()
+        private fun buildNotification(ctx: Context, state: AirDropState? = AirDropController.readCachedState()): Notification {
             val openIntent = PendingIntent.getActivity(
                 ctx, 0,
                 Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -114,9 +155,9 @@ class AirDropWakeService : Service() {
                 .setSilent(true)
                 .setContentIntent(openIntent)
                 .addAction(act("Turn off", AirDropBroadcastReceiver.ACTION_TURN_OFF, 11))
-            val until = state?.everyoneUntil ?: 0L
-            if (until > 0L) {
-                b.setWhen(until * 1000L).setShowWhen(true)
+            val untilMs = (state?.everyoneUntil ?: 0L) * 1000L
+            if (untilMs > System.currentTimeMillis()) {
+                b.setWhen(untilMs).setShowWhen(true)
                     .setUsesChronometer(true).setChronometerCountDown(true)
                     .addAction(act("Extend 10 min", AirDropBroadcastReceiver.ACTION_EXTEND, 12))
             }
@@ -137,6 +178,7 @@ class AirDropWakeService : Service() {
             } else {
                 val intent = Intent(appCtx, AirDropWakeService::class.java).setAction(ACTION_STOP)
                 runCatching { appCtx.stopService(intent) }
+                runCatching { appCtx.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID) }
                 AirDropBleWake.stopInternal()
             }
         }

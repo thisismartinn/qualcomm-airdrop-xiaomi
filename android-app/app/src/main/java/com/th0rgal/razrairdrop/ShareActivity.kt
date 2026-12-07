@@ -350,6 +350,7 @@ private fun ShareSheetScreen(
             color = cs.surfaceContainerHigh,
             tonalElevation = 0.dp,
         ) {
+            CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(letterSpacing = 0.sp)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -420,7 +421,7 @@ private fun ShareSheetScreen(
                                             is SharePayload.Link -> { filePaths = null; url = payload.url }
                                             SharePayload.Empty -> { filePaths = null; url = null }
                                         }
-                                        val thumbPath = withContext(Dispatchers.IO) { makeThumbFile(context, payload) }
+                                        val thumbPath = withContext(Dispatchers.IO) { makeThumbFile(context, payload, filePaths) }
                                         onHandOffToService(peer, filePaths, url, thumbPath)
                                         transferStarted = true
                                     }
@@ -464,18 +465,22 @@ private fun ShareSheetScreen(
                     }
                 }
             }
+            }
         }
     }
 }
 
-/** Small PNG thumbnail of the first shared image/video, used as the notification's large icon. */
-private fun makeThumbFile(context: android.content.Context, payload: SharePayload): String? {
-    val uri = (payload as? SharePayload.Files)?.uris?.firstOrNull() ?: return null
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+/** Small PNG thumbnail of the first shared image/video, used as the notification's large icon and receiver FileIcon. */
+private fun makeThumbFile(
+    context: android.content.Context,
+    payload: SharePayload,
+    stagedPaths: List<String>? = null,
+): String? {
+    val uri = (payload as? SharePayload.Files)?.uris?.firstOrNull()
+    val bmp = uri?.let { AirDropThumb.loadUri(context, it, 512) }
+        ?: stagedPaths?.firstOrNull()?.let { AirDropThumb.loadMedia(it, 512) }
+        ?: return null
     return runCatching {
-        val mime = context.contentResolver.getType(uri).orEmpty()
-        if (!(mime.startsWith("image/") || mime.startsWith("video/"))) return null
-        val bmp = context.contentResolver.loadThumbnail(uri, android.util.Size(256, 256), null)
         val f = File(context.cacheDir, "notif-thumb-${System.currentTimeMillis()}.png")
         f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
         f.absolutePath
@@ -495,16 +500,9 @@ private fun ShareHeader(payload: SharePayload, onDismiss: () -> Unit) {
     val firstUri = (payload as? SharePayload.Files)?.uris?.firstOrNull()
 
     val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, firstUri) {
-        value = if (firstUri == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else
+        value = if (firstUri == null) null else
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val mime = context.contentResolver.getType(firstUri).orEmpty()
-                    if (mime.startsWith("image/") || mime.startsWith("video/")) {
-                        context.contentResolver
-                            .loadThumbnail(firstUri, android.util.Size(256, 256), null)
-                            .asImageBitmap()
-                    } else null
-                }.getOrNull()
+                AirDropThumb.loadUri(context, firstUri, 256)?.asImageBitmap()
             }
     }
     val sizeText by produceState("", payload) {
@@ -672,7 +670,6 @@ private fun EmptyDevices(scanning: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier.size(88.dp).clip(RoundedCornerShape(32.dp)).background(cs.primaryContainer),
@@ -684,13 +681,24 @@ private fun EmptyDevices(scanning: Boolean) {
                 Icon(Icons.Rounded.Radar, contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(34.dp))
             }
         }
-        Text(if (scanning) "Looking for devices\u2026" else "No devices yet", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+        Spacer(Modifier.height(14.dp))
         Text(
-            "On the other device, open AirDrop and choose Everyone. Keep its screen on.",
+            text = if (scanning) "Looking for devices\u2026" else "No devices yet",
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            letterSpacing = 0.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = cs.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "On the other device, open AirDrop and choose Everyone. Keep its screen on.",
             fontSize = 13.5.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.sp,
             color = cs.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 290.dp),
+            modifier = Modifier.widthIn(max = 280.dp),
         )
     }
 }
