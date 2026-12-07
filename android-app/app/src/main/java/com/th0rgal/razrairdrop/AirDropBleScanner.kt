@@ -41,6 +41,7 @@ object AirDropBleScanner {
     private const val PREFS_NAME = "airdrop_ble_wake"
     private const val KEY_ENABLED = "inbound_ble_wake"
     private const val APPLE_COMPANY_ID = 0x004C
+    private const val REQ_SCAN_MATCH = 8779
     private const val REQ_ENABLE = 8780
     private const val REQ_DISMISS = 8781
     private const val NOTIF_ID = 8782
@@ -49,12 +50,12 @@ object AirDropBleScanner {
     private const val PROMPT_TIMEOUT_MS = 30_000L
     private const val MIN_RSSI_DBM = -75
 
+    const val ACTION_BLE_WAKE_MATCH = "com.th0rgal.razrairdrop.ACTION_BLE_WAKE_MATCH"
     const val ACTION_BLE_WAKE_ENABLE = "com.th0rgal.razrairdrop.ACTION_BLE_WAKE_ENABLE"
     const val ACTION_BLE_WAKE_DISMISS = "com.th0rgal.razrairdrop.ACTION_BLE_WAKE_DISMISS"
 
     private val lock = Any()
-    private var activeScanner: BluetoothLeScanner? = null
-    private var activeCallback: ScanCallback? = null
+    private var scanRegistered = false
 
     @Volatile
     private var lastWakeElapsedMs: Long = 0L
@@ -102,6 +103,13 @@ object AirDropBleScanner {
         return AirDropBleMonitorService.start(appCtx)
     }
 
+    private fun scanPendingIntent(appCtx: Context): PendingIntent {
+        val intent = Intent(appCtx, AirDropBleScanReceiver::class.java).setAction(ACTION_BLE_WAKE_MATCH)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        return PendingIntent.getBroadcast(appCtx, REQ_SCAN_MATCH, intent, flags)
+    }
+
     @Suppress("MissingPermission")
     internal fun startScanInternal(context: Context): Boolean = synchronized(lock) {
         val appCtx = context.applicationContext
@@ -111,8 +119,6 @@ object AirDropBleScanner {
         if (adapter == null || !adapter.isEnabled) return false
         val scanner = adapter.bluetoothLeScanner ?: return false
 
-        if (activeCallback != null) return true
-
         val filter = ScanFilter.Builder()
             .setManufacturerData(
                 APPLE_COMPANY_ID,
@@ -121,58 +127,52 @@ object AirDropBleScanner {
             )
             .build()
 
+        // PendingIntent scan is exempt from Android's ScanCallback background/30-min opportunistic
+        // downgrade, while AirDropBleMonitorService keeps HyperOS from freezing PendingIntent delivery.
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setNumOfMatches(ScanSettings.MATCH_NUM_ONE_ADVERTISEMENT)
             .build()
 
-        val cb = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                handleScanResults(appCtx, listOf(result))
-            }
-
-            override fun onBatchScanResults(results: MutableList<ScanResult>) {
-                handleScanResults(appCtx, results)
-            }
-
-            override fun onScanFailed(errorCode: Int) {
-                Log.w(TAG, "Live BLE scan failed: code=$errorCode")
-                synchronized(lock) {
-                    if (activeCallback === this) {
-                        activeScanner = null
-                        activeCallback = null
-                    }
-                }
-            }
-        }
-
+        val pi = scanPendingIntent(appCtx)
         return runCatching {
-            scanner.startScan(listOf(filter), settings, cb)
-            activeScanner = scanner
-            activeCallback = cb
-            Log.i(TAG, "Live BLE AirDrop prompt scan started (hardware-filtered 0x004C/0x05)")
-            true
+            if (scanRegistered) {
+                runCatching { scanner.stopScan(pi) }
+            }
+            val rc = scanner.startScan(listOf(filter), settings, pi)
+            if (rc == 0) {
+                scanRegistered = true
+                Log.i(TAG, "PendingIntent BLE AirDrop prompt scan started (BALANCED, 0x004C/0x05)")
+                true
+            } else {
+                scanRegistered = false
+                Log.w(TAG, "PendingIntent BLE scan start failed: rc=$rc")
+                false
+            }
         }.getOrElse { e ->
-            Log.w(TAG, "Failed to start live BLE scan", e)
+            scanRegistered = false
+            Log.w(TAG, "Failed to start PendingIntent BLE scan", e)
             false
         }
     }
 
     @Suppress("MissingPermission")
-    internal fun stopScanInternal() = synchronized(lock) {
-        val scanner = activeScanner
-        val cb = activeCallback
-        activeScanner = null
-        activeCallback = null
-        if (scanner != null && cb != null) {
+    internal fun stopScanInternal(context: Context) {
+        synchronized(lock) {
+            val appCtx = context.applicationContext
+            scanRegistered = false
+            val btManager = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val scanner = btManager?.adapter?.bluetoothLeScanner ?: return
             runCatching {
-                scanner.stopScan(cb)
-                Log.i(TAG, "Live BLE AirDrop prompt scan stopped")
+                scanner.stopScan(scanPendingIntent(appCtx))
+                Log.i(TAG, "PendingIntent BLE AirDrop prompt scan stopped")
             }
         }
     }
 
-    private fun handleScanResults(appCtx: Context, results: List<ScanResult>) {
+    internal fun handleScanResults(appCtx: Context, results: List<ScanResult>) {
         if (!isEnabled(appCtx)) return
         if (!shouldTriggerWake(results)) return
         val cached = AirDropController.readCachedState()
@@ -265,7 +265,7 @@ class AirDropBleMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !AirDropBleScanner.isEnabled(applicationContext)) {
-            AirDropBleScanner.stopScanInternal()
+            AirDropBleScanner.stopScanInternal(applicationContext)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -294,7 +294,7 @@ class AirDropBleMonitorService : Service() {
     }
 
     override fun onDestroy() {
-        AirDropBleScanner.stopScanInternal()
+        AirDropBleScanner.stopScanInternal(applicationContext)
         super.onDestroy()
     }
 
@@ -354,7 +354,7 @@ class AirDropBleMonitorService : Service() {
 
         fun stop(context: Context) {
             val appCtx = context.applicationContext
-            AirDropBleScanner.stopScanInternal()
+            AirDropBleScanner.stopScanInternal(appCtx)
             runCatching {
                 appCtx.stopService(Intent(appCtx, AirDropBleMonitorService::class.java))
             }
@@ -363,9 +363,21 @@ class AirDropBleMonitorService : Service() {
 }
 
 class AirDropBleScanReceiver : BroadcastReceiver() {
+    @Suppress("DEPRECATION")
     override fun onReceive(context: Context, intent: Intent) {
         val appCtx = context.applicationContext
         when (intent.action) {
+            AirDropBleScanner.ACTION_BLE_WAKE_MATCH -> {
+                val results: List<ScanResult> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(
+                        BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT,
+                        ScanResult::class.java,
+                    )
+                } else {
+                    intent.getParcelableArrayListExtra(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT)
+                } ?: emptyList()
+                AirDropBleScanner.handleScanResults(appCtx, results)
+            }
             Intent.ACTION_BOOT_COMPLETED -> {
                 AirDropBleScanner.sync(appCtx)
             }

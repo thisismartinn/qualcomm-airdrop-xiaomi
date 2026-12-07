@@ -427,7 +427,12 @@ object AirDropController {
         return res != null && res.exitCode == 0
     }
 
-    suspend fun sendFiles(peer: AirDropPeer, filePaths: List<String>, thumbPath: String? = null): SendResult {
+    suspend fun sendFiles(
+        peer: AirDropPeer,
+        filePaths: List<String>,
+        thumbPath: String? = null,
+        iconDir: File? = null,
+    ): SendResult {
         if (filePaths.isEmpty()) return SendResult(false, "No files to send")
         val targetArgs = when {
             !peer.mac.isNullOrBlank() -> "--mac ${shellQuote(peer.mac)}"
@@ -437,15 +442,22 @@ object AirDropController {
         val quotedFiles = filePaths.joinToString(" ") { shellQuote(it) }
         val totalBytes = filePaths.sumOf { p -> runCatching { File(p).length() }.getOrDefault(0L) }
         val timeoutMs = ((totalBytes / 30_000L) * 1000L + 60_000L).coerceIn(180_000L, 1_800_000L)
-        // Small JPEG the receiver (iPhone/Mac) can show in its prompt; best effort, skipped on any failure.
+        // Small JPEG the receiver (iPhone/Mac) can show in its prompt; write into app-owned cacheDir
+        // (readable by root airdropctl/owly) so stale files in /data/local/tmp/awdl/ipc never cause EACCES.
         val iconSources = listOfNotNull(thumbPath, filePaths.firstOrNull())
-        val iconOut = "$IPC_DIR_PATH/send_icon.jpg"
-        val iconArg = if (iconSources.any { AirDropThumb.writeSendIcon(it, iconOut) }) {
-            runCatching { File(iconOut).setReadable(true, false) }
-            " --icon ${shellQuote(iconOut)}"
+        val targetDir = iconDir ?: File(filePaths.first()).parentFile ?: File(IPC_DIR_PATH)
+        val iconFile = File(targetDir, "send_icon_${System.currentTimeMillis()}.jpg")
+        val hasIcon = iconSources.any { AirDropThumb.writeSendIcon(it, iconFile.absolutePath) }
+        val iconArg = if (hasIcon) {
+            runCatching { iconFile.setReadable(true, false) }
+            " --icon ${shellQuote(iconFile.absolutePath)}"
         } else ""
-        val res = runCtl("send $targetArgs$iconArg -- $quotedFiles", timeoutMs = timeoutMs)
-        return parseSendResult(res)
+        return try {
+            val res = runCtl("send $targetArgs$iconArg -- $quotedFiles", timeoutMs = timeoutMs)
+            parseSendResult(res)
+        } finally {
+            if (hasIcon) runCatching { iconFile.delete() }
+        }
     }
 
     /** State of the send in flight: bytes (0 until data flows) and which step it is on. */
