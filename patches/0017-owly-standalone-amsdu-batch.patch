@@ -64,7 +64,7 @@ index 03cb445..9e4b0a6 100644
                  Err(e) => return Err(e.to_string()),
              },
 diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
-index 0d0fe3c..dfd89b0 100644
+index 0d0fe3c..5656f13 100644
 --- a/crates/owly-awdl/src/node.rs
 +++ b/crates/owly-awdl/src/node.rs
 @@ -309,6 +309,22 @@ impl Node {
@@ -90,6 +90,24 @@ index 0d0fe3c..dfd89b0 100644
      pub fn config(&self) -> &Config {
          &self.cfg
      }
+@@ -852,9 +868,14 @@ impl Node {
+             let rate = self.cfg.rate.for_peer(peer.ht.as_ref());
+             let mut batch = Vec::from([q]);
+             if self.cfg.amsdu && peer.ht.is_some() {
+-                let limit = peer
+-                    .ht
+-                    .map_or(AMSDU_DEFAULT_MAX, |h| h.max_amsdu())
++                let peer_max = peer.ht.map_or(AMSDU_DEFAULT_MAX, |h| h.max_amsdu());
++                let vht_floor = if tlv::ADVERTISE_VHT80.load(core::sync::atomic::Ordering::Relaxed) {
++                    7935
++                } else {
++                    0
++                };
++                let limit = peer_max
++                    .max(vht_floor)
+                     .min(self.cfg.max_frame.saturating_sub(frame::HEADER_LEN + 2));
+                 let mut len = frame::amsdu_subframe_len(batch[0].packet.data.len());
+                 let mut rest = VecDeque::new();
 diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
 index 3b10444..d0a0134 100644
 --- a/crates/owly-cli/src/standalone.rs

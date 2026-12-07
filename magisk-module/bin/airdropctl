@@ -333,6 +333,70 @@ wifi_steer_back() {
   fi
 }
 
+WIFI_ROAM_FLAG="${CFG_DIR}/wifi_roamed_2g"
+
+wifi_wpa_cli() {
+  if command -v wpa_cli >/dev/null 2>&1; then
+    for _sock in /data/vendor/wifi/wpa/sockets /data/misc/wifi/sockets ""; do
+      if [ -n "$_sock" ] && [ -d "$_sock" ]; then
+        wpa_cli -p "$_sock" -i wlan0 "$@" 2>/dev/null && return 0
+      elif [ -z "$_sock" ]; then
+        wpa_cli -i wlan0 "$@" 2>/dev/null && return 0
+      fi
+    done
+  fi
+  return 1
+}
+
+# Print the strongest 2.4 GHz BSSID for SSID $1 from cached scan results (empty if none).
+wifi_find_2g_bssid() {
+  iw dev wlan0 scan dump 2>/dev/null | awk -v want="$1" '
+    /^BSS / {
+      if (bssid != "" && f > 2400 && f < 2500 && sg > best_sg && ss == want) {
+        best_sg = sg; best_bssid = bssid
+      }
+      bssid = substr($2, 1, 17); f = 0; sg = -200; ss = ""
+    }
+    /^[[:space:]]*freq:/ { f = $2 + 0 }
+    /^[[:space:]]*signal:/ { sg = $2 + 0 }
+    /^[[:space:]]*SSID:/ { sub(/^[[:space:]]*SSID: /, ""); ss = $0 }
+    END {
+      if (bssid != "" && f > 2400 && f < 2500 && sg > best_sg && ss == want) {
+        best_bssid = bssid
+      }
+      if (best_bssid != "") print best_bssid
+    }'
+}
+
+# Try roaming wlan0 from 5 GHz to a 2.4 GHz BSSID of the same SSID so Wi-Fi stays alive via DBS
+# while wondertap0 runs at full 5 GHz 80 MHz. Returns 0 on success, 1 to fall back to wifi_suspend.
+wifi_try_roam_2g() {
+  _link="$(iw dev wlan0 link 2>/dev/null)"
+  _cur_bssid="$(printf '%s\n' "$_link" | sed -n 's/^Connected to \([0-9a-fA-F:]*\).*/\1/p' | head -n1)"
+  _cur_f="$(printf '%s\n' "$_link" | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+  _cur_ssid="$(printf '%s\n' "$_link" | sed -n 's/^[[:space:]]*SSID: //p' | head -n1)"
+  [ -n "$_cur_f" ] && [ "$_cur_f" -gt 3000 ] 2>/dev/null && [ -n "$_cur_ssid" ] || return 1
+  _b2g="$(wifi_find_2g_bssid "$_cur_ssid")"
+  [ -n "$_b2g" ] || return 1
+  wifi_log "roaming wlan0 from 5 GHz ($_cur_f MHz, $_cur_bssid) to 2.4 GHz ($_b2g) for DBS"
+  if ! wifi_wpa_cli roam "$_b2g" >/dev/null; then
+    return 1
+  fi
+  _i=0
+  while [ "$_i" -lt 6 ]; do
+    sleep 0.5
+    _nf="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+    if [ -n "$_nf" ] && [ "$_nf" -lt 3000 ] 2>/dev/null; then
+      printf '%s|%s|%s\n' "$_cur_f" "$_cur_bssid" "$_cur_ssid" > "$WIFI_ROAM_FLAG" 2>/dev/null || true
+      wifi_log "wlan0 roamed to 2.4 GHz ($_nf MHz); keeping Wi-Fi alive in DBS"
+      return 0
+    fi
+    _i=$((_i + 1))
+  done
+  wifi_log "2.4 GHz roam did not settle in 3s; falling back"
+  return 1
+}
+
 wifi_suspend() {
   # Turn Wi-Fi off for the duration of AirDrop; remember it so we can restore later
   # (the flag lives in /data/adb so it survives a crash/reboot and boot can restore).
@@ -353,6 +417,19 @@ wifi_suspend() {
 }
 
 wifi_restore() {
+  if [ -f "$WIFI_ROAM_FLAG" ]; then
+    _rinfo="$(head -n 1 "$WIFI_ROAM_FLAG" 2>/dev/null)"
+    rm -f "$WIFI_ROAM_FLAG"
+    _rf="${_rinfo%%|*}"
+    _rrest="${_rinfo#*|}"
+    _rbssid="${_rrest%%|*}"
+    _rssid="${_rrest#*|}"
+    wifi_log "roaming wlan0 back to 5 GHz ($_rf MHz, $_rbssid)"
+    if [ -n "$_rbssid" ]; then
+      wifi_wpa_cli roam "$_rbssid" >/dev/null 2>&1 || true
+    fi
+    ( wifi_steer_back "$_rf" "$_rssid" ) >/dev/null 2>&1 </dev/null &
+  fi
   [ -f "$WIFI_FLAG" ] || return 0
   _saved="$(head -n 1 "$WIFI_FLAG" 2>/dev/null)"
   rm -f "$WIFI_FLAG"
@@ -383,8 +460,10 @@ radio_up() {
     _mon_iface="wondertap0"
     if ! is_awdl_enabled; then
       _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
-      if [ "$WIFI_OFF_MODE" = "auto" ] && [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
-        wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
+      if [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
+        if ! wifi_try_roam_2g && [ "$WIFI_OFF_MODE" = "auto" ]; then
+          wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
+        fi
       fi
       _cc="$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n1)"
       [ -n "$_cc" ] || _cc="US"
