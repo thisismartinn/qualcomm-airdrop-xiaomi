@@ -960,6 +960,16 @@ process_cmd_queue() {
       send\ *)
         # Sends can run for minutes: run in the background so the main loop
         # (progress, auto-off, cancel requests) is not blocked meanwhile.
+        # Abort any in-flight `owly browse` so send starts immediately.
+        pkill -f 'owly browse' 2>/dev/null || true
+        (
+          dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
+          mv -f "${base}.rc.tmp" "${base}.rc"
+          mv -f "${base}.resp.tmp" "${base}.resp"
+        ) &
+        ;;
+      browse|browse\ *)
+        # Browse takes 6-8 s: run in background so tapping Send or Cancel is instant.
         (
           dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
           mv -f "${base}.rc.tmp" "${base}.rc"
