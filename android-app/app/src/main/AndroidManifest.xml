@@ -102,6 +102,8 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.th0rgal.razrairdrop.ACTION_BLE_WAKE_MATCH" />
+                <action android:name="com.th0rgal.razrairdrop.ACTION_BLE_WAKE_ENABLE" />
+                <action android:name="com.th0rgal.razrairdrop.ACTION_BLE_WAKE_DISMISS" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.bluetooth.adapter.action.STATE_CHANGED" />
             </intent-filter>

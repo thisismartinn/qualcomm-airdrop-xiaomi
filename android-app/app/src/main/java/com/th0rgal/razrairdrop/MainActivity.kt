@@ -917,7 +917,7 @@ private fun AirDropSettingsScreen(
                             )
                         }
 
-                        // Inbound BLE Auto-Wake
+                        // Inbound BLE Nearby AirDrop Prompt
                         var bleAutoWake by remember { mutableStateOf(AirDropBleScanner.isEnabled(context)) }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -926,12 +926,12 @@ private fun AirDropSettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Auto-wake on nearby AirDrop (BLE)",
+                                    text = "Nearby AirDrop prompt (BLE)",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.fgStrong,
                                 )
                                 Text(
-                                    text = "Hardware-filtered BLE scan (~0% idle battery). Automatically wakes AirDrop for 90 s when a nearby iPhone/Mac opens Share.",
+                                    text = "Asks via notification before enabling AirDrop for 90 s when a nearby iPhone/Mac opens Share (Wi-Fi may pause briefly).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.fgMuted,
                                 )
@@ -942,9 +942,9 @@ private fun AirDropSettingsScreen(
                                     bleAutoWake = enabled
                                     val armed = AirDropBleScanner.setEnabled(context, enabled)
                                     feedback = when {
-                                        !enabled -> "BLE auto-wake disabled"
-                                        armed -> "BLE auto-wake armed"
-                                        else -> "BLE auto-wake saved (grant Nearby devices / enable Bluetooth)"
+                                        !enabled -> "Nearby AirDrop prompt disabled"
+                                        armed -> "Nearby AirDrop prompt enabled"
+                                        else -> "Saved (grant Nearby devices / enable Bluetooth)"
                                     }
                                 },
                             )
