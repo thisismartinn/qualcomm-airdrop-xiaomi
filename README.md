@@ -68,3 +68,8 @@ Disable or remove the **Native AirDrop** module in KernelSU / Magisk Manager and
 
 ## Credits
 Built on `nezha-port` and **[`th0rgal/razr-airdrop`](https://github.com/th0rgal/razr-airdrop)**, **[`t4t5/omdrop-owl`](https://github.com/t4t5/omdrop-owl)**, **[`seemoo-lab/owl`](https://github.com/seemoo-lab/owl)**, and **[`namvunhatle/metroid-airdrop`](https://github.com/namvunhatle/metroid-airdrop)**.
+
+## License
+- **App, Magisk/KernelSU module, scripts & docs:** [MIT License](LICENSE)
+- **Kernel driver patches (`patches/0001-*`, `patches/0002-*`, `patches/nezha/wonder/*`):** GPL-2.0-only (matching Qualcomm `qcacld-3.0` / Linux kernel)
+- **No proprietary firmware blobs** (`amss20.bin`) are distributed in this repository.

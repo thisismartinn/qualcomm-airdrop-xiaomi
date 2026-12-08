@@ -1,6 +1,7 @@
 MIT License
 
 Copyright (c) 2026 Thomas Marchand
+Copyright (c) 2026 thisismartinn (Xiaomi 17 Ultra / nezha Wondertap port)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20,5 +21,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Note: files under patches/0001-* and patches/0002-* modify GPL-2.0 Qualcomm
-qcacld-3.0 / qca-wifi-host-cmn sources and are distributed under GPL-2.0.
+---
+
+Component & Patch Licensing Notes:
+- android-app/, magisk-module/, scripts/, and documentation: MIT License.
+- patches/0001-*, patches/0002-*, and patches/nezha/wonder/*: modify Qualcomm
+  qcacld-3.0 / qca-wifi-host-cmn kernel driver sources (ISC / GPL-2.0) and are
+  distributed under GPL-2.0-only to remain compatible with the Linux kernel.
+- patches/0003-* through patches/0019-*: modify t4t5/omdrop-owl (owly) and are
+  distributed under MIT (or the upstream crate's license where applicable).
+- Built owly binaries link pure-Rust crates including openjp2 (BSD-2-Clause),
+  hayro-jpeg2000 (Apache-2.0 / MIT), and image (MIT / Apache-2.0).
+- No proprietary Qualcomm, Xiaomi, or OnePlus firmware blobs (e.g. amss20.bin)
+  are distributed in this repository.
