@@ -12,6 +12,12 @@
     <!-- Android 16 Live Updates (promoted ongoing notifications) -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
+    <!-- Restrict AirDropBroadcastReceiver to root (airdropd/airdropctl) and this app's own PendingIntents -->
+    <permission
+        android:name="com.th0rgal.razrairdrop.permission.INTERNAL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.th0rgal.razrairdrop.permission.INTERNAL" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -91,7 +97,8 @@
         <!-- Receives state & incoming Ask-mode notifications from airdropd + notification actions -->
         <receiver
             android:name=".AirDropBroadcastReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:permission="com.th0rgal.razrairdrop.permission.INTERNAL">
             <intent-filter>
                 <action android:name="com.th0rgal.razrairdrop.ACTION_STATE_CHANGED" />
                 <action android:name="com.th0rgal.razrairdrop.ACTION_INCOMING_REQUEST" />

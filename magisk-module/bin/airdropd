@@ -862,6 +862,36 @@ log_discovery_heartbeat() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] disc: peers=${_hb_peers:-0} awdl0_rx_pkts=${_hb_rx:-?} seen_by=${_hb_seen:-0} wlan0=${_hb_wl:-off} $(printf '%s' "$_hb_st" | grep -o -E '(freq|bw|tx_retry|tx_drop|tx_win|tx_win_to)=[0-9]+' | tr '\n' ' ') owly[${_hb_owl:-none}]" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
 }
 
+# Security: verify IPC request file is a regular file (not symlink) owned by root (0)
+# or the companion app (com.th0rgal.razrairdrop) before executing any root command.
+ipc_uid_allowed() {
+  _f="$1"
+  [ -f "$_f" ] && [ ! -L "$_f" ] || return 1
+  _uid="$(stat -c %u "$_f" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_uid" ] || return 1
+  [ "$_uid" = "0" ] && return 0
+  _app_uid="$(awk '$1=="com.th0rgal.razrairdrop" {print $2; exit}' /data/system/packages.list 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_app_uid" ] && [ "$_uid" = "$_app_uid" ] && return 0
+  echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] rejected IPC request from untrusted uid=$_uid"
+  return 1
+}
+
+# Security: ensure quoted subcommands (send / set-config) contain no newlines or
+# unquoted shell metacharacters outside single-quoted tokens.
+ipc_args_safe() {
+  _s="$1"
+  [ "$(printf '%s\n' "$_s" | wc -l)" -eq 1 ] || return 1
+  [ "$(printf '%s' "$_s" | tr -d '\r')" = "$_s" ] || return 1
+  # Strip shellQuote()'s '\'' apostrophe escapes first, then single-quoted tokens
+  _unquoted="$(printf '%s' "$_s" | sed "s/'\\\\''//g; s/'[^']*'//g")"
+  case "$_unquoted" in
+    *";"*|*"|"*|*"&"*|*"\`"*|*"\$"*|*"("*|*")"*|*"<"*|*">"*|*"\\"*)
+      return 1
+      ;;
+  esac
+  return 0
+}
+
 dispatch_ctl_line() {
   req="$1"
   out_file="$2"
@@ -869,7 +899,11 @@ dispatch_ctl_line() {
   rc=0
   case "$req" in
     logs\ --since\ [0-9]*)
-      "$CTL" logs --since "${req#logs --since }" > "$out_file" 2>&1 || rc=$?
+      _mins="${req#logs --since }"
+      case "$_mins" in
+        *[!0-9]*|"") printf '{"error":"invalid logs arg"}\n' > "$out_file"; rc=2 ;;
+        *) "$CTL" logs --since "$_mins" > "$out_file" 2>&1 || rc=$? ;;
+      esac
       ;;
     status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|watchdog|watchdog-probe|compat|restart|everyone)
       "$CTL" "$req" > "$out_file" 2>&1 || rc=$?
@@ -893,11 +927,37 @@ dispatch_ctl_line() {
       "$CTL" set-mode "$mode" > "$out_file" 2>&1 || rc=$?
       ;;
     everyone\ *)
-      sh -c "exec \"$CTL\" $req" > "$out_file" 2>&1 || rc=$?
+      _arg="${req#everyone }"
+      case "$_arg" in
+        off) "$CTL" everyone off > "$out_file" 2>&1 || rc=$? ;;
+        [0-9]*|[0-9]*s)
+          case "${_arg%s}" in
+            *[!0-9]*|"") printf '{"error":"invalid everyone arg"}\n' > "$out_file"; rc=2 ;;
+            *) "$CTL" everyone "$_arg" > "$out_file" 2>&1 || rc=$? ;;
+          esac
+          ;;
+        *) printf '{"error":"invalid everyone arg"}\n' > "$out_file"; rc=2 ;;
+      esac
       ;;
-    browse|browse\ *|set-config\ *|send\ *)
-      # Safe shell-quoted subcommands from AirDropController
-      sh -c "exec \"$CTL\" $req" > "$out_file" 2>&1 || rc=$?
+    browse)
+      "$CTL" browse > "$out_file" 2>&1 || rc=$?
+      ;;
+    browse\ *)
+      _secs="${req#browse }"
+      case "$_secs" in
+        *[!0-9]*|"") printf '{"error":"invalid browse arg"}\n' > "$out_file"; rc=2 ;;
+        *) "$CTL" browse "$_secs" > "$out_file" 2>&1 || rc=$? ;;
+      esac
+      ;;
+    set-config\ *|send\ *)
+      # Safe shell-quoted subcommands from AirDropController (validated against injection)
+      if ipc_args_safe "$req"; then
+        sh -c "exec \"$CTL\" $req" > "$out_file" 2>&1 || rc=$?
+      else
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] rejected unsafe IPC command"
+        printf '{"error":"unsafe ipc command"}\n' > "$out_file"
+        rc=2
+      fi
       ;;
     *)
       printf '{"error":"unsupported ipc command"}\n' > "$out_file"
@@ -948,15 +1008,23 @@ dispatch_ctl_line() {
 
 process_cmd_queue() {
   # Legacy single-file IPC
-  if [ -f "$CMD_REQ" ]; then
-    req="$(cat "$CMD_REQ" 2>/dev/null)"
-    rm -f "$CMD_REQ"
-    dispatch_ctl_line "$req" "$CMD_RESP.tmp" ""
-    mv -f "$CMD_RESP.tmp" "$CMD_RESP"
+  if [ -e "$CMD_REQ" ]; then
+    if ipc_uid_allowed "$CMD_REQ"; then
+      req="$(cat "$CMD_REQ" 2>/dev/null)"
+      rm -f "$CMD_REQ"
+      dispatch_ctl_line "$req" "$CMD_RESP.tmp" ""
+      mv -f "$CMD_RESP.tmp" "$CMD_RESP"
+    else
+      rm -f "$CMD_REQ"
+    fi
   fi
   # Per-request rootless app IPC in $IPC_DIR/*.req
   for req_file in "$IPC_DIR"/*.req; do
-    [ -f "$req_file" ] || continue
+    [ -e "$req_file" ] || continue
+    if ! ipc_uid_allowed "$req_file"; then
+      rm -f "$req_file"
+      continue
+    fi
     base="${req_file%.req}"
     req="$(cat "$req_file" 2>/dev/null)"
     rm -f "$req_file"
@@ -973,7 +1041,7 @@ process_cmd_queue() {
         ) &
         ;;
       browse|browse\ *)
-        # Browse takes 6-8 s: run in background so tapping Send or Cancel is instant.
+        # Browse takes 2-6 s: run in background so tapping Send or Cancel is instant.
         (
           dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
           mv -f "${base}.rc.tmp" "${base}.rc"
@@ -1006,6 +1074,10 @@ wd_restarts=0
 wd_window_start=0
 while true; do
   process_cmd_queue
+  # Prune stale IPC response/temp files every ~60s (300 * 0.2s)
+  if [ $((tick % 300)) -eq 0 ]; then
+    find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' \) -mmin +5 -delete 2>/dev/null || true
+  fi
   # Refresh state.json every ~2 seconds (10 * 0.2s)
   if [ $((tick % 10)) -eq 0 ]; then
     "$CTL" status >/dev/null 2>&1 || true
