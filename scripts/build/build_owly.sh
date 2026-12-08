@@ -41,6 +41,7 @@ git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0015-owly-browse-from-an-ephemeral-p
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0016-owly-multifile-ask-fix.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0017-owly-standalone-amsdu-batch.patch"
 git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0018-owly-upload-total-bytes.patch"
+git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0019-owly-send-jp2-icon.patch"
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"

@@ -1,0 +1,51 @@
+# owly: re-encode outgoing OWLY_SEND_ICON (JPEG/PNG from Android) as JPEG 2000 (JP2)
+# so Apple sharingd renders the thumbnail on macOS/iOS post-Accept notifications.
+diff --git a/crates/owly-cli/Cargo.toml b/crates/owly-cli/Cargo.toml
+index 6a6e189..9c4d2e1 100644
+--- a/crates/owly-cli/Cargo.toml
++++ b/crates/owly-cli/Cargo.toml
+@@ -17,7 +17,9 @@ clap = { version = "4", features = ["derive"] }
+ futures-util = { version = "0.3", default-features = false }
+ getrandom = "0.3"
+ hayro-jpeg2000 = { version = "0.5", default-features = false, features = ["std"] }
++image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+ jpeg-encoder = "0.7"
++openjp2 = { version = "0.7", default-features = false, features = ["image"] }
+ nix = { version = "0.31", default-features = false, features = ["hostname", "net", "signal", "user"] }
+ owly-airdrop = { path = "../owly-airdrop", features = ["mdns"] }
+ owly-awdl = { path = "../owly-awdl" }
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index 3314135..8a7f1c2 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -235,6 +235,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+     // OWLY_SEND_ICON=<file>: a small image sent as the transfer's `FileIcon` (receiver-side thumbnail).
+     sender_cfg.file_icon = std::env::var_os("OWLY_SEND_ICON")
+         .and_then(|p| std::fs::read(p).ok())
++        .map(|b| icon_to_jp2(&b).unwrap_or(b))
+         .filter(|b| !b.is_empty() && b.len() <= 200_000);
+     let sender = Sender::new(sender_cfg)?;
+     let target = match mac {
+@@ -948,3 +949,21 @@ fn icon_to_jpeg(icon: &[u8]) -> Option<Vec<u8>> {
+     .ok()
+     .flatten()
+ }
++
++/// Re-encode an outgoing JPEG/PNG `FileIcon` as a compact lossy JPEG 2000 (JP2) container
++/// for Apple sharingd. Returns `None` if already JP2/J2K or on decode/encode failure.
++fn icon_to_jp2(raw: &[u8]) -> Option<Vec<u8>> {
++    const JP2_SIG: [u8; 12] = [0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0d, 0x0a, 0x87, 0x0a];
++    const J2K_SIG: [u8; 4] = [0xff, 0x4f, 0xff, 0x51];
++    if raw.starts_with(&JP2_SIG) || raw.starts_with(&J2K_SIG) {
++        return None;
++    }
++    std::panic::catch_unwind(|| {
++        let dyn_img = image::load_from_memory(raw).ok()?;
++        let rgb = image::DynamicImage::ImageRgb8(dyn_img.to_rgb8());
++        let jp2_img = openjp2::Image::from_dynamic_image(&rgb);
++        let params = openjp2::EncodeParameters::new().irreversible(true).layer_rate(20.0);
++        jp2_img.encode_jp2(params).ok()
++    })
++    .ok()
++    .flatten()
++}
