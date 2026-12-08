@@ -26,7 +26,7 @@ index 3314135..8a7f1c2 100644
          .filter(|b| !b.is_empty() && b.len() <= 200_000);
      let sender = Sender::new(sender_cfg)?;
      let target = match mac {
-@@ -948,3 +949,21 @@ fn icon_to_jpeg(icon: &[u8]) -> Option<Vec<u8>> {
+@@ -948,3 +949,22 @@ fn icon_to_jpeg(icon: &[u8]) -> Option<Vec<u8>> {
      .ok()
      .flatten()
  }
