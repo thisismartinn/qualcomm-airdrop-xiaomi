@@ -25,40 +25,43 @@ object AirDropThumb {
 
     /** Decode an image or extract a video frame from a content/file URI (works with FileProvider too). */
     fun loadUri(context: android.content.Context, uri: android.net.Uri, maxPx: Int = 512): Bitmap? {
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            loadMedia(uri.path, maxPx)?.let { return it }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching {
                 context.contentResolver.loadThumbnail(uri, android.util.Size(maxPx, maxPx), null)
             }.getOrNull()?.let { return it }
         }
-        val mime = runCatching { context.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
-        if (mime.startsWith("image/") || mime.isEmpty()) {
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
-                    context.contentResolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-                    }
-                } else null
-            }.getOrNull()?.let { return it }
-        }
-        if (mime.startsWith("video/") || mime.isEmpty() || mime == "application/octet-stream") {
-            runCatching {
-                val mmr = MediaMetadataRetriever()
-                try {
-                    mmr.setDataSource(context, uri)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        mmr.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxPx, maxPx)
-                    } else {
-                        mmr.frameAtTime
-                    }
-                } finally {
-                    runCatching { mmr.release() }
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
                 }
-            }.getOrNull()?.let { return it }
-        }
+            } else null
+        }.getOrNull()?.let { return it }
+        runCatching {
+            val mmr = MediaMetadataRetriever()
+            try {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    pfd.use { mmr.setDataSource(it.fileDescriptor) }
+                } else {
+                    mmr.setDataSource(context, uri)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    mmr.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxPx, maxPx)
+                } else {
+                    mmr.frameAtTime
+                }
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }.getOrNull()?.let { return it }
         return null
     }
 

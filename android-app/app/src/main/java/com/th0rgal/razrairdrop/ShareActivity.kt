@@ -367,7 +367,7 @@ private fun ShareSheetScreen(
 
                 ShareHeader(payload = payload, onDismiss = onDismiss)
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -376,21 +376,22 @@ private fun ShareSheetScreen(
                 ) {
                     Text(
                         text = statusMessage,
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
                         color = cs.onSurfaceVariant,
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     if (payload !is SharePayload.Empty) {
-                        FilledTonalButton(
+                        TextButton(
                             onClick = { scanPeers() },
                             enabled = !scanning,
-                            shape = RoundedCornerShape(18.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(32.dp),
                         ) { Text("Rescan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
                 if (sendable.isEmpty()) {
                     EmptyDevices(scanning = scanning)
@@ -558,6 +559,7 @@ private fun ShareHeader(payload: SharePayload, onDismiss: () -> Unit) {
             Text(
                 text = title,
                 fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface,
                 maxLines = 2,
@@ -565,10 +567,10 @@ private fun ShareHeader(payload: SharePayload, onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("AirDrop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.primary)
+                Text("AirDrop", fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = cs.primary)
                 if (sizeText.isNotBlank()) {
-                    Text("\u00b7", fontSize = 13.sp, color = cs.onSurfaceVariant)
-                    Text(sizeText, fontSize = 13.sp, color = cs.onSurfaceVariant)
+                    Text("\u00b7", fontSize = 13.sp, lineHeight = 16.sp, color = cs.onSurfaceVariant)
+                    Text(sizeText, fontSize = 13.sp, lineHeight = 16.sp, color = cs.onSurfaceVariant)
                 }
             }
         }
@@ -610,18 +612,20 @@ private fun DeviceCard(peer: AirDropPeer, selected: Boolean, enabled: Boolean, o
                 Text(
                     text = peer.displayTitle,
                     fontSize = 16.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) cs.onPrimaryContainer else cs.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 peer.mac?.let {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = it,
                         fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        color = cs.onSurfaceVariant,
+                        color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.72f) else cs.onSurfaceVariant,
                     )
                 }
             }
