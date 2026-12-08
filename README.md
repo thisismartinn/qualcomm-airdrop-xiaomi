@@ -6,15 +6,16 @@ Zero modifications to `/vendor`, `/vendor_dlkm`, or `/boot` — strictly RAM-onl
 
 ## Verified Status & Benchmarks
 - **Firmware:** OnePlus 15 EU (`CPH2747_17.0.1.203`) `amss20.bin` (`WLAN.GNG.2.0-01536`, `7,475,264` B, Qualcomm common signing key) bind-mounted over `/vendor/firmware_mnt/image/peach/amss20.bin` while keeping `nezha`'s own `bd_p1.elf` and `regdb_xiaomi.bin`. Boots cleanly (`FW:2.0.0.0.32767.29 HW:PEACH_V2`) with 0 ucode/MHI/SSR errors. *(Stock `nezha` `amss20.bin` `WLAN.GNG.2.0-01294.3` lacks Wondertap handlers.)*
-- **Throughput (Ch 149 / `5745 MHz`, `bw=80`, `mtu 8192`, `OWLY_VHT80=1 OWLY_AMSDU=1 OWLY_ADDBA=1`, `presence=share`, 0 drops / 0 SSRs):**
+- **Throughput (Ch 149 / `5745 MHz`, `bw=80`, `mtu 8192`, `OWLY_VHT80=1 OWLY_AMSDU=1 OWLY_ADDBA=1`, `presence=share`, `mcs=7` verified fastest in MCS 7/8/9 A/B/C testing, 0 drops / 0 SSRs):**
   - **Send → MacBook Pro (64 MiB, VHT80 MCS7 NSS2, 7935 B A-MSDU):** **15.94 MB/s** (`127.6 Mbps`, `4.21 s` pure) — **16× faster** than legacy NDI+monitor.
   - **Send → iPhone 8 (32–64 MiB, VHT80 MCS7 NSS2):** **12.2–13.5 MB/s**.
   - **Receive ← MacBook Pro (102.3 MB):** **52.73 MB/s** (`421.9 Mbps`, `1.94 s` pure) — native Mac-to-Mac AirDrop speed.
-  - **Receive ← iPhone 8 (44.0 MB, BLE Auto-Wake):** **23.03 MB/s** (`184.2 Mbps`, `1.91 s` pure).
+  - **Receive ← iPhone 8 (44.0–280.1 MB):** **23–25 MB/s** (`280.1 MB` video in ~11 s, 0 drops / 0 malformed).
 - **Coexistence, Auto-Wake & Daily-Driver:**
-  - **Inbound BLE Auto-Wake (`356 ms`):** hardware-filtered `0x004C/0x05` `PendingIntent` scan (`~0%` idle battery) automatically wakes AirDrop for **90 s** when a nearby iPhone/Mac opens Share.
-  - **Share-sheet idle timeout:** automatically releases the radio and restores Wi-Fi if no transfer starts within **60 s** of opening Share → AirDrop.
-  - **Cross-band DBS & `wonder_roam`:** 2.4 GHz `wlan0` + 5 GHz Ch 149 `wondertap0` (80 MHz) runs concurrently with 0% loss; `wonder_roam` (`ucfg_wlan_cm_roam_invoke`) attempts passwordless L2 roam to a 2.4 GHz BSSID on dual-band APs and back to 5 GHz on `stop` (falling back cleanly to `wifi_suspend` on 5 GHz-only APs).
+  - **Inbound BLE AirDrop prompt (`AirDropBleMonitorService`):** hardware-filtered `0x004C/0x05` `PendingIntent` scan (`SCAN_MODE_BALANCED` + `MATCH_MODE_AGGRESSIVE`, hosted in a silent `connectedDevice` foreground service so HyperOS never freezes background delivery) posts a concise `"Enable AirDrop?"` heads-up prompt (`Enable (90 s)` / `Not now`, noting Wi-Fi may pause briefly) when a nearby Apple device opens Share.
+  - **Fast Share sheet & zero-copy staging:** progressive `2s → 4s → 6s` discovery, backgrounded `browse` immediately aborted on `send`, zero-copy `/proc/self/fd` direct path resolution (0 ms / 0 MB copied for large local videos), video/photo header thumbnails, ghost `Rescan` button, and **60 s** idle radio release.
+  - **Instant notifications & smooth progress:** non-blocking `cmd activity broadcast` in `airdropctl`/`airdropd` (eliminating 8–10 s receive notification lag), exact `00:00` countdown dismissal in `AirDropWakeService`, real `TotalBytes` in `/Upload` for smooth 0% → 100% iOS/macOS progress rings, deterministic mDNS `service_id` (no duplicate Finder/iOS ghost icons), and pure-Rust JP2 outgoing `FileIcon` re-encoding with automatic temp cleanup.
+  - **Cross-band DBS, Ch 44 & `wonder_roam`:** 2.4 GHz `wlan0` + 5 GHz Ch 149 `wondertap0` (80 MHz) runs concurrently with 0% loss; `wonder_roam` (`ucfg_wlan_cm_roam_invoke`) attempts passwordless L2 roam to a 2.4 GHz BSSID on dual-band APs and back to 5 GHz on `stop` (falling back cleanly to `wifi_suspend` on 5 GHz-only APs). Settings supports **Ch 149** (default), **Ch 44** (5 GHz EU/JP), and **Ch 6** (2.4 GHz fallback).
   - **Cold-reboot persistence:** `post-fs-data.sh` bind-mounts `amss20.bin` (with `fw_pending`/`fw_skipped` boot-loop guard), `service.sh` clears `fw_pending` and loads `qca_cld3_peach_v2-wonder.ko` in RAM, and `airdropctl` auto-detects `wondertap0` + enables `OWLY_VHT80=1 OWLY_AMSDU=1 OWLY_ADDBA=1`.
   - **UI & file saving:** aligned notification icon (`ic_qs_airdrop.xml`), fixed >21.5 MB progress overflow, accurate Wondertap `discoverable` status, and consistent saving to `Download/AirDrop` (photos & videos routed to `DCIM/AirDrop`).
 
@@ -22,14 +23,16 @@ Zero modifications to `/vendor`, `/vendor_dlkm`, or `/boot` — strictly RAM-onl
 - `patches/nezha/wonder/0001-qcacld-3.0-nezha-wonder-probe.patch` — `wonder_probe` (`0`/`1`/`2`), `wonder_freq`, `wonder_bw` (default `80`), `wonder_phy`, `wonder_mcs`, `wonder_nss`, `wonder_cc`, `wonder_mac`, `wonder_roam` (`ucfg_wlan_cm_roam_invoke`), AWDL BSSID `00:25:00:ff:94:73`.
 - `patches/nezha/wonder/0002-qcacld-3.0-nezha-wonder-policy-mgr-coex.patch` — `PM_PASSTHRU_MODE` in `policy_mgr` PCL for safe cross-band DBS coexistence.
 - `patches/nezha/wonder/0003-qca-wifi-host-cmn-nezha-wonder-tx-meta-from-80211.patch` — direct 802.11 MAC parsing from `AF_PACKET` (`owly`), `peer->bss_peer = 1`, `DP_TX_DESC_FLAG_FAST`, and `raw_mode_war` WEP-bit SWAR for raw A-MSDU QoS Data frames.
-- `patches/0017-owly-standalone-amsdu-batch.patch` — opt-in `OWLY_AMSDU=1` (with up-to-8-packet TAP burst coalescing, 7935 B VHT80 floor + `OWLY_AMSDU_MAX` override) and `OWLY_ADDBA=1` in `owly standalone`.
+- `patches/0017-owly-standalone-amsdu-batch.patch` — opt-in `OWLY_AMSDU=1` (with up-to-8-packet TAP burst coalescing, 7935 B VHT80 floor + `OWLY_AMSDU_MAX` override), `OWLY_ADDBA=1`, and deterministic mDNS `service_id`.
+- `patches/0018-owly-upload-total-bytes.patch` — sends actual upload byte count in `/Upload` `TotalBytes` header for smooth 0% → 100% iOS/macOS progress rings.
+- `patches/0019-owly-send-jp2-icon.patch` — pure-Rust `openjp2` lossy JP2 re-encoding for outgoing `OWLY_SEND_ICON` thumbnails on Apple receivers.
 
 ## CI Artifacts (`nezha-build.yml`)
 Each run publishes a draft release (`nezha-wonder-<sha>-<run>`) containing:
 - `nezha-airdrop-wonder-<sha>.zip` (flashable KernelSU / Magisk module)
-- `airdrop.apk` (2.2 MB companion Android app) + `airdrop-debug.apk`
+- `airdrop.apk` (companion Android app) + `airdrop-debug.apk`
 - `qca_cld3_peach_v2-wonder.ko` (+ ABI & BTF verification JSONs)
-- `owly-aarch64-musl` (static ARM64 binary with A-MSDU batching & ADDBA)
+- `owly-aarch64-musl` (static ARM64 binary with A-MSDU batching, ADDBA, `TotalBytes`, and JP2 icons)
 - `SHA256SUMS`
 
 ## Installation Guide (Xiaomi 17 Ultra `nezha`)
