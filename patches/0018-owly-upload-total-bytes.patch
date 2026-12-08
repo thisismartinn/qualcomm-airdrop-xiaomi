@@ -1,0 +1,16 @@
+# Send actual upload byte length in /Upload TotalBytes header instead of "0"
+# so iOS and macOS AirDrop receivers render smooth 0% -> 100% progress rings
+# instead of sticking at ~40% until transfer completion.
+diff --git a/crates/owly-airdrop/src/proto/sender.rs b/crates/owly-airdrop/src/proto/sender.rs
+index 34b4014..b1a2c3d 100644
+--- a/crates/owly-airdrop/src/proto/sender.rs
++++ b/crates/owly-airdrop/src/proto/sender.rs
+@@ -142,7 +142,7 @@ pub fn upload_head(transfer_id: &str, compressor: Compressor, len: u64) -> Vec<u
+         Path::Upload,
+         &[
+             ("TransferID", transfer_id),
+-            ("TotalBytes", "0"),
++            ("TotalBytes", &len),
+             ("Content-Type", compressor.content_type()),
+             ("Connection", "keep-alive"),
+             ("Content-Length", &len),
