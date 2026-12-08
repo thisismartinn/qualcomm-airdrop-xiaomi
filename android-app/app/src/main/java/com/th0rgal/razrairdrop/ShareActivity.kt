@@ -209,15 +209,45 @@ class ShareActivity : ComponentActivity() {
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared-file" } ?: "shared-file"
     }
 
+    /**
+     * Resolve a content:// URI to its real on-disk path via /proc/self/fd without copying.
+     * Since owly runs as root, it can read /storage/emulated/0/... directly at 0 ms / 0 extra disk space.
+     * Returns null for virtual/cloud/pipe URIs so stageContentUris falls back to copying into cacheDir.
+     */
+    private fun resolveDirectPath(uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path?.takeIf { it.isNotBlank() }
+        return runCatching {
+            contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                if (pfd.statSize <= 0L) return@use null
+                val raw = android.system.Os.readlink("/proc/self/fd/${pfd.fd}")
+                if (raw.isNullOrBlank() || raw.endsWith(" (deleted)")) return@use null
+                val normalized = when {
+                    raw.startsWith("/data/media/0/") -> "/storage/emulated/0/" + raw.removePrefix("/data/media/0/")
+                    raw.startsWith("/mnt/user/0/emulated/0/") -> "/storage/emulated/0/" + raw.removePrefix("/mnt/user/0/emulated/0/")
+                    raw.startsWith("/mnt/pass_through/0/emulated/0/") -> "/storage/emulated/0/" + raw.removePrefix("/mnt/pass_through/0/emulated/0/")
+                    else -> raw
+                }
+                if (normalized.startsWith("/storage/") || normalized.startsWith("/sdcard/") || normalized.startsWith("/data/media/")) {
+                    normalized
+                } else null
+            }
+        }.getOrNull()
+    }
+
     private suspend fun stageContentUris(uris: List<Uri>): List<String> = withContext(Dispatchers.IO) {
-        val dir = File(cacheDir, "airdrop-stage-${System.currentTimeMillis()}").apply { mkdirs() }
-        stagingDir = dir
+        var dir: File? = null
         val usedNames = hashSetOf<String>()
         buildList {
             for (uri in uris) {
-                if (uri.scheme == "file" && uri.path != null) {
-                    add(uri.path!!)
+                val direct = resolveDirectPath(uri)
+                if (direct != null) {
+                    add(direct)
                     continue
+                }
+                val stageDir = dir ?: File(cacheDir, "airdrop-stage-${System.currentTimeMillis()}").apply {
+                    mkdirs()
+                    dir = this
+                    stagingDir = this
                 }
                 val rawName = queryDisplayName(uri)
                     .replace(Regex("[/\\\\\u0000]"), "_")
@@ -233,7 +263,7 @@ class ShareActivity : ComponentActivity() {
                     }
                     n++
                 }
-                val outFile = File(dir, safeName)
+                val outFile = File(stageDir, safeName)
                 contentResolver.openInputStream(uri)?.use { input ->
                     outFile.outputStream().use { output -> input.copyTo(output) }
                 }

@@ -242,6 +242,7 @@ class AirDropTransferService : Service() {
             isRunning = false
             finishWithResult(displayName, result)
             runCatching { stagingDir?.deleteRecursively() }
+            runCatching { intent.getStringExtra(EXTRA_THUMB)?.let { File(it).delete() } }
             runCatching { AirDropController.releaseRadio() }
             stopSelf(startId)
         }

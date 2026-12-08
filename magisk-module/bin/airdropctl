@@ -463,7 +463,11 @@ radio_up() {
       if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
         _want_bw=80
         _want_phy=2
-        _want_mcs=7
+        _want_mcs=8
+        if [ -f "$CFG_DIR/wonder_mcs" ]; then
+          _ov_mcs="$(cat "$CFG_DIR/wonder_mcs" 2>/dev/null | tr -cd '0-9')"
+          [ -n "$_ov_mcs" ] && _want_mcs="$_ov_mcs"
+        fi
         _want_nss=2
       fi
       [ -w "$PARAMS/wonder_cc" ]   && echo "$_cc"       > "$PARAMS/wonder_cc"   2>/dev/null || true
