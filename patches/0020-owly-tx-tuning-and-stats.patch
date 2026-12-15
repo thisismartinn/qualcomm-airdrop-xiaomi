@@ -1,0 +1,323 @@
+diff --git a/crates/owly-airdrop/src/driver/sender.rs b/crates/owly-airdrop/src/driver/sender.rs
+index 7d8ec46..1fb677f 100644
+--- a/crates/owly-airdrop/src/driver/sender.rs
++++ b/crates/owly-airdrop/src/driver/sender.rs
+@@ -289,8 +289,13 @@ pub fn prepare(paths: &[PathBuf], compressor: Compressor) -> io::Result<(Offer,
+     }
+ 
+     let mut spool = tempfile::tempfile()?;
++    let compression = if std::env::var_os("OWLY_UPLOAD_STORE").is_some_and(|v| v == "1") {
++        Compression::none()
++    } else {
++        Compression::fast()
++    };
+     let mut writer = ArchiveWriter {
+-        encoder: Encoder::new(compressor, Compression::fast()),
++        encoder: Encoder::new(compressor, compression),
+         out: io::BufWriter::new(&mut spool),
+         ino: 1,
+     };
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index 9e4b0a6..4fee5b2 100644
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -391,7 +391,7 @@ impl<A: Air, N: Netif> Driver<A, N> {
+     /// held a frame: the host's queue holds them meanwhile, and drops the newest
+     /// when full rather than the node dropping its oldest.
+     fn takes_outbound(&self) -> bool {
+-        self.node.backlog() + self.unicast.len() < UNICAST_QUEUE
++        self.node.backlog() + self.unicast.len() < crate::unicast_queue_limit()
+     }
+ 
+     fn publish_peers(&self) {
+@@ -414,11 +414,16 @@ impl<A: Air, N: Netif> Driver<A, N> {
+         let s = self.node.stats();
+         let l = &self.lateness;
+         tracing::info!(
+-            "STATS tx_action {} tx_unicast {} tx_multicast {} tx_amsdu {} | radio full {} gave up {} | rx_action {} rx_data {} rx_malformed {} delivered {} | dropped no_peer {} queue {} expired {} | syn held {} released {} | no_overlap {} | self_master {} (election changes {}, height {}) sequence changes {} clock steps {} 149-slots {} | timer late avg {} µs max {} µs",
++            "STATS tx_action {} tx_unicast {} tx_multicast {} tx_amsdu {} tx_single {} batch [{},{},{},{}] | radio full {} gave up {} | rx_action {} rx_data {} rx_malformed {} delivered {} | dropped no_peer {} queue {} expired {} | syn held {} released {} | no_overlap {} | self_master {} (election changes {}, height {}) sequence changes {} clock steps {} 149-slots {} | timer late avg {} µs max {} µs",
+             s.tx_action,
+             s.tx_unicast,
+             s.tx_multicast,
+             s.tx_amsdu,
++            s.tx_single,
++            s.tx_batch_hist[0],
++            s.tx_batch_hist[1],
++            s.tx_batch_hist[2],
++            s.tx_batch_hist[3],
+             self.tx.again,
+             self.tx.dropped,
+             s.rx_action,
+@@ -468,9 +473,10 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+                 Ok(packet) => {
+                     let now = d.now();
+                     if d.node.config().amsdu {
+-                        let mut packets = Vec::with_capacity(8);
++                        let cap = crate::tap_batch_limit();
++                        let mut packets = Vec::with_capacity(cap);
+                         packets.push(packet);
+-                        while packets.len() < 8 {
++                        while packets.len() < cap {
+                             match d.netif.try_recv() {
+                                 Some(p) => packets.push(p),
+                                 None => break,
+diff --git a/crates/owly-awdl/src/lib.rs b/crates/owly-awdl/src/lib.rs
+index 483a1b4..e382b8f 100644
+--- a/crates/owly-awdl/src/lib.rs
++++ b/crates/owly-awdl/src/lib.rs
+@@ -51,8 +51,10 @@ pub use channel::{Channel, Sequence};
+ pub use frame::Frame;
+ pub use ip::Ipv6Packet;
+ pub use node::{
+-    AMSDU_MAX_OVERRIDE, Action, Config, Input, MAX_PEERS, Node, Presence, RadioConstraints, Stats,
+-    UNICAST_QUEUE,
++    AMSDU_MAX_OVERRIDE, Action, BURST_OVERRIDE, BURST_PAUSE_US_OVERRIDE, Config, Input, MAX_PEERS,
++    Node, Presence, RadioConstraints, Stats, TAP_BATCH_OVERRIDE, UNICAST_GUARD_US_OVERRIDE,
++    UNICAST_QUEUE, UNICAST_QUEUE_OVERRIDE, burst_limit, burst_pause_us, tap_batch_limit,
++    unicast_guard_us, unicast_queue_limit,
+ };
+ pub use peer::PeerInfo;
+ pub use rate::TxRate;
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index df2a4ea..2135253 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -169,6 +169,8 @@ pub struct Stats {
+     pub tx_unicast: u64,
+     pub tx_multicast: u64,
+     pub tx_amsdu: u64,
++    pub tx_single: u64,
++    pub tx_batch_hist: [u64; 4],
+     pub delivered: u64,
+     pub dropped_no_peer: u64,
+     pub dropped_queue_full: u64,
+@@ -232,6 +234,43 @@ const AMSDU_DEFAULT_MAX: usize = 3839;
+ /// Optional runtime override (via `OWLY_AMSDU_MAX`) for maximum TX A-MSDU size in bytes.
+ pub static AMSDU_MAX_OVERRIDE: core::sync::atomic::AtomicUsize =
+     core::sync::atomic::AtomicUsize::new(0);
++/// Optional runtime overrides (Phase 2) for controlled single-variable AWDL TX A/B testing.
++/// Leaving them unset preserves the proven defaults above verbatim.
++pub static UNICAST_QUEUE_OVERRIDE: core::sync::atomic::AtomicUsize =
++    core::sync::atomic::AtomicUsize::new(0);
++pub static BURST_OVERRIDE: core::sync::atomic::AtomicUsize =
++    core::sync::atomic::AtomicUsize::new(0);
++pub static BURST_PAUSE_US_OVERRIDE: core::sync::atomic::AtomicU64 =
++    core::sync::atomic::AtomicU64::new(u64::MAX);
++pub static TAP_BATCH_OVERRIDE: core::sync::atomic::AtomicUsize =
++    core::sync::atomic::AtomicUsize::new(0);
++pub static UNICAST_GUARD_US_OVERRIDE: core::sync::atomic::AtomicU64 =
++    core::sync::atomic::AtomicU64::new(u64::MAX);
++
++pub fn unicast_queue_limit() -> usize {
++    let v = UNICAST_QUEUE_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++    if v > 0 { v.clamp(32, 2048) } else { UNICAST_QUEUE }
++}
++
++pub fn burst_limit() -> usize {
++    let v = BURST_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++    if v > 0 { v.clamp(8, 512) } else { BURST }
++}
++
++pub fn burst_pause_us() -> u64 {
++    let v = BURST_PAUSE_US_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++    if v != u64::MAX { v.min(5000) } else { BURST_PAUSE_US }
++}
++
++pub fn tap_batch_limit() -> usize {
++    let v = TAP_BATCH_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++    if v > 0 { v.clamp(1, 32) } else { AMSDU_PACKETS }
++}
++
++pub fn unicast_guard_us() -> u64 {
++    let v = UNICAST_GUARD_US_OVERRIDE.load(core::sync::atomic::Ordering::Relaxed);
++    if v != u64::MAX { v.min(6144) } else { UNICAST_GUARD_US }
++}
+ 
+ struct Queued {
+     packet: Ipv6Packet,
+@@ -598,7 +637,7 @@ impl Node {
+                 self.stats.dropped_no_peer += 1;
+                 return;
+             }
+-            if self.unicast.len() == UNICAST_QUEUE {
++            if self.unicast.len() >= unicast_queue_limit() {
+                 self.unicast.pop_front();
+                 self.stats.dropped_queue_full += 1;
+             }
+@@ -652,8 +691,9 @@ impl Node {
+         let mut sent = 0;
+         self.send_multicast(now, &mut sent, out);
+         self.send_unicast(now, &mut sent, out);
+-        if sent >= BURST {
+-            self.resume = Some(now.plus(BURST_PAUSE_US));
++        if sent >= burst_limit() {
++            let pause = burst_pause_us();
++            self.resume = Some(now.plus(if pause > 0 { pause } else { 1 }));
+         }
+     }
+ 
+@@ -785,7 +825,7 @@ impl Node {
+         if !self.same_channel(peer, now) {
+             return next;
+         }
+-        let g = UNICAST_GUARD_US;
++        let g = unicast_guard_us();
+         if next < g {
+             if self.same_channel(peer, now.plus(SLOT_US)) {
+                 0
+@@ -809,7 +849,7 @@ impl Node {
+     /// a peer spends on its channel (patch `owl-03`).
+     fn multicast_wait(&self, now: Time) -> u64 {
+         let guard = if self.fixed() {
+-            UNICAST_GUARD_US
++            unicast_guard_us()
+         } else {
+             MULTICAST_GUARD_US
+         };
+@@ -821,7 +861,8 @@ impl Node {
+     }
+ 
+     fn send_multicast(&mut self, now: Time, sent: &mut usize, out: &mut Vec<Action>) {
+-        while *sent < BURST && !self.multicast.is_empty() && self.multicast_wait(now) == 0 {
++        let burst = burst_limit();
++        while *sent < burst && !self.multicast.is_empty() && self.multicast_wait(now) == 0 {
+             let q = self.multicast.pop_front().expect("not empty");
+             let seq = self.next_seq();
+             let awdl_seq = self.awdl_seq;
+@@ -849,12 +890,14 @@ impl Node {
+         if self.unicast.is_empty() {
+             return;
+         }
++        let burst = burst_limit();
++        let amsdu_max_pkts = tap_batch_limit();
+         let mut waiting: VecDeque<Queued> = VecDeque::new();
+         let mut items: VecDeque<Queued> = core::mem::take(&mut self.unicast);
+         let mut blocked: Vec<MacAddr> = Vec::new();
+         while let Some(q) = items.pop_front() {
+             let dst = q.packet.dst;
+-            let open = *sent < BURST
++            let open = *sent < burst
+                 && !blocked.contains(&dst)
+                 && self
+                     .peers
+@@ -887,7 +930,7 @@ impl Node {
+                 let mut rest = VecDeque::new();
+                 while let Some(next) = items.pop_front() {
+                     let add = frame::amsdu_subframe_len(next.packet.data.len()) + 3;
+-                    if next.packet.dst == dst && batch.len() < AMSDU_PACKETS && len + add <= limit {
++                    if next.packet.dst == dst && batch.len() < amsdu_max_pkts && len + add <= limit {
+                         len += add;
+                         batch.push(next);
+                     } else {
+@@ -911,6 +954,15 @@ impl Node {
+                 frame::amsdu_frame(self.cfg.addr, dst, seq, awdl_seq, &packets)
+             };
+             self.stats.tx_unicast += batch.len() as u64;
++            match batch.len() {
++                1 => {
++                    self.stats.tx_single += 1;
++                    self.stats.tx_batch_hist[0] += 1;
++                }
++                2 => self.stats.tx_batch_hist[1] += 1,
++                3..=4 => self.stats.tx_batch_hist[2] += 1,
++                _ => self.stats.tx_batch_hist[3] += 1,
++            }
+             *sent += 1;
+             out.push(Action::Transmit {
+                 at: now,
+diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
+index 16f67e0..d660155 100644
+--- a/crates/owly-cli/src/standalone.rs
++++ b/crates/owly-cli/src/standalone.rs
+@@ -63,6 +63,25 @@ fn read_iface_mac(iface: &str) -> io::Result<MacAddr> {
+         .map_err(|_| io::Error::other(format!("invalid MAC on {iface}: {}", text.trim())))
+ }
+ 
++fn write_peers_jsonl(path: &PathBuf, peers: &[PeerInfo]) {
++    let mut body = String::new();
++    for peer in peers {
++        let name = peer.name.replace('\\', "\\\\").replace('"', "\\\"");
++        let rssi = peer
++            .rssi
++            .map(|r| r.to_string())
++            .unwrap_or_else(|| "null".to_string());
++        body.push_str(&format!(
++            "{{\"mac\":\"{}\",\"name\":\"{}\",\"devclass\":{},\"rssi\":{}}}\n",
++            peer.mac, name, peer.devclass, rssi
++        ));
++    }
++    let tmp = path.with_extension("tmp");
++    if std::fs::write(&tmp, body).is_ok() {
++        let _ = std::fs::rename(&tmp, path);
++    }
++}
++
+ fn write_peers_file(path: &PathBuf, peers: &[PeerInfo]) {
+     if let Some(parent) = path.parent() {
+         let _ = std::fs::create_dir_all(parent);
+@@ -141,11 +160,28 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     if let Some(max_b) = std::env::var("OWLY_AMSDU_MAX").ok().and_then(|s| s.parse::<usize>().ok()) {
+         owly_awdl::AMSDU_MAX_OVERRIDE.store(max_b, std::sync::atomic::Ordering::Relaxed);
+     }
++    if let Some(v) = std::env::var("OWLY_UNICAST_QUEUE").ok().and_then(|s| s.parse::<usize>().ok()) {
++        owly_awdl::UNICAST_QUEUE_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
++    }
++    if let Some(v) = std::env::var("OWLY_BURST").ok().and_then(|s| s.parse::<usize>().ok()) {
++        owly_awdl::BURST_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
++    }
++    if let Some(v) = std::env::var("OWLY_BURST_PAUSE_US").ok().and_then(|s| s.parse::<u64>().ok()) {
++        owly_awdl::BURST_PAUSE_US_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
++    }
++    if let Some(v) = std::env::var("OWLY_TAP_BATCH").ok().and_then(|s| s.parse::<usize>().ok()) {
++        owly_awdl::TAP_BATCH_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
++    }
++    if let Some(v) = std::env::var("OWLY_UNICAST_GUARD_US").ok().and_then(|s| s.parse::<u64>().ok()) {
++        owly_awdl::UNICAST_GUARD_US_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
++    }
+     let amsdu = cfg.amsdu;
+     let addba = cfg.accept_addba;
+ 
+     let (peers_tx, mut peers_rx) = watch::channel::<Vec<PeerInfo>>(Vec::new());
+     write_peers_file(&args.peers_file, &[]);
++    let peers_jsonl_path = args.peers_file.with_extension("jsonl");
++    write_peers_jsonl(&peers_jsonl_path, &[]);
+ 
+     let node = Native::start(&args.monitor, &args.tap, cfg, peers_tx)
+         .map_err(|e| format!("failed to start native AWDL on {}/{}: {e}", args.monitor, args.tap))?;
+@@ -153,7 +189,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     let mut failed = node.failed();
+ 
+     eprintln!(
+-        "{} is up on {} (ch {} / {} MHz, {:?}, amsdu={}, addba={}): {}%{} ({}) name={:?}",
++        "{} is up on {} (ch {} / {} MHz, {:?}, amsdu={}, addba={}, q={}, burst={}/{}us, batch={}, guard={}us): {}%{} ({}) name={:?}",
+         args.tap,
+         args.monitor,
+         channel.0,
+@@ -161,6 +197,11 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+         presence,
+         amsdu,
+         addba,
++        owly_awdl::unicast_queue_limit(),
++        owly_awdl::burst_limit(),
++        owly_awdl::burst_pause_us(),
++        owly_awdl::tap_batch_limit(),
++        owly_awdl::unicast_guard_us(),
+         mac.link_local(),
+         args.tap,
+         mac,
+@@ -187,6 +228,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+             Ok(()) = peers_rx.changed() => {
+                 let now = peers_rx.borrow_and_update().clone();
+                 write_peers_file(&args.peers_file, &now);
++                write_peers_jsonl(&peers_jsonl_path, &now);
+                 if now.is_empty() {
+                     eprintln!("peers: none");
+                 } else {
+@@ -217,6 +259,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+ 
+     eprintln!("stopping {}...", args.tap);
+     let _ = std::fs::remove_file(&args.peers_file);
++    let _ = std::fs::remove_file(&peers_jsonl_path);
+     cleanup_android_ipv6_routes(&args.tap);
+     node.stop();
+     Ok(code)

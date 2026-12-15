@@ -1,0 +1,130 @@
+diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
+index 9df545be..acf3f6ab 100644
+--- a/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
++++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
+@@ -9931,6 +9931,10 @@ void hal_tx_comp_get_status_wrapper(struct dp_soc *soc,
+  *
+  * Return: void
+  */
++extern unsigned int g_wonder_data_tid;
++atomic64_t g_wonder_tx_frames = ATOMIC64_INIT(0);
++atomic64_t g_wonder_tx_backpressure = ATOMIC64_INIT(0);
++
+ static inline
+ void dp_tx_set_metadata_passthru(struct dp_vdev *vdev, qdf_nbuf_t nbuf,
+ 				 struct dp_tx_msdu_info_s *msdu_info)
+@@ -9961,6 +9965,9 @@ void dp_tx_set_metadata_passthru(struct dp_vdev *vdev, qdf_nbuf_t nbuf,
+ 	if ((msdu_info->frame_type == IEEE80211_FTYPE_DATA) &&
+ 	    (fc0 & 0x80) && (len >= rt_len + 26)) {
+ 		tid = hdr[24] & 0x07;
++		if (msdu_info->is_unicast && g_wonder_data_tid >= 1 &&
++		    g_wonder_data_tid <= 7)
++			tid = (uint8_t)g_wonder_data_tid;
+ 		/* SWAR for HW: enable WEP bit in raw-mode A-MSDU frames */
+ 		if (vdev->raw_mode_war && (hdr[24] & IEEE80211_QOS_AMSDU))
+ 			hdr[1] |= IEEE80211_FC1_WEP;
+@@ -10015,6 +10022,10 @@ qdf_nbuf_t dp_tx_send_passthru(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
+ 	qdf_nbuf_pull_head(nbuf, qdf_nbuf_get_radiotap_len(nbuf));
+ 
+ 	nbuf = dp_tx_send_msdu_single(vdev, nbuf, &msdu_info, peer_id, NULL);
++	if (nbuf)
++		atomic64_inc(&g_wonder_tx_backpressure);
++	else
++		atomic64_inc(&g_wonder_tx_frames);
+ 
+ 	return nbuf;
+ }
+diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+index 8d064a08..b962846e 100644
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+@@ -1116,6 +1116,25 @@ static char *wonder_mac = "02:17:f2:60:00:02";
+ module_param(wonder_mac, charp, 0644);
+ MODULE_PARM_DESC(wonder_mac, "Wondertap self MAC address (default 02:17:f2:60:00:02)");
+ 
++static unsigned int wonder_gi;
++module_param(wonder_gi, uint, 0644);
++MODULE_PARM_DESC(wonder_gi, "Wondertap TX GI: 0=default(800ns) 1=short(400ns) (default 0)");
++
++static unsigned int wonder_data_retry = 3;
++module_param(wonder_data_retry, uint, 0644);
++MODULE_PARM_DESC(wonder_data_retry, "Wondertap AGGR SW retry limit 0..15 (default 3)");
++
++static unsigned int wonder_nonaggr_retry = 3;
++module_param(wonder_nonaggr_retry, uint, 0644);
++MODULE_PARM_DESC(wonder_nonaggr_retry, "Wondertap NONAGGR SW retry limit 0..15 (default 3)");
++
++unsigned int g_wonder_data_tid;
++module_param_named(wonder_data_tid, g_wonder_data_tid, uint, 0644);
++MODULE_PARM_DESC(wonder_data_tid, "Wondertap unicast QoS Data TID override: 0=header TID, 1..7=override (e.g. 5=WMM VI) (default 0)");
++
++extern atomic64_t g_wonder_tx_frames;
++extern atomic64_t g_wonder_tx_backpressure;
++
+ static qdf_wondertap_rate_bw_t wonder_mhz_to_bw(unsigned int mhz)
+ {
+ 	switch (mhz) {
+@@ -1137,7 +1156,7 @@ static void wonder_fill_tx_rate(qdf_wondertap_tx_rate_params_t *tr,
+ 	tr->preamble = (wonder_phy <= WONDERTAP_RATE_PREAMBLE_EHT) ?
+ 		       wonder_phy : WONDERTAP_RATE_PREAMBLE_VHT;
+ 	tr->bw = bw;
+-	tr->gi = WONDERTAP_RATE_GI_DEFAULT;
++	tr->gi = wonder_gi ? WONDERTAP_RATE_GI_SHORT : WONDERTAP_RATE_GI_DEFAULT;
+ 	tr->nss = (wonder_nss >= 1 && wonder_nss <= 2) ? wonder_nss : 2;
+ 	tr->mcs = (wonder_mcs == 255) ? 0xff : ((wonder_mcs <= 11) ? wonder_mcs : 7);
+ }
+@@ -1210,8 +1229,8 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+ 			qdf_mem_zero(&tr, sizeof(tr));
+ 			wonder_fill_tx_rate(&tr, bw);
+ 			rc = wlan_hdd_wondertap_set_fixed_tx_rate(wonder_probe_handle, &tr);
+-			pr_info("WONDER_PROBE: live set_rate(phy=%u bw=%u mcs=%u nss=%u) rc=%d\n",
+-				tr.preamble, wonder_bw, tr.mcs, tr.nss, rc);
++			pr_info("WONDER_PROBE: live set_rate(phy=%u bw=%u mcs=%u nss=%u gi=%u) rc=%d\n",
++				tr.preamble, wonder_bw, tr.mcs, tr.nss, tr.gi, rc);
+ 		}
+ 		wonder_probe_last_rc = rc;
+ 		mutex_unlock(&wonder_probe_lock);
+@@ -1237,17 +1256,19 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+ 	wonder_fill_tx_rate(&ip.tx_rate, bw);
+ 	memcpy(ip.mac_addr, probe_mac, ETH_ALEN);
+ 	memcpy(ip.bssid, probe_bssid, ETH_ALEN);
+-	ip.mgmt_retry_limit = 3;
+-	ip.data_retry_limit = 3;
++	ip.mgmt_retry_limit = (wonder_nonaggr_retry <= 15) ? (u8)wonder_nonaggr_retry : 3;
++	ip.data_retry_limit = (wonder_data_retry <= 15) ? (u8)wonder_data_retry : 3;
+ 	strscpy(ip.country_code, cc, sizeof(ip.country_code));
+ 
+ 	rtnl_lock();
+ 	rc = wlan_hdd_wondertap_init(&wonder_probe_handle, &ip);
+ 	rtnl_unlock();
+ 	wonder_probe_last_rc = rc;
+-	pr_info("WONDER_PROBE: init(%u/%uMHz phy=%u mcs=%u nss=%u cc=%s) rc=%d handle=%p\n",
++	pr_info("WONDER_PROBE: init(%u/%uMHz phy=%u mcs=%u nss=%u gi=%u retry=%u/%u tid=%u cc=%s) rc=%d handle=%p\n",
+ 		wonder_freq, wonder_bw, ip.tx_rate.preamble,
+-		ip.tx_rate.mcs, ip.tx_rate.nss, cc, rc, wonder_probe_handle);
++		ip.tx_rate.mcs, ip.tx_rate.nss, ip.tx_rate.gi,
++		ip.data_retry_limit, ip.mgmt_retry_limit, g_wonder_data_tid,
++		cc, rc, wonder_probe_handle);
+ 
+ 	if (!rc && cmd == 1) {
+ 		qdf_mem_zero(&fp, sizeof(fp));
+@@ -1273,10 +1294,17 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+ static int wonder_probe_get(char *buf, const struct kernel_param *kp)
+ {
+ 	(void)kp;
+-	return scnprintf(buf, 128, "active=%d last_rc=%d freq=%u bw=%u phy=%u mcs=%u nss=%u cc=%.2s\n",
++	return scnprintf(buf, 256,
++			 "active=%d last_rc=%d freq=%u bw=%u phy=%u mcs=%u nss=%u gi=%u retry=%u/%u tid=%u cc=%.2s txf=%lld txbp=%lld\n",
+ 			 wonder_probe_handle ? 1 : 0, wonder_probe_last_rc,
+ 			 wonder_freq, wonder_bw, wonder_phy, wonder_mcs, wonder_nss,
+-			 (wonder_cc && wonder_cc[0] && wonder_cc[1]) ? wonder_cc : "US");
++			 wonder_gi ? 1 : 0,
++			 (wonder_data_retry <= 15) ? wonder_data_retry : 3,
++			 (wonder_nonaggr_retry <= 15) ? wonder_nonaggr_retry : 3,
++			 (g_wonder_data_tid <= 7) ? g_wonder_data_tid : 0,
++			 (wonder_cc && wonder_cc[0] && wonder_cc[1]) ? wonder_cc : "US",
++			 (long long)atomic64_read(&g_wonder_tx_frames),
++			 (long long)atomic64_read(&g_wonder_tx_backpressure));
+ }
+ 
+ static const struct kernel_param_ops wonder_probe_ops = {

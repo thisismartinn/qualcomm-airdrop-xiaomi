@@ -1,0 +1,141 @@
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index f6b2a2a..318d1bf 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -220,6 +220,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+         files,
+     } = args;
+     let (iface, name) = on.resolve()?;
++    let phase_start = std::time::Instant::now();
+     let payload = match (url.is_empty(), files.is_empty()) {
+         (false, true) => Payload::Urls(url),
+         (true, false) => Payload::Files(
+@@ -233,10 +234,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+     let _advert = advertise(no_ble).await;
+     let mut sender_cfg = sender::Config::new(name, random_service_id()?);
+     // OWLY_SEND_ICON=<file>: a small image sent as the transfer's `FileIcon` (receiver-side thumbnail).
+-    sender_cfg.file_icon = std::env::var_os("OWLY_SEND_ICON")
+-        .and_then(|p| std::fs::read(p).ok())
+-        .map(|b| icon_to_jp2(&b).unwrap_or(b))
+-        .filter(|b| !b.is_empty() && b.len() <= 200_000);
++    sender_cfg.file_icon = load_send_icon();
+     let sender = Sender::new(sender_cfg)?;
+     let target = match mac {
+         Some(mac) => {
+@@ -271,12 +269,13 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+             .await?
+         }
+     };
++    eprintln!("linked +{}ms", phase_start.elapsed().as_millis());
+     eprintln!("sending to {:?} at {}", target.name, target.addr);
+     let (events, mut updates) = tokio::sync::mpsc::unbounded_channel();
+     let printer = tokio::spawn(async move {
+         while let Some(event) = updates.recv().await {
+             match event {
+-                Event::Accepted => eprintln!("accepted"),
++                Event::Accepted => eprintln!("accepted +{}ms", phase_start.elapsed().as_millis()),
+                 Event::Progress(p) => eprint!("\r{} / {} bytes", p.sent, p.total),
+             }
+         }
+@@ -286,6 +285,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+         .send(target.addr, &payload, target.flags, Some(events))
+         .await?;
+     let _ = printer.await;
++    eprintln!("done +{}ms", phase_start.elapsed().as_millis());
+     Ok(match outcome {
+         Outcome::Delivered => {
+             println!("delivered");
+@@ -504,19 +504,52 @@ async fn knock_ports(
+     let mut said = false;
+     let mut last_err: Option<io::Error> = None;
+     loop {
+-        for port in AIRDROP_PORTS {
+-            let addr = SocketAddrV6::new(ip, port, 0, scope_id);
+-            let rem = deadline
+-                .saturating_duration_since(tokio::time::Instant::now())
+-                .min(Duration::from_secs(3));
+-            if rem.is_zero() {
+-                break;
++        let rem = deadline
++            .saturating_duration_since(tokio::time::Instant::now())
++            .min(Duration::from_secs(3));
++        if rem.is_zero() {
++            return Err(last_err.unwrap_or_else(|| {
++                io::Error::new(
++                    io::ErrorKind::TimedOut,
++                    format!("the receiver didn't open its port within {limit:?}"),
++                )
++            }));
++        }
++        let addrs = AIRDROP_PORTS.map(|port| SocketAddrV6::new(ip, port, 0, scope_id));
++        let f0 = tokio::time::timeout(rem, sender.discover(addrs[0]));
++        tokio::pin!(f0);
++        let f1 = tokio::time::timeout(rem, sender.discover(addrs[1]));
++        tokio::pin!(f1);
++        let mut done = [false, false];
++        let mut results: [Option<Result<Option<sender::Receiver>, io::Error>>; 2] = [None, None];
++        while !done[0] || !done[1] {
++            tokio::select! {
++                biased;
++                r = &mut f0, if !done[0] => {
++                    done[0] = true;
++                    match r {
++                        Ok(Ok(Some(rec))) => return Ok(Some((addrs[0], rec))),
++                        Ok(Ok(None)) => results[0] = Some(Ok(None)),
++                        Ok(Err(e)) => results[0] = Some(Err(e)),
++                        Err(_) => results[0] = Some(Err(io::Error::from(io::ErrorKind::TimedOut))),
++                    }
++                }
++                r = &mut f1, if !done[1] => {
++                    done[1] = true;
++                    match r {
++                        Ok(Ok(Some(rec))) => return Ok(Some((addrs[1], rec))),
++                        Ok(Ok(None)) => results[1] = Some(Ok(None)),
++                        Ok(Err(e)) => results[1] = Some(Err(e)),
++                        Err(_) => results[1] = Some(Err(io::Error::from(io::ErrorKind::TimedOut))),
++                    }
++                }
+             }
+-            match tokio::time::timeout(rem, sender.discover(addr)).await {
+-                Ok(Ok(Some(r))) => return Ok(Some((addr, r))),
+-                Ok(Ok(None)) => return Ok(None),
+-                Ok(Err(e)) => last_err = Some(e),
+-                Err(_) => {}
++        }
++        for r in results {
++            match r {
++                Some(Ok(None)) => return Ok(None),
++                Some(Err(e)) => last_err = Some(e),
++                _ => {}
+             }
+         }
+         if tokio::time::Instant::now() >= deadline {
+@@ -950,6 +983,20 @@ fn icon_to_jpeg(icon: &[u8]) -> Option<Vec<u8>> {
+     .flatten()
+ }
+ 
++fn load_send_icon() -> Option<Vec<u8>> {
++    const MAX_RAW: usize = 2 * 1024 * 1024;
++    const MAX_ICON: usize = 200_000;
++    let raw = std::env::var_os("OWLY_SEND_ICON").and_then(|p| std::fs::read(p).ok())?;
++    if raw.is_empty() || raw.len() > MAX_RAW {
++        return None;
++    }
++    match icon_to_jp2(&raw) {
++        Some(jp2) if jp2.len() <= MAX_ICON => Some(jp2),
++        _ if raw.len() <= MAX_ICON => Some(raw),
++        _ => None,
++    }
++}
++
+ /// Re-encode an outgoing JPEG/PNG `FileIcon` as a compact lossy JPEG 2000 (JP2) container
+ /// for Apple sharingd. Returns `None` if already JP2/J2K or on decode/encode failure.
+ fn icon_to_jp2(raw: &[u8]) -> Option<Vec<u8>> {
+@@ -960,6 +1007,7 @@ fn icon_to_jp2(raw: &[u8]) -> Option<Vec<u8>> {
+     }
+     std::panic::catch_unwind(|| {
+         let dyn_img = image::load_from_memory(raw).ok()?;
++        let dyn_img = dyn_img.resize(512, 512, image::imageops::FilterType::Triangle);
+         let rgb = image::DynamicImage::ImageRgb8(dyn_img.to_rgb8());
+         let jp2_img = openjp2::Image::from_dynamic_image(&rgb);
+         let params = openjp2::EncodeParameters::new().irreversible(true).layer_rate(20.0);

@@ -20,28 +20,41 @@ fi
 rustup target add aarch64-unknown-linux-musl >/dev/null 2>&1 || true
 
 SRC_DIR="$WORK_DIR/src/omdrop-owl"
+OMDROP_OWL_REV="${OMDROP_OWL_REV:-e7041f5f1cd5837d21b70f430ebd3777f9f5e1e0}"
 if [[ ! -d "$SRC_DIR/.git" ]]; then
-  git clone --depth 1 "$OMDROP_OWL_URL" "$SRC_DIR"
+  git clone --no-checkout "$OMDROP_OWL_URL" "$SRC_DIR"
 fi
-git -C "$SRC_DIR" reset --hard HEAD
-git -C "$SRC_DIR" clean -fd
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0003-omdrop-owl-musl-renameat2.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0004-omdrop-owl-android-standalone.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0005-owly-mdns-periodic-reannounce.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0006-owly-upload-speed-watchdog.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0007-owly-listen-only.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0008-owly-advertise-two-stream-ht.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0009-owly-advertise-vht80-container.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0010-owly-thumbnails.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0011-owly-flush-staging-writes.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0012-owly-jpeg2000-thumbnails.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0013-owly-stable-schedule-149-all-slots.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0014-owly-fast-discovery.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0015-owly-browse-from-an-ephemeral-port.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0016-owly-multifile-ask-fix.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0017-owly-standalone-amsdu-batch.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0018-owly-upload-total-bytes.patch"
-git -C "$SRC_DIR" apply "$REPO_ROOT/patches/0019-owly-send-jp2-icon.patch"
+git -C "$SRC_DIR" fetch -q origin "$OMDROP_OWL_REV" || git -C "$SRC_DIR" fetch -q origin
+git -C "$SRC_DIR" checkout -q "$OMDROP_OWL_REV"
+git -C "$SRC_DIR" reset --hard -q "$OMDROP_OWL_REV"
+git -C "$SRC_DIR" clean -fdq
+
+PATCH_FILES=(
+  0003-omdrop-owl-musl-renameat2.patch
+  0004-omdrop-owl-android-standalone.patch
+  0005-owly-mdns-periodic-reannounce.patch
+  0006-owly-upload-speed-watchdog.patch
+  0007-owly-listen-only.patch
+  0008-owly-advertise-two-stream-ht.patch
+  0009-owly-advertise-vht80-container.patch
+  0010-owly-thumbnails.patch
+  0011-owly-flush-staging-writes.patch
+  0012-owly-jpeg2000-thumbnails.patch
+  0013-owly-stable-schedule-149-all-slots.patch
+  0014-owly-fast-discovery.patch
+  0015-owly-browse-from-an-ephemeral-port.patch
+  0016-owly-multifile-ask-fix.patch
+  0017-owly-standalone-amsdu-batch.patch
+  0018-owly-upload-total-bytes.patch
+  0019-owly-send-jp2-icon.patch
+  0020-owly-tx-tuning-and-stats.patch
+  0021-owly-concurrent-knock-and-phase-timing.patch
+)
+for pf in "${PATCH_FILES[@]}"; do
+  git -C "$SRC_DIR" apply --check "$REPO_ROOT/patches/$pf" \
+    || { echo "ERROR: patch does not apply at $OMDROP_OWL_REV: $pf" >&2; exit 1; }
+  git -C "$SRC_DIR" apply "$REPO_ROOT/patches/$pf"
+done
 
 CLANG_BIN="${CLANG_BIN:-$(command -v clang-18 || command -v clang)}"
 AR_BIN="${AR_BIN:-$(command -v llvm-ar-18 || command -v llvm-ar)}"
