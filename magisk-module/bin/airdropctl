@@ -28,11 +28,11 @@ EVERYONE_FILE="$RUN_DIR/everyone_until"
 PEER_NAMES_FILE="$RUN_DIR/peer_names.tsv"
 
 if [ -z "${KO_PATH:-}" ]; then
-  if [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ] && [ -f "$MODDIR/qca_cld3_peach_v2-wonder.ko" ]; then
+  if [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ] && [ ! -f "$CFG_DIR/fw_bad_sha" ] && [ -f "$MODDIR/qca_cld3_peach_v2-wonder.ko" ]; then
     KO_PATH="$MODDIR/qca_cld3_peach_v2-wonder.ko"
   elif [ -f "$MODDIR/qca_cld3_peach_v2-awdl.ko" ]; then
     KO_PATH="$MODDIR/qca_cld3_peach_v2-awdl.ko"
-  elif [ -f "/data/local/tmp/awdl/qca_cld3_peach_v2-wonder.ko" ] && [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ]; then
+  elif [ -f "/data/local/tmp/awdl/qca_cld3_peach_v2-wonder.ko" ] && [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ] && [ ! -f "$CFG_DIR/fw_bad_sha" ]; then
     KO_PATH="/data/local/tmp/awdl/qca_cld3_peach_v2-wonder.ko"
   else
     KO_PATH="/data/local/tmp/awdl/qca_cld3_peach_v2-awdl.ko"
@@ -58,6 +58,7 @@ AUTO_START="0"
 # AWDL would run on a different channel (firmware assert / kernel panic seen in that setup).
 WIFI_OFF_MODE="auto"
 WIFI_FLAG="${CFG_DIR}/wifi_was_on"
+XIAOMI_SHARE_SYNC="0"
 
 normalize_channel() {
   case "$AWDL_CHANNEL" in
@@ -100,6 +101,7 @@ save_config() {
     printf 'AWDL_MAC=%s\n' "$(shell_quote "$AWDL_MAC")"
     printf 'AUTO_START=%s\n' "$(shell_quote "$AUTO_START")"
     printf 'WIFI_OFF_MODE=%s\n' "$(shell_quote "$WIFI_OFF_MODE")"
+    printf 'XIAOMI_SHARE_SYNC=%s\n' "$(shell_quote "$XIAOMI_SHARE_SYNC")"
   } > "$tmp"
   mv -f "$tmp" "$CFG_FILE"
   chmod 0644 "$CFG_FILE" 2>/dev/null || true
@@ -251,6 +253,23 @@ cmd_load() {
     echo "Patched AWDL driver already loaded"
     return 0
   fi
+  case "$KO_PATH" in
+    *wonder.ko) ;;
+    *)
+      if [ -f "$MODDIR/qca_cld3_peach_v2-wonder.ko" ] || [ -f "/data/local/tmp/awdl/qca_cld3_peach_v2-wonder.ko" ]; then
+        _fw_msg=""
+        if [ -f "$CFG_DIR/fw_bad_sha" ]; then
+          _fw_msg="WARNING: wonder.ko skipped: staged amss20.bin failed SHA-256 gate (see $CFG_DIR/fw.log)"
+        elif [ -f "$CFG_DIR/fw_skipped" ]; then
+          _fw_msg="WARNING: wonder.ko skipped: fw_skipped latched after incomplete boot (see $CFG_DIR/fw.log)"
+        fi
+        if [ -n "$_fw_msg" ]; then
+          wifi_log "$_fw_msg"
+          echo "$_fw_msg" >&2
+        fi
+      fi
+      ;;
+  esac
   if [ ! -f "$KO_PATH" ]; then
     set_error "Missing kernel module: $KO_PATH"
     echo "ERROR: Missing $KO_PATH" >&2
@@ -429,6 +448,25 @@ wifi_restore() {
 }
 
 radio_up() {
+  # Atomic mkdir lockdir (toybox flock returns EBADF on Android) with stale-pid steal.
+  _rlk="$RUN_DIR/.radio.lockdir"
+  _rlk_i=0
+  while ! mkdir "$_rlk" 2>/dev/null; do
+    _rlk_owner="$(cat "$_rlk/pid" 2>/dev/null | tr -cd '0-9')"
+    if [ -n "$_rlk_owner" ] && ! kill -0 "$_rlk_owner" 2>/dev/null; then
+      rm -rf "$_rlk" 2>/dev/null || true
+      continue
+    fi
+    _rlk_i=$((_rlk_i + 1))
+    if [ "$_rlk_i" -ge 100 ]; then
+      wifi_log "radio_up: another bring-up in progress (owner=${_rlk_owner:-?}); skipping"
+      set_error "AirDrop radio is already starting up"
+      return 1
+    fi
+    sleep 0.2 2>/dev/null || sleep 1
+  done
+  echo $$ > "$_rlk/pid" 2>/dev/null || true
+  trap 'rm -rf "$RUN_DIR/.radio.lockdir" 2>/dev/null || true' EXIT INT TERM
   normalize_channel
 
   if ! is_awdl_enabled && is_softap_active; then
@@ -444,6 +482,7 @@ radio_up() {
   _vht80=0
   _owly_amsdu=0
   _owly_addba=0
+  _owly_amsdu_max=0
 
   if is_wonder_driver; then
     _mon_iface="wondertap0"
@@ -465,18 +504,43 @@ radio_up() {
         _want_phy=2
         _want_mcs=7
         if [ -f "$CFG_DIR/wonder_mcs" ]; then
-          _ov_mcs="$(cat "$CFG_DIR/wonder_mcs" 2>/dev/null | tr -cd '0-9')"
-          [ -n "$_ov_mcs" ] && _want_mcs="$_ov_mcs"
+          _ov_mcs="$(cat "$CFG_DIR/wonder_mcs" 2>/dev/null | tr -cd '0-9' | head -c 3)"
+          case "$_ov_mcs" in 0|1|2|3|4|5|6|7|8|9|10|11|255) _want_mcs="$_ov_mcs" ;; esac
         fi
         _want_nss=2
       fi
-      [ -w "$PARAMS/wonder_cc" ]   && echo "$_cc"       > "$PARAMS/wonder_cc"   2>/dev/null || true
-      [ -w "$PARAMS/wonder_mac" ]  && echo "$AWDL_MAC"  > "$PARAMS/wonder_mac"  2>/dev/null || true
-      [ -w "$PARAMS/wonder_freq" ] && echo "$AWDL_FREQ" > "$PARAMS/wonder_freq" 2>/dev/null || true
-      [ -w "$PARAMS/wonder_bw" ]   && echo "$_want_bw"  > "$PARAMS/wonder_bw"   2>/dev/null || true
-      [ -w "$PARAMS/wonder_phy" ]  && echo "$_want_phy" > "$PARAMS/wonder_phy"  2>/dev/null || true
-      [ -w "$PARAMS/wonder_mcs" ]  && echo "$_want_mcs" > "$PARAMS/wonder_mcs"  2>/dev/null || true
-      [ -w "$PARAMS/wonder_nss" ]  && echo "$_want_nss" > "$PARAMS/wonder_nss"  2>/dev/null || true
+      # Phase 2 opt-in Wondertap kernel knobs (default to exact exp values when absent).
+      _want_gi=0
+      if [ -f "$CFG_DIR/wonder_gi" ]; then
+        _ov_gi="$(cat "$CFG_DIR/wonder_gi" 2>/dev/null | tr -cd '0-9' | head -c 1)"
+        case "$_ov_gi" in 0|1) _want_gi="$_ov_gi" ;; esac
+      fi
+      _want_retry=3
+      if [ -f "$CFG_DIR/wonder_data_retry" ]; then
+        _ov_retry="$(cat "$CFG_DIR/wonder_data_retry" 2>/dev/null | tr -cd '0-9' | head -c 2)"
+        [ -n "$_ov_retry" ] && [ "$_ov_retry" -le 15 ] 2>/dev/null && _want_retry="$_ov_retry"
+      fi
+      _want_nretry=3
+      if [ -f "$CFG_DIR/wonder_nonaggr_retry" ]; then
+        _ov_nretry="$(cat "$CFG_DIR/wonder_nonaggr_retry" 2>/dev/null | tr -cd '0-9' | head -c 2)"
+        [ -n "$_ov_nretry" ] && [ "$_ov_nretry" -le 15 ] 2>/dev/null && _want_nretry="$_ov_nretry"
+      fi
+      _want_tid=0
+      if [ -f "$CFG_DIR/wonder_data_tid" ]; then
+        _ov_tid="$(cat "$CFG_DIR/wonder_data_tid" 2>/dev/null | tr -cd '0-9' | head -c 1)"
+        case "$_ov_tid" in 0|1|2|3|4|5|6|7) _want_tid="$_ov_tid" ;; esac
+      fi
+      [ -w "$PARAMS/wonder_cc" ]            && printf '%s' "$_cc"      > "$PARAMS/wonder_cc"            2>/dev/null || true
+      [ -w "$PARAMS/wonder_mac" ]           && printf '%s' "$AWDL_MAC" > "$PARAMS/wonder_mac"           2>/dev/null || true
+      [ -w "$PARAMS/wonder_freq" ]          && echo "$AWDL_FREQ"       > "$PARAMS/wonder_freq"          2>/dev/null || true
+      [ -w "$PARAMS/wonder_bw" ]            && echo "$_want_bw"        > "$PARAMS/wonder_bw"            2>/dev/null || true
+      [ -w "$PARAMS/wonder_phy" ]           && echo "$_want_phy"       > "$PARAMS/wonder_phy"           2>/dev/null || true
+      [ -w "$PARAMS/wonder_mcs" ]           && echo "$_want_mcs"       > "$PARAMS/wonder_mcs"           2>/dev/null || true
+      [ -w "$PARAMS/wonder_nss" ]           && echo "$_want_nss"       > "$PARAMS/wonder_nss"           2>/dev/null || true
+      [ -w "$PARAMS/wonder_gi" ]            && echo "$_want_gi"        > "$PARAMS/wonder_gi"            2>/dev/null || true
+      [ -w "$PARAMS/wonder_data_retry" ]    && echo "$_want_retry"     > "$PARAMS/wonder_data_retry"    2>/dev/null || true
+      [ -w "$PARAMS/wonder_nonaggr_retry" ] && echo "$_want_nretry"    > "$PARAMS/wonder_nonaggr_retry" 2>/dev/null || true
+      [ -w "$PARAMS/wonder_data_tid" ]      && echo "$_want_tid"       > "$PARAMS/wonder_data_tid"      2>/dev/null || true
       if ! echo 2 > "$PARAMS/wonder_probe" 2>/dev/null; then
         # If 5 GHz SBS/SCC failed while wlan0 is on 5 GHz, fall back to 2.4 GHz Ch 6 (DBS)
         if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
@@ -500,7 +564,20 @@ radio_up() {
       _owly_amsdu=1
       _owly_addba=1
     fi
-    ip link set wondertap0 mtu 8192 2>/dev/null || true
+    _wonder_mtu=8192
+    if [ -f "$CFG_DIR/wonder_mtu" ]; then
+      _ov_mtu="$(cat "$CFG_DIR/wonder_mtu" 2>/dev/null | tr -cd '0-9' | head -c 5)"
+      if [ -n "$_ov_mtu" ] && [ "$_ov_mtu" -ge 1500 ] && [ "$_ov_mtu" -le 16384 ] 2>/dev/null; then
+        _wonder_mtu="$_ov_mtu"
+      fi
+    fi
+    if [ -f "$CFG_DIR/amsdu_max" ]; then
+      _ov_am="$(cat "$CFG_DIR/amsdu_max" 2>/dev/null | tr -cd '0-9' | head -c 6)"
+      if [ -n "$_ov_am" ] && [ "$_ov_am" -ge 3839 ] && [ "$_ov_am" -le 11454 ] 2>/dev/null; then
+        _owly_amsdu_max="$_ov_am"
+      fi
+    fi
+    ip link set wondertap0 mtu "$_wonder_mtu" 2>/dev/null || ip link set wondertap0 mtu 8192 2>/dev/null || true
     ip link set wondertap0 up || { set_error "Failed bringing wondertap0 up"; return 1; }
   else
   if ! is_awdl_enabled; then
@@ -578,8 +655,15 @@ radio_up() {
     fi
     : > "$RUN_DIR/standalone.log"
     chmod 0644 "$RUN_DIR/standalone.log" 2>/dev/null || true
+    # Phase 2 opt-in owly TX pacing overrides (unset = proven exp defaults).
+    _owly_uq=""; _owly_burst=""; _owly_bpause=""; _owly_tbatch=""; _owly_guard=""
+    [ -f "$CFG_DIR/unicast_queue" ]    && _owly_uq="$(tr -cd '0-9' < "$CFG_DIR/unicast_queue" 2>/dev/null | head -c 5)"
+    [ -f "$CFG_DIR/burst_size" ]       && _owly_burst="$(tr -cd '0-9' < "$CFG_DIR/burst_size" 2>/dev/null | head -c 4)"
+    [ -f "$CFG_DIR/burst_pause_us" ]   && _owly_bpause="$(tr -cd '0-9' < "$CFG_DIR/burst_pause_us" 2>/dev/null | head -c 5)"
+    [ -f "$CFG_DIR/tap_batch" ]        && _owly_tbatch="$(tr -cd '0-9' < "$CFG_DIR/tap_batch" 2>/dev/null | head -c 3)"
+    [ -f "$CFG_DIR/unicast_guard_us" ] && _owly_guard="$(tr -cd '0-9' < "$CFG_DIR/unicast_guard_us" 2>/dev/null | head -c 5)"
     # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
-    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba"
+    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us"
     # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
     # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
     _presence=share
@@ -587,7 +671,8 @@ radio_up() {
     case "$_presence" in fixed|share) ;; *) _presence=share ;; esac
     wifi_log "owly standalone: presence=$_presence"
     # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
-    RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" \
+    RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" OWLY_AMSDU_MAX="${_owly_amsdu_max:-0}" \
+      OWLY_UNICAST_QUEUE="${_owly_uq}" OWLY_BURST="${_owly_burst}" OWLY_BURST_PAUSE_US="${_owly_bpause}" OWLY_TAP_BATCH="${_owly_tbatch}" OWLY_UNICAST_GUARD_US="${_owly_guard}" \
       HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --presence "$_presence" \
@@ -612,17 +697,34 @@ radio_up() {
     fi
 
     # awdl0 TAP interface tuning (best-effort — not fatal if unsupported).
-    #
-    # MTU 7935: largest A-MSDU payload (awdl_amsdu_bytes default) so owly
-    #           does not fragment before the bridge layer does.
-    # TCP wmem/rmem: larger send/receive buffers reduce round-trips over the
-    #           ~65 ms AWDL slot cycle.  Values are per-socket maximums; the
-    #           OS will not allocate all of them unless the socket actually
-    #           needs it.  Set conservatively to 4 MB (4194304 bytes) which
-    #           is 2× the typical AirDrop Upload payload (1-2 MB) so the
-    #           kernel can pipeline the entire transfer without stalling.
     # Keep awdl0 MTU at 1450 (Apple/Broadcom AWDL standard); tune 4 MB TCP buffers.
     ip link set awdl0 mtu 1450 2>/dev/null || true
+    if [ -f "$CFG_DIR/awdl_txqlen" ]; then
+      _txq="$(tr -cd '0-9' < "$CFG_DIR/awdl_txqlen" 2>/dev/null | head -c 5)"
+      if [ -n "$_txq" ] && [ "$_txq" -ge 100 ] && [ "$_txq" -le 10000 ] 2>/dev/null; then
+        ip link set awdl0 txqueuelen "$_txq" 2>/dev/null || true
+        wifi_log "awdl0 txqueuelen=$_txq"
+      fi
+    fi
+    # Optional per-route TCP congestion control / initcwnd strictly on awdl0 (table 250).
+    # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched.
+    _tcp_cc=""; _icwnd=""; _irwnd=""
+    [ -f "$CFG_DIR/tcp_cong" ]     && _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
+    [ -f "$CFG_DIR/tcp_initcwnd" ] && _icwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initcwnd" 2>/dev/null | head -c 4)"
+    [ -f "$CFG_DIR/tcp_initrwnd" ] && _irwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initrwnd" 2>/dev/null | head -c 4)"
+    if [ -n "$_tcp_cc" ] || [ -n "$_icwnd" ] || [ -n "$_irwnd" ]; then
+      sleep 0.3 2>/dev/null || true
+      _rargs=""
+      [ -n "$_tcp_cc" ] && _rargs="$_rargs congctl $_tcp_cc"
+      [ -n "$_icwnd" ]  && _rargs="$_rargs initcwnd $_icwnd"
+      [ -n "$_irwnd" ]  && _rargs="$_rargs initrwnd $_irwnd"
+      # shellcheck disable=SC2086
+      if ip -6 route replace fe80::/64 dev awdl0 table 250 $_rargs 2>/dev/null; then
+        wifi_log "awdl0 route tuned (table 250):$_rargs"
+      else
+        wifi_log "WARN: awdl0 route tune failed:$_rargs"
+      fi
+    fi
     sysctl -w net.core.wmem_max=4194304     2>/dev/null || true
     sysctl -w net.core.rmem_max=4194304     2>/dev/null || true
     sysctl -w net.ipv4.tcp_wmem="4096 87380 4194304"  2>/dev/null || true
@@ -912,6 +1014,10 @@ cmd_set_config() {
         case "${2:-auto}" in never|off|0) WIFI_OFF_MODE="never" ;; *) WIFI_OFF_MODE="auto" ;; esac
         shift 2
         ;;
+      --xiaomi-share-sync)
+        case "${2:-0}" in 1|true|on) XIAOMI_SHARE_SYNC="1" ;; *) XIAOMI_SHARE_SYNC="0" ;; esac
+        shift 2
+        ;;
       *)
         shift
         ;;
@@ -1066,10 +1172,13 @@ cmd_send() {
 
   out_file="$RUN_DIR/send.out.$$"
   # Optional thumbnail for the receiver's prompt (a small JPEG/PNG prepared by the app).
-  unset OWLY_SEND_ICON
+  unset OWLY_SEND_ICON OWLY_UPLOAD_STORE
   if [ -n "$icon_file" ] && [ -s "$icon_file" ] && [ ! -f "$CFG_DIR/no_send_icon" ]; then
     export OWLY_SEND_ICON="$icon_file"
     wifi_log "send: file_icon=$(stat -c %s "$icon_file" 2>/dev/null || echo 0) bytes"
+  fi
+  if [ -f "$CFG_DIR/upload_store" ]; then
+    export OWLY_UPLOAD_STORE=1
   fi
   send_active_file="$RUN_DIR/send.active"
   echo "$$" > "$send_active_file" 2>/dev/null || true
@@ -1320,6 +1429,7 @@ emit_state_json() {
   printf '"everyone_until":%s,' "$everyone_until"
   printf '"wifi_off_mode":"%s",' "$WIFI_OFF_MODE"
   printf '"wifi_suspended":%s,' "$([ -f "$WIFI_FLAG" ] && echo true || echo false)"
+  printf '"xiaomi_share_sync":%s,' "$([ "$XIAOMI_SHARE_SYNC" = "1" ] && echo true || echo false)"
   printf '"pending_request":"%s",' "$(json_escape "$pending")"
   printf '"last_error":"%s",' "$(json_escape "$last_err")"
   printf '"peers":'

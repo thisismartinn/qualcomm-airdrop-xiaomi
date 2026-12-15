@@ -1067,6 +1067,53 @@ else
   rm -f "$PENDING_FILE"
 fi
 
+# Opt-in HyperOS Xiaomi Share Control Center toggle sync (Phase 2).
+# When XIAOMI_SHARE_SYNC=1 in $CFG_DIR/config.env, watches Xiaomi Share's
+# system toggle edge-triggered (0->1 arms AirDrop Everyone 10 min; 1->0 stops
+# AirDrop if we armed it). Never fights manual AirDrop toggles.
+_xs_last=""
+_xs_armed=0
+read_xiaomi_share_state() {
+  _v=""
+  for _ns in system global secure; do
+    for _k in mishare_enabled miui_mishare_enabled; do
+      _v="$(settings get "$_ns" "$_k" 2>/dev/null | tr -cd '0-9')"
+      case "$_v" in 0|1) printf '%s' "$_v"; return 0 ;; esac
+    done
+  done
+  return 1
+}
+
+check_xiaomi_share_sync() {
+  _cfg="/data/adb/razr-airdrop/config.env"
+  [ -f "$_cfg" ] || return 0
+  grep -q "XIAOMI_SHARE_SYNC='1'" "$_cfg" 2>/dev/null || { _xs_last=""; _xs_armed=0; return 0; }
+  _cur="$(read_xiaomi_share_state)" || return 0
+  if [ -z "$_xs_last" ]; then
+    _xs_last="$_cur"
+    return 0
+  fi
+  if [ "$_cur" != "$_xs_last" ]; then
+    _prev="$_xs_last"
+    _xs_last="$_cur"
+    if [ "$_prev" = "0" ] && [ "$_cur" = "1" ]; then
+      if ! is_discoverable; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Xiaomi Share turned ON -> enabling AirDrop (Everyone 10m)"
+        "$CTL" everyone 10 >/dev/null 2>&1 || true
+        _xs_armed=1
+        broadcast_state_changed
+      fi
+    elif [ "$_prev" = "1" ] && [ "$_cur" = "0" ]; then
+      if [ "$_xs_armed" = "1" ] && is_discoverable && [ "$_xfer_active" != "1" ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Xiaomi Share turned OFF -> stopping synced AirDrop"
+        "$CTL" set-mode off >/dev/null 2>&1 || true
+        _xs_armed=0
+        broadcast_state_changed
+      fi
+    fi
+  fi
+}
+
 echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] started pid=$$ (auto-off=${DISCOVERABLE_TIMEOUT_SECS}s)"
 tick=0
 wd_bad=0
@@ -1078,9 +1125,10 @@ while true; do
   if [ $((tick % 300)) -eq 0 ]; then
     find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' \) -mmin +5 -delete 2>/dev/null || true
   fi
-  # Refresh state.json every ~2 seconds (10 * 0.2s)
+  # Refresh state.json and check Xiaomi Share toggle sync every ~2 seconds (10 * 0.2s)
   if [ $((tick % 10)) -eq 0 ]; then
     "$CTL" status >/dev/null 2>&1 || true
+    check_xiaomi_share_sync
   fi
   # Check incoming Ask-mode prompt every ~0.4s for snappy heads-up popups
   if [ $((tick % 2)) -eq 0 ]; then
