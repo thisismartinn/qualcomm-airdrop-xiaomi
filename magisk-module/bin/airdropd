@@ -1073,6 +1073,7 @@ fi
 # AirDrop if we armed it). Never fights manual AirDrop toggles.
 _xs_last=""
 _xs_armed=0
+_xs_sync_enabled=0
 read_xiaomi_share_state() {
   # HyperOS 4 Xiaomi Share visibility switch (discovered from com.miui.mishare.connectivity):
   # Settings.System mishare_switch_status: 0=off, 1=same account, 2=everyone (10 min auto-close).
@@ -1095,10 +1096,22 @@ read_xiaomi_share_state() {
 check_xiaomi_share_sync() {
   _cfg="/data/adb/razr-airdrop/config.env"
   [ -f "$_cfg" ] || return 0
-  grep -q "XIAOMI_SHARE_SYNC='1'" "$_cfg" 2>/dev/null || { _xs_last=""; _xs_armed=0; return 0; }
+  if ! grep -q "XIAOMI_SHARE_SYNC='1'" "$_cfg" 2>/dev/null; then
+    _xs_last=""
+    _xs_armed=0
+    _xs_sync_enabled=0
+    return 0
+  fi
   _cur="$(read_xiaomi_share_state)" || return 0
-  if [ -z "$_xs_last" ]; then
+  if [ "$_xs_sync_enabled" != "1" ]; then
+    _xs_sync_enabled=1
     _xs_last="$_cur"
+    if [ "$_cur" = "1" ] && ! is_discoverable; then
+      echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] Xiaomi Share already Everyone on sync enable -> enabling AirDrop (Everyone 10m)"
+      "$CTL" everyone 10 >/dev/null 2>&1 || true
+      _xs_armed=1
+      broadcast_state_changed
+    fi
     return 0
   fi
   if [ "$_cur" != "$_xs_last" ]; then

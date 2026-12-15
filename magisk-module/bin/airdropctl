@@ -672,8 +672,11 @@ radio_up() {
     fi
     : > "$RUN_DIR/standalone.log"
     chmod 0644 "$RUN_DIR/standalone.log" 2>/dev/null || true
-    # Phase 2 opt-in owly TX pacing overrides (unset = proven exp defaults).
+    # Phase 2 opt-in owly TX pacing overrides.
+    # On Wondertap, hardware-verified winner tap_batch=16 (+9.0% TX, 0 drops) is default;
+    # override via $CFG_DIR/tap_batch (e.g. echo 8 > $CFG_DIR/tap_batch).
     _owly_uq=""; _owly_burst=""; _owly_bpause=""; _owly_tbatch=""; _owly_guard=""
+    is_wonder_driver && _owly_tbatch="16"
     [ -f "$CFG_DIR/unicast_queue" ]    && _owly_uq="$(tr -cd '0-9' < "$CFG_DIR/unicast_queue" 2>/dev/null | head -c 5)"
     [ -f "$CFG_DIR/burst_size" ]       && _owly_burst="$(tr -cd '0-9' < "$CFG_DIR/burst_size" 2>/dev/null | head -c 4)"
     [ -f "$CFG_DIR/burst_pause_us" ]   && _owly_bpause="$(tr -cd '0-9' < "$CFG_DIR/burst_pause_us" 2>/dev/null | head -c 5)"

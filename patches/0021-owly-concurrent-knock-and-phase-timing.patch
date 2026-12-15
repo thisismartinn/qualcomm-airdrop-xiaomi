@@ -1,5 +1,5 @@
 diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
-index f6b2a2a..318d1bf 100644
+index f6b2a2a..cacc8e6 100644
 --- a/crates/owly-cli/src/airdrop.rs
 +++ b/crates/owly-cli/src/airdrop.rs
 @@ -220,6 +220,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
@@ -10,9 +10,12 @@ index f6b2a2a..318d1bf 100644
      let payload = match (url.is_empty(), files.is_empty()) {
          (false, true) => Payload::Urls(url),
          (true, false) => Payload::Files(
-@@ -233,10 +234,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+@@ -231,12 +232,9 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+         _ => return Err(io::Error::other("give either files or --url, not both")),
+     };
      let _advert = advertise(no_ble).await;
-     let mut sender_cfg = sender::Config::new(name, random_service_id()?);
+-    let mut sender_cfg = sender::Config::new(name, random_service_id()?);
++    let mut sender_cfg = sender::Config::new(name, stable_service_id(&iface.name)?);
      // OWLY_SEND_ICON=<file>: a small image sent as the transfer's `FileIcon` (receiver-side thumbnail).
 -    sender_cfg.file_icon = std::env::var_os("OWLY_SEND_ICON")
 -        .and_then(|p| std::fs::read(p).ok())

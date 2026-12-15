@@ -93,14 +93,15 @@ HyperOS 4 (`com.miui.mishare.connectivity`) already ships Xiaomi's complete "Sha
 
 ---
 
-## 5. Readiness Gates Before Starting Phase 3 Code
+## 5. Readiness Gates Before Starting Phase 3 Code (Verified on `nezha` `OS4.0.9.0.XPACNXM`)
 
-All of these are collected read-only by `./scripts/nezha/recon_native_share.sh` during Phase 2 local testing:
+Collected read-only via `./scripts/nezha/recon_native_share.sh` during Phase 2 validation (`2026-12-16`):
 
-| Gate | Command / Check | Pass Criteria for Phase 3 |
+| Gate | Command / Check | Verified `nezha` Status (`OS4.0.9.0.XPACNXM`, `6.12.69`) |
 | --- | --- | --- |
-| **P3-1 (Stock Xiaomi Share)** | `dumpsys package com.miui.mishare.connectivity` | Confirm `com.xiaomi.sharop.service.AirDropService` and `mishare_switch_status` exist on `nezha` `OS4.0.7.0.XPACNXM`. |
-| **P3-2 (XOS Slot Free)** | `service check com.domestic.xoscomm.IDomesticXOsComm/default` | Returns `not found` (no stock conflict). |
-| **P3-3 (KernelSU Preinit)** | `/data/adb/ksu/bin/ksud -V` | KernelSU version supports module preinit (`>= 32693`), or fall back to `post-fs-data.sh` bind-mount until KSU is updated. |
-| **P3-4 (Firmware Blobs)** | User-supplied locally (never committed to git) | Verify whether OP15 `01536` supports `SET_STATION_INFO` + `SET_CHANNEL_SCHEDULE` or whether S26 Ultra `amss20.bin` + Xiaomi 18 Pro Max `regdb_xiaomi.bin` is needed. |
-| **P3-5 (Stock ABI Match)** | `scripts/nezha/check_vs_stock.sh` | Both `qca_cld3_peach_v2.ko` (Wonder provider) and `wonder.ko` (Wonder consumer) pass `0` CRC mismatches against `nezha` `6.12.69-android16-6`. |
+| **P3-1 (Stock Xiaomi Share)** | `dumpsys package com.miui.mishare.connectivity` | **PASS** — `5.5.1_20261126_2148` (`versionCode=50501`) present, declares `com.xiaomi.sharop.AirDropShareTrampolineActivity` and uses `Settings.System mishare_switch_status` (`0`/`1`/`2`). *(Note: HyperOS Gallery uses a custom share sheet that does not display standard `ShortcutManager` Direct Share rows, making native `IDomesticXOsComm` integration even higher value.)* |
+| **P3-2 (XOS Slot Free)** | `service check com.domestic.xoscomm.IDomesticXOsComm/default` | **PASS** — `not found` (no stock conflict). |
+| **P3-3 (KernelSU Preinit)** | `/data/adb/ksu/bin/ksud -V` | **PASS** — `ksud 3.3.0-131-g8cd02474 (uapi: 6)` supports module preinit. |
+| **P3-4 (Stock `mac80211.ko`)** | `lsmod` + `/vendor_dlkm/lib/modules/` | **PASS** — `mac80211.ko` (`1.74 MB`) already loaded in stock kernel; no conflicting `wonder.ko` or `mosey`. |
+| **P3-5 (Phase 2 Baseline to Beat)** | `bench_tx_matrix.sh` + `rx_buf_4096` | Locked in **14.98 MB/s TX** (`tap_batch=16`) and **30.59 MB/s RX** (`dp_rx_buffer_size=4096`, +58.8%). OP15 FW rejected 5 GHz MCC (`5180 + 5745 MHz`), confirming Phase 3 needs `wonder.ko` + TSF `hopping.c` + S26 Ultra `amss20.bin` / Xiaomi 18 Pro Max `regdb_xiaomi.bin` (user-supplied locally, never committed to git). |
+| **P3-6 (Stock ABI Match)** | `scripts/nezha/check_vs_stock.sh` | Must pass `0` CRC mismatches for both `qca_cld3_peach_v2.ko` (Wonder provider) and `wonder.ko` (Wonder consumer) against `nezha` `6.12.69-android16-6`. |

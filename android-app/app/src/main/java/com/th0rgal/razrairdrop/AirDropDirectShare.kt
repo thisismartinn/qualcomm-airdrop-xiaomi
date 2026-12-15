@@ -83,6 +83,20 @@ object AirDropDirectShare {
     }
 
     /**
+     * Normalize peer display names from peer_names.tsv / owly output, e.g.:
+     *   `"iPhone 8 mất vân tay" ("iPhone")` -> `iPhone 8 mất vân tay`
+     */
+    fun cleanDisplayName(raw: String): String {
+        var s = raw.trim()
+        // Strip trailing model parenthetical like ` ("iPhone")` or ` ("MacBook Pro")`
+        s = s.replace(Regex("""\s+\("[^"]+"\)$"""), "").trim()
+        if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+            s = s.substring(1, s.length - 1).trim()
+        }
+        return s
+    }
+
+    /**
      * Refresh dynamic Direct Share shortcuts from live peers + known peer cache.
      * Safe to call from any thread; fails silently if launcher/OS rejects shortcuts.
      */
@@ -91,7 +105,8 @@ object AirDropDirectShare {
         val merged = linkedMapOf<String, AirDropPeer>()
         for (p in livePeers) {
             val m = p.mac?.lowercase() ?: continue
-            if (p.displayTitle.isNotBlank()) merged[m] = p
+            val clean = cleanDisplayName(p.name)
+            if (clean.isNotBlank()) merged[m] = p.copy(name = clean)
         }
         // Merge peers.jsonl (written by owly standalone with RSSI & device name)
         runCatching {
@@ -101,7 +116,7 @@ object AirDropDirectShare {
                     if (line.isBlank()) return@forEach
                     val obj = JSONObject(line)
                     val mac = obj.optString("mac").trim().lowercase()
-                    val name = obj.optString("name").trim()
+                    val name = cleanDisplayName(obj.optString("name"))
                     if (mac.length == 17 && !merged.containsKey(mac)) {
                         merged[mac] = AirDropPeer(
                             id = mac,
@@ -119,11 +134,12 @@ object AirDropDirectShare {
         runCatching {
             val f = File(PEER_NAMES_TSV_PATH)
             if (f.canRead()) {
-                f.readLines().forEach { line ->
+                // Reverse so newer entries appended at the bottom win when an iPhone rotates MAC.
+                f.readLines().asReversed().forEach { line ->
                     val parts = line.split('\t')
                     if (parts.size >= 2) {
                         val mac = parts[0].trim().lowercase()
-                        val name = parts[1].trim()
+                        val name = cleanDisplayName(parts[1])
                         if (mac.length == 17 && name.isNotBlank() && !merged.containsKey(mac)) {
                             merged[mac] = AirDropPeer(
                                 id = mac,
@@ -143,9 +159,12 @@ object AirDropDirectShare {
             ShortcutManagerCompat.getMaxShortcutCountPerActivity(appCtx).coerceIn(1, 4)
         }.getOrDefault(4)
 
+        // Deduplicate by normalized display name so rotated iPhone AWDL MACs don't create duplicates.
+        val seenNames = HashSet<String>()
         val targets = merged.values
             .filter { it.mac != null && it.name.isNotBlank() }
             .sortedByDescending { (if (it.discoveredViaAirDrop) 1000 else 0) + (it.rssi ?: -100) }
+            .filter { seenNames.add(it.name.lowercase()) }
             .take(maxCount)
 
         if (targets.isEmpty()) return

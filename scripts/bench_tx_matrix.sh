@@ -47,7 +47,7 @@ fi
 
 ADB_ARGS=()
 [[ -n "$ADB_SERIAL" ]] && ADB_ARGS=(-s "$ADB_SERIAL")
-dev() { "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" shell su -c "$1"; }
+dev() { "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" shell su -c sh <<< "$1"; }
 
 "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" get-state >/dev/null 2>&1 || {
   echo "ERROR: no adb device connected" >&2

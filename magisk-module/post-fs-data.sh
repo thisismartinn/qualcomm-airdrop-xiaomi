@@ -108,11 +108,10 @@ if [ -f "$CFG_DIR/fw_fullset" ]; then
     "5193d4ac8f57c7d79e060a33c481d7a9d072c918e29c793accfcbea8d312913d" "aux_ucode20.elf"
 fi
 
-# Optional dp_rx_buffer_size=4096 INI overlay (opt-in: touch $CFG_DIR/rx_buf_4096).
-# Learned from MiAirDrop: stock 2048 B RX buffers split 3895 B Mac A-MSDUs across
-# multiple buffers; 4096 B fits a full AWDL MPDU in one buffer. Rebuilt each boot
-# from stock INI inside the boot-loop guard.
-if [ -f "$CFG_DIR/rx_buf_4096" ]; then
+# Hardware-verified +58.8% RX winner (30.59 MB/s vs 19.26 MB/s, 0 malformed):
+# dp_rx_buffer_size=4096 fits 3895 B Mac A-MSDUs in a single RX buffer.
+# Enabled by default inside the boot-loop guard; opt-out via: touch $CFG_DIR/rx_buf_stock.
+if [ ! -f "$CFG_DIR/rx_buf_stock" ]; then
   INI_DST="/vendor/firmware/wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini"
   INI_GEN="$CFG_DIR/WCNSS_qcom_cfg.ini"
   if [ -r "$INI_DST" ]; then

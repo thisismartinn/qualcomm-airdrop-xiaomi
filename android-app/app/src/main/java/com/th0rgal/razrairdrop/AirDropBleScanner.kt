@@ -78,7 +78,8 @@ object AirDropBleScanner {
     private const val COOLDOWN_MS = 45_000L
     private const val SNOOZE_MS = 300_000L // 5 min per-sender snooze on "Not now"
     private const val PROMPT_TIMEOUT_MS = 30_000L
-    private const val CONFIRM_BURST_MS = 1_600L
+    private const val CONFIRM_BURST_MS = 2_400L
+    private const val CALIBRATION_TIMEOUT_MS = 60_000L
     private const val COARSE_MARGIN_DBM = 8
     private const val DISMISS_WATCH_MS = 4_500L
 
@@ -115,6 +116,7 @@ object AirDropBleScanner {
     private var dismissWatchRunnable: Runnable? = null
 
     private var calibrationCallback: ScanCallback? = null
+    private var calibrationTimeoutRunnable: Runnable? = null
     private var calibrationListener: ((CalibrationReading) -> Unit)? = null
     private var calibrationPacketCount = 0
 
@@ -198,15 +200,20 @@ object AirDropBleScanner {
         return PendingIntent.getBroadcast(appCtx, REQ_SCAN_MATCH, intent, flags)
     }
 
+    /**
+     * Hardware-offload filter matching ANY Apple (0x004C) Continuity advertisement
+     * with at least 1 byte of payload (wildcard mask 0x00).
+     *
+     * Avoids two Qualcomm/Android BT controller pitfalls observed on nezha:
+     *   1. Offset-0 [0x05, 0x12] masks drop compound Continuity frames (e.g. 0x10 + 0x05).
+     *   2. 0-length byteArrayOf() manufacturer masks are silently dropped by APCF.
+     */
     private fun buildAirDropFilters(): List<ScanFilter> = listOf(
         ScanFilter.Builder()
             .setManufacturerData(
                 APPLE_COMPANY_ID,
-                byteArrayOf(
-                    AppleContinuityAirDrop.TYPE_AIRDROP.toByte(),
-                    AppleContinuityAirDrop.AIRDROP_PAYLOAD_LEN.toByte(),
-                ),
-                byteArrayOf(0xFF.toByte(), 0xFF.toByte()),
+                byteArrayOf(0),
+                byteArrayOf(0),
             )
             .build(),
     )
@@ -235,7 +242,7 @@ object AirDropBleScanner {
             val rc = scanner.startScan(buildAirDropFilters(), settings, pi)
             if (rc == 0) {
                 scanRegistered = true
-                Log.i(TAG, "Stage-1 PendingIntent BLE scan started (BALANCED, 0x004C/0x05/0x12)")
+                Log.i(TAG, "Stage-1 PendingIntent BLE scan started (BALANCED, 0x004C wildcard)")
                 true
             } else {
                 scanRegistered = false
@@ -337,9 +344,10 @@ object AirDropBleScanner {
             null
         }
 
-        val burstFilter = ScanFilter.Builder()
-            .setManufacturerData(APPLE_COMPANY_ID, byteArrayOf(), byteArrayOf())
-            .build()
+        // Pass emptyList() (no APCF hardware filter) for the short 2.4 s Stage-2 burst:
+        // Qualcomm APCF silently drops 0-byte manufacturer filters, whereas software
+        // filtering on getManufacturerSpecificData(0x004C) delivers every standalone
+        // and compound Continuity packet reliably.
         val burstSettings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
@@ -362,7 +370,7 @@ object AirDropBleScanner {
         }
 
         val started = runCatching {
-            scanner.startScan(listOf(burstFilter), burstSettings, cb)
+            scanner.startScan(emptyList(), burstSettings, cb)
             true
         }.getOrElse { e ->
             Log.w(TAG, "Stage-2 confirmation burst startScan failed", e)
@@ -463,16 +471,13 @@ object AirDropBleScanner {
                     }
                 }
             }
-            val filter = ScanFilter.Builder()
-                .setManufacturerData(APPLE_COMPANY_ID, byteArrayOf(), byteArrayOf())
-                .build()
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                 .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
                 .build()
 
             val ok = runCatching {
-                scanner.startScan(listOf(filter), settings, cb)
+                scanner.startScan(emptyList(), settings, cb)
                 true
             }.getOrDefault(false)
             if (!ok) return
@@ -524,12 +529,12 @@ object AirDropBleScanner {
         calibrationPacketCount = 0
         calibrationListener = onReading
 
-        val filter = ScanFilter.Builder()
-            .setManufacturerData(APPLE_COMPANY_ID, byteArrayOf(), byteArrayOf())
-            .build()
+        // Unfiltered direct ScanCallback avoids Qualcomm APCF 0-byte mask bugs;
+        // auto-stops after 60 s so HyperOS BtScan.ScanManager never throttles it.
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
             .build()
 
         val cb = object : ScanCallback() {
@@ -548,8 +553,14 @@ object AirDropBleScanner {
             }
         }
         return runCatching {
-            scanner.startScan(listOf(filter), settings, cb)
+            scanner.startScan(emptyList(), settings, cb)
             calibrationCallback = cb
+            val timeout = Runnable {
+                Log.i(TAG, "Live calibration auto-stopped after ${CALIBRATION_TIMEOUT_MS / 1000}s")
+                stopCalibration(appCtx)
+            }
+            calibrationTimeoutRunnable = timeout
+            mainHandler.postDelayed(timeout, CALIBRATION_TIMEOUT_MS)
             true
         }.getOrElse { e ->
             Log.w(TAG, "Failed starting calibration scan", e)
@@ -559,6 +570,8 @@ object AirDropBleScanner {
 
     @Suppress("MissingPermission")
     fun stopCalibration(context: Context) {
+        calibrationTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        calibrationTimeoutRunnable = null
         calibrationListener = null
         val cb = calibrationCallback ?: return
         calibrationCallback = null
@@ -729,7 +742,7 @@ class AirDropBleMonitorService : Service() {
                     "Nearby AirDrop listener",
                     NotificationManager.IMPORTANCE_MIN,
                 ).apply {
-                    description = "Silent background listener for close Apple Share Sheet beacons"
+                    description = "Silent background listener for nearby Apple devices"
                     setShowBadge(false)
                 },
             )
@@ -746,7 +759,7 @@ class AirDropBleMonitorService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setContentTitle("AirDrop")
-            .setContentText("Listening for close Apple Share Sheets")
+            .setContentText("Listening for Apple devices nearby")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)

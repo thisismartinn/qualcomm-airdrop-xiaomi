@@ -11,7 +11,7 @@ ADB_BIN="${ADB:-adb}"
 ADB_SERIAL="${ADB_SERIAL:-}"
 ADB_ARGS=()
 [[ -n "$ADB_SERIAL" ]] && ADB_ARGS=(-s "$ADB_SERIAL")
-dev() { "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" shell su -c "$1" 2>&1 || true; }
+dev() { "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" shell su -c sh <<< "$1" 2>&1 || true; }
 
 "$ADB_BIN" "${ADB_ARGS[@]+"${ADB_ARGS[@]}"}" get-state >/dev/null 2>&1 || {
   echo "ERROR: no adb device reachable" >&2

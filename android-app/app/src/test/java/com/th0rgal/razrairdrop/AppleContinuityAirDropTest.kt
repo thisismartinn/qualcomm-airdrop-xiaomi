@@ -150,4 +150,20 @@ class AppleContinuityAirDropTest {
         assertNull(AirDropDirectShare.macFromShortcutId("airdrop_peer_notamac"))
         assertNull(AirDropDirectShare.macFromShortcutId(null))
     }
+
+    @Test
+    fun directShareCleanDisplayNameStripsQuotesAndModelSuffix() {
+        assertEquals(
+            "iPhone 8 mất vân tay",
+            AirDropDirectShare.cleanDisplayName("\"iPhone 8 mất vân tay\" (\"iPhone\")"),
+        )
+        assertEquals(
+            "martin’s MacBook Pro",
+            AirDropDirectShare.cleanDisplayName("\"martin’s MacBook Pro\" (\"MacBook Pro\")"),
+        )
+        assertEquals(
+            "martin’s MacBook Pro",
+            AirDropDirectShare.cleanDisplayName("martin’s MacBook Pro"),
+        )
+    }
 }
