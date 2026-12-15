@@ -107,3 +107,35 @@ if [ -f "$CFG_DIR/fw_fullset" ]; then
     "/vendor/firmware_mnt/image/peach/aux_ucode20.elf" \
     "5193d4ac8f57c7d79e060a33c481d7a9d072c918e29c793accfcbea8d312913d" "aux_ucode20.elf"
 fi
+
+# Optional dp_rx_buffer_size=4096 INI overlay (opt-in: touch $CFG_DIR/rx_buf_4096).
+# Learned from MiAirDrop: stock 2048 B RX buffers split 3895 B Mac A-MSDUs across
+# multiple buffers; 4096 B fits a full AWDL MPDU in one buffer. Rebuilt each boot
+# from stock INI inside the boot-loop guard.
+if [ -f "$CFG_DIR/rx_buf_4096" ]; then
+  INI_DST="/vendor/firmware/wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini"
+  INI_GEN="$CFG_DIR/WCNSS_qcom_cfg.ini"
+  if [ -r "$INI_DST" ]; then
+    _added=0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+      case "$_line" in
+        dp_rx_buffer_size=*) continue ;;
+        END) [ "$_added" = 1 ] || { echo 'dp_rx_buffer_size=4096'; _added=1; } ;;
+      esac
+      printf '%s\n' "$_line"
+    done < "$INI_DST" > "$INI_GEN.tmp" 2>/dev/null
+    if [ -s "$INI_GEN.tmp" ]; then
+      [ "$_added" = 1 ] || echo 'dp_rx_buffer_size=4096' >> "$INI_GEN.tmp"
+      mv -f "$INI_GEN.tmp" "$INI_GEN"
+      chmod 0644 "$INI_GEN" 2>/dev/null || true
+      chcon --reference="$INI_DST" "$INI_GEN" 2>/dev/null || true
+      if mount --bind "$INI_GEN" "$INI_DST" 2>/dev/null; then
+        fw_log "bind-mounted WCNSS_qcom_cfg.ini with dp_rx_buffer_size=4096"
+      else
+        fw_log "WARN: WCNSS_qcom_cfg.ini bind mount failed; keeping stock INI"
+      fi
+    else
+      rm -f "$INI_GEN.tmp"
+    fi
+  fi
+fi

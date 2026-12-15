@@ -1,0 +1,106 @@
+# Phase 3 Idea — Native HyperOS Xiaomi Share (`IDomesticXOsComm`), Hardware A-MPDU TX (`wonder_ast_override`), & TSF-Synced 5 GHz Coexistence on `nezha`
+
+> **Target device:** Xiaomi 17 Ultra (`nezha`), SM8850, WCN7851 (`peach_v2`), HyperOS 4 (`OS4.0.7.0.XPACNXM+`), kernel `6.12.69-android16-6`.
+> **Key reference studied:** [`wxxsfxyzm/MiAirDrop`](https://github.com/wxxsfxyzm/MiAirDrop) (verified on Xiaomi 17 Pro Max `popsicle` & Redmi `myron`, HyperOS `OS4.0.8.0`, kernel `6.12.69` — same SoC, same `peach_v2` WLAN chip, same kernel branch, same HyperOS 4 `com.miui.mishare.connectivity`).
+> **Status:** Design blueprint saved for Phase 3 (after Phase 2 `nezha-wonder-perf` baseline/matrix testing completes).
+
+---
+
+## 0. Why Phase 3 Exists
+
+Phase 2 (`nezha-wonder-perf`) optimizes our standalone `owly` + `wondertap0` + companion-app stack (including quick wins already ported from `MiAirDrop`: `Settings.System mishare_switch_status == 2` sync, `awdl0` IPv6 DAD disable, 5 GHz SCC preservation + opt-in `wonder_allow_mcc`, STA powersave restore on stop, and opt-in `dp_rx_buffer_size=4096` INI overlay).
+
+However, `MiAirDrop` revealed **three structural ceilings** that cannot be solved in userspace `owly` alone and warrant a dedicated **Phase 3** architecture:
+
+| Ceiling in Phase 2 (`wondertap0` self-AST + standalone app) | Phase 3 Solution (`MiAirDrop` architecture + our BLE UX) | Expected Gain |
+| --- | --- | --- |
+| **TX stalls around ~18 MB/s** while RX hits 64+ MB/s: raw unicast TX uses the vdev's *self* AST entry → firmware sends **1 MPDU at a time** (no hardware A-MPDU / no Block-Ack session). | Register remote Apple peers via `SET_STATION_INFO` (HT/VHT/HE caps) + **`wonder_ast_override`** (`dp_be_tx.c: dp_tx_passthru_peer_ast`) to route unicast data frames through `peer->ast_idx` / `peer->ast_hash`. | Unlocks hardware A-MPDU + Block-Ack TX (and faster RX TCP ACKs) — breaking the ~18 MB/s ceiling. |
+| **Separate companion app** required alongside Xiaomi Share; Android Direct Share only covers outgoing taps. | Expose **`com.domestic.xoscomm.IDomesticXOsComm/default`** Binder HAL (`xos_bridge` + `wonder.ko`) so **stock HyperOS 4 Xiaomi Share ("Share with Apple devices")** works natively for both send and receive. | 100% native HyperOS Share Sheet, Control Center tile, gallery/file manager integration, and native progress UI. |
+| **5 GHz MCC (different 5 GHz channel)** relies on uncoordinated firmware MCC or turns Wi-Fi off when STA isn't on Ch 149–161 (SCC). | **`wonder_allow_mcc=1`** + MLO link avoidance + **`GET_MAC_TSF`-synced Wonder channel hopping** (`hopping.c`) + optional LSPosed `CoexModule` masking 5 GHz → 2412 MHz in `WifiConflictManager`. | 5 GHz Wi-Fi stays connected on *any* channel during AirDrop idle & transfer without disconnects. |
+
+---
+
+## 1. Track A — Hardware A-MPDU TX Breakthrough (`wonder_ast_override` + Peer Registration)
+
+### Root Cause Confirmed
+In `qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_tx.c`:
+- Without remote peer registration, all raw passthrough frames injected on `wondertap0` resolve to `vdev->bss_ast_idx` (the local self peer).
+- WCN7851 firmware transmits self-AST raw frames as single MPDUs without Block-Ack aggregation, capping TX around ~18 MB/s even at VHT80 MCS 7–9 NSS 2.
+
+### Phase 3 Implementation Plan
+1. **Remote peer registration in WLAN driver (`wma_wonder_station.c`, `wma_wonder_passthru_peer.c`, `wma_wonder_peer_caps.c`):**
+   - Handle Wonder vendor command `SET_STATION_INFO` (`NEW` / `UPDATE` / `DEL`, up to 7 active peers) populated from the peer's AWDL HT Capabilities TLV (`type=7`) and IEEE 802.11 Container TLV (`type=17`: HT/VHT/HE IEs).
+   - Map `vdev->opmode == wlan_op_mode_passthrough` in `dp_tx_get_vdev_bank_config()` (`index_lookup_enable = 1`, `HAL_TX_ADDR_INDEX_SEARCH`).
+2. **Remote peer AST override (`dp_tx_passthru_peer_ast` in `dp_be_tx.c`):**
+   - For unicast 802.11 Data frames (`(wh[0] & 0x0c) == 0x08 && !(wh[4] & 1)`), look up `dp_peer_find_hash_find(soc, wh + 4, 0, vdev->vdev_id, DP_MOD_ID_TX)`.
+   - When found (and not self), override `*ast_idx = peer->ast_idx; *ast_hash = peer->ast_hash;` behind runtime toggle `/sys/module/qca_cld3_peach_v2/parameters/wonder_ast_override` (default `Y`) with counter `wonder_ast_overrides`.
+3. **Per-peer dynamic A-MSDU ceiling + `dp_rx_buffer_size=4096`:**
+   - Parse peer's VHT Max MPDU (`3895`, `7991`, `11454` B) or HT Max A-MSDU (`3839` / `7935` B) rather than hardcoding a single A-MSDU limit.
+   - Keep `dp_rx_buffer_size=4096` in the `WCNSS_qcom_cfg.ini` overlay so 3895 B Mac A-MSDUs always fit in a single RX buffer (plus A-MSDU remainder reconstruction fallback in userspace if ever split).
+4. **Keep fixed VHT MCS 9 (not `wonder_rate_adaptation=Y`) as default:**
+   - Both our Phase 2 analysis and `MiAirDrop`'s live benchmarks indicate firmware rate adaptation on passthrough wasn't faster at close range; keep `wonder_rate_adaptation` as an opt-in research switch.
+
+---
+
+## 2. Track B — Native HyperOS 4 Xiaomi Share (`IDomesticXOsComm` + `wonder.ko`)
+
+### Architecture Discovered in HyperOS 4
+HyperOS 4 (`com.miui.mishare.connectivity`) already ships Xiaomi's complete "Share with Apple devices" UI, BLE wake, and `com.xiaomi.sharop.service.AirDropService` from the Xiaomi 18 series. It expects a single native Binder service:
+- **Service instance:** `com.domestic.xoscomm.IDomesticXOsComm/default`
+- **3 Binder transactions:**
+  - `1`: `start(IBinder clientToken, int channel)` (`6` or `149`, with `AIBinder_linkToDeath` auto-cleanup on client crash)
+  - `2`: `stop()`
+  - `3`: `status()` → string (`"STOPPED"` or `"RUNNING channel=... peers=... evloop=up"`)
+
+### Phase 3 Components
+1. **Kernel consumer (`wonder.ko`):**
+   - Port AOSP `drivers/android/wonder/` (adapted for GKI `6.12.69`, as in `MiAirDrop/kernel/wonder/`), creating the `wonder` wiphy + `wonder0` monitor interface, exposing `/proc/sys/net/wonder/wonder_enable` and Wonder nl80211 vendor commands (`SET_FREQUENCY`, `SET_BSSID_FILTER`, `SET_FIXED_TX_RATE`, `SET_TX_RATE_MASK`, `SET_FEATURE`, `SET_STATION_INFO`, `GET_MAC_TSF`, `SET_CHANNEL_SCHEDULE`).
+   - Built with `nezha`'s exact stock BTF + `vendor.symvers` ABI check (`scripts/build/build_nezha.sh`), RAM-only `insmod`, zero `/vendor` modifications.
+2. **Native Binder bridge (`xos_bridge`) supervised by `init` (`injectrc`):**
+   - Implements `IDomesticXOsComm/default` over `libbinder_ndk` (`xos.rc` injected via `injectrc`, minimal `sepolicy.rule`).
+   - Drives the AWDL engine (`xos0` TAP + `wonder0` raw `AF_PACKET` with `PACKET_IGNORE_OUTGOING`, `SO_RCVBUFFORCE=1 MiB`, `accept_dad=0`/`dad_transmits=0`, mDNS bridge, and **1.5 s mDNS goodbye + action-frame withdrawal on stop** so macOS clears stale records immediately).
+3. **Optional LSPosed `CoexModule` for `com.miui.mishare.connectivity`:**
+   - `ReceiveWindow`: hooks `MiShareService` / `AirDropService` so `Settings.System mishare_switch_status == 2` (Control Center / Settings "Everyone for 10 min") drives `AIRDROP_FORCE_START_RECEIVE` / `AIRDROP_FORCE_STOP_RECEIVE` without needing the "Share with Apple devices" page open, **and** renews the 12-hex `AirDropConfig.setServiceId(...)` on screen-on so macOS never backs off rediscovery.
+   - `CoexModule` (`StaInfoResolver`): masks 5 GHz STA frequency → `2412` inside `WifiConflictManager`'s snapshot only, preventing Xiaomi Share from force-disconnecting 5 GHz Wi-Fi when our driver handles MCC.
+
+---
+
+## 3. Track C — Rock-Solid 5 GHz Wi-Fi Coexistence & Preinit Firmware Selection
+
+1. **Kernel coexistence (`wlan_hdd_wondertap.c`):**
+   - `wonder_allow_mcc=1` module param (default on in Phase 3) allowing MCC when `wlan0` is on a different 5 GHz channel.
+   - `hdd_wondertap_avoid_mlo_mcc()`: when Wi-Fi 7 MLO STA is active, temporarily force traffic onto the non-conflicting MLO link (e.g., 2.4 GHz or 6 GHz link) and restore all MLO links cleanly on deinit.
+   - Disable off-channel TDLS (`DISABLE_ACTIVE_CHANSWITCH`) during active sessions and restore on deinit (alongside STA powersave restore already landed in Phase 2).
+2. **TSF-synced firmware channel hopping (`hopping.c`):**
+   - Query `wlan0` frequency every 1 s; only activate `WONDER_FEATURE_CHANNEL_HOPPING` when STA is on a conflicting 5/6 GHz channel outside the AWDL 80 MHz block (`5735–5815 MHz`).
+   - Idle slot mask: `0x0707` (slots `0–2` & `8–10`, matching macOS) unioned with peer overlap slots, aligned to firmware `GET_MAC_TSF` via `SET_CHANNEL_SCHEDULE`.
+   - Active transfer / no-peer / periodic 6 s discovery: dynamically expand mask to `0xffff` (all 16 slots) so full transfer throughput is preserved while Wi-Fi STA stays alive during idle.
+3. **Firmware selection & boot-loop safety (`fw_select` via KernelSU module preinit):**
+   - Evaluate **Samsung Galaxy S26 Ultra `amss20.bin` (`71fc5c2e...48860`) + Xiaomi 18 Pro Max `regdb_xiaomi.bin` (`f3806be1...e80bb`)** vs our current OP15 `amss20.bin` (`7060066b...c117`) for full Wonder passthrough (`SET_STATION_INFO` + `SET_CHANNEL_SCHEDULE` + MCC stability).
+   - Use KernelSU **preinit** (`ksud >= 32693`) writing `/sys/module/firmware_class/parameters/path` with `pending`/`skipped` boot-failure rollback so stock firmware is always restored automatically if a boot fails — zero bind-mount timing races.
+
+---
+
+## 4. Track D — Unique Fusion: Close-Distance Share-Sheet-Only BLE Trigger on Top of Native Xiaomi Share
+
+`MiAirDrop` still relies on either manually toggling Xiaomi Share "Everyone" or stock Xiaomi Share's wide-range BLE wakeup. Our Phase 2 UX gives us a unique advantage to fuse directly onto Phase 3:
+
+- Keep our **`AppleContinuityAirDrop` + `AirDropBleScanner`** two-stage engine:
+  - Stage 1: hardware-filtered `SCAN_MODE_BALANCED` on Apple `0x004C / 0x05 / 0x12`.
+  - Stage 2: 1.6 s `SCAN_MODE_LOW_LATENCY` burst checking **strict `0x05` TLV**, **non-zero Share Sheet contact hashes**, **≥ 2 packets**, **median RSSI ≥ calibrated close threshold** (with Live Calibration UI), **unlocked screen**, **proximity/pocket guard**, **5-min per-sender snooze**, and **auto-dismiss** when the sender closes their Share Sheet.
+- **Native Action Backend:** Instead of launching `owly` standalone, confirming the close-distance prompt (or ultra-close `≥ -48 dBm` auto-trigger) simply arms **native Xiaomi Share AirDrop receiving** (`settings put system mishare_switch_status 2` or `AIRDROP_FORCE_START_RECEIVE`, with automatic disarm when the transfer finishes or timer expires).
+- Result: **Stock HyperOS 4 native UI + 50–80+ MB/s A-MPDU TX + 5 GHz Wi-Fi stays connected + zero false-positive close-distance BLE wakeup**.
+
+---
+
+## 5. Readiness Gates Before Starting Phase 3 Code
+
+All of these are collected read-only by `./scripts/nezha/recon_native_share.sh` during Phase 2 local testing:
+
+| Gate | Command / Check | Pass Criteria for Phase 3 |
+| --- | --- | --- |
+| **P3-1 (Stock Xiaomi Share)** | `dumpsys package com.miui.mishare.connectivity` | Confirm `com.xiaomi.sharop.service.AirDropService` and `mishare_switch_status` exist on `nezha` `OS4.0.7.0.XPACNXM`. |
+| **P3-2 (XOS Slot Free)** | `service check com.domestic.xoscomm.IDomesticXOsComm/default` | Returns `not found` (no stock conflict). |
+| **P3-3 (KernelSU Preinit)** | `/data/adb/ksu/bin/ksud -V` | KernelSU version supports module preinit (`>= 32693`), or fall back to `post-fs-data.sh` bind-mount until KSU is updated. |
+| **P3-4 (Firmware Blobs)** | User-supplied locally (never committed to git) | Verify whether OP15 `01536` supports `SET_STATION_INFO` + `SET_CHANNEL_SCHEDULE` or whether S26 Ultra `amss20.bin` + Xiaomi 18 Pro Max `regdb_xiaomi.bin` is needed. |
+| **P3-5 (Stock ABI Match)** | `scripts/nezha/check_vs_stock.sh` | Both `qca_cld3_peach_v2.ko` (Wonder provider) and `wonder.ko` (Wonder consumer) pass `0` CRC mismatches against `nezha` `6.12.69-android16-6`. |

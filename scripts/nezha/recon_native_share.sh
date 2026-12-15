@@ -36,13 +36,21 @@ dev 'grep -i mosey /vendor/etc/selinux/vendor_service_contexts /system/etc/selin
 dev 'dumpsys package com.google.android.gms | grep -iE "quickshare|nearby|mosey|airdrop" | head -n 30'
 
 echo
-echo "=== [3] Gate XS-0: HyperOS 4 Xiaomi Share & Interconnectivity ==="
+echo "=== [3] Gate XS-0: HyperOS 4 Xiaomi Share & IDomesticXOsComm ==="
 dev 'pm list packages | grep -iE "mishare|mi_connect|interconnect|share|intentresolver|chooser"'
+dev 'echo "mishare_switch_status=$(settings get system mishare_switch_status 2>/dev/null)"'
+dev 'service check com.domestic.xoscomm.IDomesticXOsComm/default 2>&1 || true'
 dev 'for ns in system global secure; do echo "--- settings $ns ---"; settings list $ns | grep -iE "mishare|share|airdrop|apple|nearby|quick" | head -n 40; done'
-dev 'dumpsys package com.miui.mishare.connectivity | grep -iE "versionName|versionCode|Activity|Service|Receiver|airdrop|apple|quick" | head -n 45'
+dev 'dumpsys package com.miui.mishare.connectivity | grep -iE "versionName|versionCode|Activity|Service|Receiver|airdrop|apple|quick|sharop" | head -n 55'
 
 echo
-echo "=== [4] Current AirDrop / Wondertap Status ==="
+echo "=== [4] Phase 3 Readiness: KernelSU Preinit & WLAN INI ==="
+dev '/data/adb/ksu/bin/ksud -V 2>/dev/null || which ksud magisk 2>/dev/null || true'
+dev 'cat /sys/module/firmware_class/parameters/path 2>/dev/null || true'
+dev 'grep -iE "dp_rx_buffer_size|gEnableMCC|gEnableTDLS" /vendor/firmware/wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini 2>/dev/null || true'
+
+echo
+echo "=== [5] Current AirDrop / Wondertap Status ==="
 dev '/data/adb/modules/razr-airdrop/bin/airdropctl status 2>/dev/null || true'
 dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_probe 2>/dev/null || true'
 dev 'cat /data/adb/razr-airdrop/fw.log 2>/dev/null | tail -n 15 || true'

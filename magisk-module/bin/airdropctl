@@ -489,8 +489,25 @@ radio_up() {
     if ! is_awdl_enabled; then
       _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
       if [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
-        if ! wifi_try_roam_2g && [ "$WIFI_OFF_MODE" = "auto" ]; then
-          wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
+        # Same 80 MHz channel block = pure SCC (zero MCC time-slicing): keep 5 GHz Wi-Fi connected.
+        _same_80m=0
+        if [ "$AWDL_FREQ" -ge 5735 ] && [ "$AWDL_FREQ" -le 5815 ] && [ "$_wlan_freq" -ge 5735 ] && [ "$_wlan_freq" -le 5815 ]; then
+          _same_80m=1
+        elif [ "$AWDL_FREQ" -ge 5170 ] && [ "$AWDL_FREQ" -le 5250 ] && [ "$_wlan_freq" -ge 5170 ] && [ "$_wlan_freq" -le 5250 ]; then
+          _same_80m=1
+        fi
+        _allow_mcc=0
+        [ -f "$CFG_DIR/wonder_allow_mcc" ] && [ "$(tr -cd '0-9' < "$CFG_DIR/wonder_allow_mcc" 2>/dev/null | head -c 1)" = "1" ] && _allow_mcc=1
+        if [ "$_same_80m" = "1" ]; then
+          wifi_log "5 GHz SCC: wlan0 ($_wlan_freq MHz) shares 80 MHz block with AWDL ($AWDL_FREQ MHz); keeping Wi-Fi on"
+        elif [ "$_allow_mcc" = "1" ]; then
+          wifi_log "5 GHz MCC opt-in (wonder_allow_mcc=1): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
+        elif [ "$WIFI_OFF_MODE" = "auto" ]; then
+          if ! wifi_try_roam_2g; then
+            wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
+          fi
+        else
+          wifi_log "5 GHz MCC (WIFI_OFF_MODE=never): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
         fi
       fi
       _cc="$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n1)"
@@ -697,6 +714,11 @@ radio_up() {
     fi
 
     # awdl0 TAP interface tuning (best-effort — not fatal if unsupported).
+    # Disable IPv6 DAD on awdl0 (learned from MiAirDrop): our MAC is locally
+    # administered, so DAD only stalls the link-local fe80:: address in tentative
+    # state for 1-2 s and drops peers' first SYN packets.
+    sysctl -w net.ipv6.conf.awdl0.accept_dad=0     2>/dev/null || true
+    sysctl -w net.ipv6.conf.awdl0.dad_transmits=0  2>/dev/null || true
     # Keep awdl0 MTU at 1450 (Apple/Broadcom AWDL standard); tune 4 MB TCP buffers.
     ip link set awdl0 mtu 1450 2>/dev/null || true
     if [ -f "$CFG_DIR/awdl_txqlen" ]; then

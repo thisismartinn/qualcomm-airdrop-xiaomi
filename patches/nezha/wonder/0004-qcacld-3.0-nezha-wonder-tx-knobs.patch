@@ -35,10 +35,33 @@ index 9df545be..acf3f6ab 100644
  	return nbuf;
  }
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-index 8d064a08..b962846e 100644
+index 8d064a08..fae1530f 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
-@@ -1116,6 +1116,25 @@ static char *wonder_mac = "02:17:f2:60:00:02";
+@@ -248,6 +248,8 @@ int __wlan_hdd_stop_wondertap_intf(struct hdd_context *hdd_ctx,
+ 				   struct hdd_adapter *adapter)
+ {
+ 	QDF_STATUS status;
++	struct hdd_adapter *sta_adapter;
++	struct wlan_hdd_link_info *sta_link_info;
+ 
+ 	wlan_hdd_netif_queue_control(adapter,
+ 				     WLAN_STOP_ALL_NETIF_QUEUE_N_CARRIER,
+@@ -284,6 +286,13 @@ int __wlan_hdd_stop_wondertap_intf(struct hdd_context *hdd_ctx,
+ 
+ 	wma_enable_disable_imps(hdd_ctx->pdev->pdev_objmgr.wlan_pdev_id, 1);
+ 
++	sta_adapter = hdd_get_adapter(hdd_ctx, QDF_STA_MODE);
++	if (sta_adapter) {
++		hdd_adapter_for_each_active_link_info(sta_adapter,
++						      sta_link_info)
++			wlan_hdd_set_powersave(sta_link_info, true, 0);
++	}
++
+ 	if (!hdd_is_any_interface_open(hdd_ctx))
+ 		hdd_psoc_idle_timer_start(hdd_ctx);
+ 
+@@ -1116,6 +1125,25 @@ static char *wonder_mac = "02:17:f2:60:00:02";
  module_param(wonder_mac, charp, 0644);
  MODULE_PARM_DESC(wonder_mac, "Wondertap self MAC address (default 02:17:f2:60:00:02)");
  
@@ -64,7 +87,7 @@ index 8d064a08..b962846e 100644
  static qdf_wondertap_rate_bw_t wonder_mhz_to_bw(unsigned int mhz)
  {
  	switch (mhz) {
-@@ -1137,7 +1156,7 @@ static void wonder_fill_tx_rate(qdf_wondertap_tx_rate_params_t *tr,
+@@ -1137,7 +1165,7 @@ static void wonder_fill_tx_rate(qdf_wondertap_tx_rate_params_t *tr,
  	tr->preamble = (wonder_phy <= WONDERTAP_RATE_PREAMBLE_EHT) ?
  		       wonder_phy : WONDERTAP_RATE_PREAMBLE_VHT;
  	tr->bw = bw;
@@ -73,7 +96,7 @@ index 8d064a08..b962846e 100644
  	tr->nss = (wonder_nss >= 1 && wonder_nss <= 2) ? wonder_nss : 2;
  	tr->mcs = (wonder_mcs == 255) ? 0xff : ((wonder_mcs <= 11) ? wonder_mcs : 7);
  }
-@@ -1210,8 +1229,8 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+@@ -1210,8 +1238,8 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
  			qdf_mem_zero(&tr, sizeof(tr));
  			wonder_fill_tx_rate(&tr, bw);
  			rc = wlan_hdd_wondertap_set_fixed_tx_rate(wonder_probe_handle, &tr);
@@ -84,7 +107,7 @@ index 8d064a08..b962846e 100644
  		}
  		wonder_probe_last_rc = rc;
  		mutex_unlock(&wonder_probe_lock);
-@@ -1237,17 +1256,19 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+@@ -1237,17 +1265,19 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
  	wonder_fill_tx_rate(&ip.tx_rate, bw);
  	memcpy(ip.mac_addr, probe_mac, ETH_ALEN);
  	memcpy(ip.bssid, probe_bssid, ETH_ALEN);
@@ -108,7 +131,7 @@ index 8d064a08..b962846e 100644
  
  	if (!rc && cmd == 1) {
  		qdf_mem_zero(&fp, sizeof(fp));
-@@ -1273,10 +1294,17 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
+@@ -1273,10 +1303,17 @@ static int wonder_probe_set(const char *val, const struct kernel_param *kp)
  static int wonder_probe_get(char *buf, const struct kernel_param *kp)
  {
  	(void)kp;
