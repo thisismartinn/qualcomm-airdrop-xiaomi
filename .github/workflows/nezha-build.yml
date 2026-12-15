@@ -5,8 +5,12 @@ name: nezha-build
 # NOTHING here touches a phone; the .ko is UNVERIFIED on device (see docs/NEZHA.md).
 on:
   push:
-    branches: [nezha-port, nezha-wonder-exp]
+    branches: [nezha-port, nezha-wonder-exp, nezha-wonder-perf]
   workflow_dispatch:
+
+concurrency:
+  group: nezha-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
