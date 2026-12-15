@@ -1,5 +1,5 @@
 diff --git a/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_rx.c b/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_rx.c
-index 5ae320e7..779ab3ad 100644
+index 5ae320e7..b0ee65f2 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_rx.c
 +++ b/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_rx.c
 @@ -531,6 +531,75 @@ dp_rx_stale_entry_handle(struct dp_soc *soc, uint32_t ring_num)
@@ -116,8 +116,27 @@ index 5ae320e7..779ab3ad 100644
  		/* Get TID from struct cb->tid_val, save to tid */
  		tid = qdf_nbuf_get_tid_val(nbuf);
  		if (qdf_unlikely(tid >= CDP_MAX_DATA_TIDS)) {
+@@ -2880,6 +2964,18 @@ dp_rx_null_q_desc_handle_be(struct dp_soc *soc, qdf_nbuf_t nbuf,
+ 		qdf_nbuf_pull_head(nbuf, (msdu_metadata.l3_hdr_pad +
+ 				   soc->rx_pkt_tlv_size));
+ 
++#ifdef DRIVER_PASSTHRU_MODE
++	if (qdf_unlikely(vdev->opmode == wlan_op_mode_passthru &&
++			 vdev->rx_decap_type == htt_cmn_pkt_type_raw)) {
++		QDF_NBUF_CB_RX_PACKET_L3_HDR_PAD(nbuf) =
++			qdf_nbuf_is_frag(nbuf) ? 0 : msdu_metadata.l3_hdr_pad;
++		qdf_nbuf_set_raw_frame(nbuf, 1);
++		qdf_nbuf_set_next(nbuf, NULL);
++		dp_rx_deliver_raw_passthru(soc, vdev, nbuf);
++		return QDF_STATUS_SUCCESS;
++	}
++#endif
++
+ 	DP_STATS_INC_PKT(vdev, rx_i.null_q_desc_pkt, 1, qdf_nbuf_len(nbuf));
+ 
+ 	dp_vdev_peer_stats_update_protocol_cnt(vdev, nbuf, NULL, 0, 1);
 diff --git a/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_tx.c b/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_tx.c
-index 7b067a0b..971a0407 100644
+index 7b067a0b..1790dd08 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_tx.c
 +++ b/qca-wifi-host-cmn/dp/wifi3.0/be/dp_be_tx.c
 @@ -27,6 +27,8 @@
@@ -129,7 +148,7 @@ index 7b067a0b..971a0407 100644
  #ifdef FEATURE_WDS
  #include "dp_txrx_wds.h"
  #endif
-@@ -1765,6 +1767,50 @@ static inline void dp_tx_print_bank_profile_config(struct dp_soc_be *be_soc,
+@@ -1765,6 +1767,53 @@ static inline void dp_tx_print_bank_profile_config(struct dp_soc_be *be_soc,
  		be_soc->bank_profiles[bank_id].bank_config.mcast_pkt_ctrl);
  }
  
@@ -163,6 +182,9 @@ index 7b067a0b..971a0407 100644
 +	if (!peer)
 +		return;
 +	if (peer->peer_id != HTT_INVALID_PEER &&
++	    peer->valid &&
++	    peer->authorize &&
++	    peer->peer_state == DP_PEER_STATE_ACTIVE &&
 +	    qdf_mem_cmp(peer->mac_addr.raw, vdev->mac_addr.raw,
 +			QDF_MAC_ADDR_SIZE)) {
 +		*ast_idx = peer->ast_idx;
@@ -180,7 +202,7 @@ index 7b067a0b..971a0407 100644
  QDF_STATUS
  dp_tx_hw_enqueue_be(struct dp_soc *soc, struct dp_vdev *vdev,
  		    struct dp_tx_desc_s *tx_desc, uint16_t fw_metadata,
-@@ -1817,6 +1863,13 @@ dp_tx_hw_enqueue_be(struct dp_soc *soc, struct dp_vdev *vdev,
+@@ -1817,6 +1866,13 @@ dp_tx_hw_enqueue_be(struct dp_soc *soc, struct dp_vdev *vdev,
  					     &ast_idx, &ast_hash);
  	}
  
@@ -194,6 +216,24 @@ index 7b067a0b..971a0407 100644
  	hal_tx_desc_cached = (void *)cached_desc;
  
  	if (dp_sawf_tag_valid_get(tx_desc->nbuf)) {
+diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_main.c b/qca-wifi-host-cmn/dp/wifi3.0/dp_main.c
+index 96e51f72..f1982031 100644
+--- a/qca-wifi-host-cmn/dp/wifi3.0/dp_main.c
++++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_main.c
+@@ -12791,6 +12791,13 @@ dp_peer_teardown_wifi3(struct cdp_soc_t *soc_hdl, uint8_t vdev_id,
+ 		return QDF_STATUS_SUCCESS;
+ 	}
+ 
++#ifdef DRIVER_PASSTHRU_MODE
++	if (peer->vdev && peer->vdev->opmode == wlan_op_mode_passthru &&
++	    (dp_peer_state_cmp(peer, DP_PEER_STATE_ACTIVE) ||
++	     dp_peer_state_cmp(peer, DP_PEER_STATE_INIT)))
++		dp_peer_update_state(soc, peer, DP_PEER_STATE_LOGICAL_DELETE);
++#endif
++
+ 	status = dp_wds_hash_cleanup_by_peer_id(soc, vdev_id, peer->peer_id);
+ 
+ 	dp_peer_unref_delete(peer, DP_MOD_ID_CDP);
 diff --git a/qca-wifi-host-cmn/dp/wifi3.0/dp_peer.c b/qca-wifi-host-cmn/dp/wifi3.0/dp_peer.c
 index ea8b80d7..e577e5af 100644
 --- a/qca-wifi-host-cmn/dp/wifi3.0/dp_peer.c
@@ -567,10 +607,18 @@ index 12da3b12..bb9ae04b 100644
 +#endif
  #endif /* WMA_API_H */
 diff --git a/qcacld-3.0/core/wma/src/wma_dev_if.c b/qcacld-3.0/core/wma/src/wma_dev_if.c
-index c409b4c4..3a24e06f 100644
+index c409b4c4..a688bc5f 100644
 --- a/qcacld-3.0/core/wma/src/wma_dev_if.c
 +++ b/qcacld-3.0/core/wma/src/wma_dev_if.c
-@@ -2048,6 +2048,8 @@ static int wma_get_obj_mgr_peer_type(tp_wma_handle wma, uint8_t vdev_id,
+@@ -37,6 +37,7 @@
+ #include "qdf_nbuf.h"
+ #include "qdf_types.h"
+ #include "qdf_mem.h"
++#include <linux/delay.h>
+ 
+ #include "wma_types.h"
+ #include "lim_api.h"
+@@ -2048,6 +2049,8 @@ static int wma_get_obj_mgr_peer_type(tp_wma_handle wma, uint8_t vdev_id,
  		obj_peer_type = WLAN_PEER_IBSS;
  	} else if (wma->interfaces[vdev_id].type == WMI_VDEV_TYPE_NDI) {
  		obj_peer_type = WLAN_PEER_NDP;
@@ -579,7 +627,7 @@ index c409b4c4..3a24e06f 100644
  	} else {
  		wma_err("Couldn't find peertype for type %d and sub type %d",
  			 wma->interfaces[vdev_id].type,
-@@ -7651,3 +7653,160 @@ QDF_STATUS wma_send_multi_pdev_vdev_set_params(enum mlme_dev_setparam param_type
+@@ -7651,3 +7654,166 @@ QDF_STATUS wma_send_multi_pdev_vdev_set_params(enum mlme_dev_setparam param_type
  	}
  	return status;
  }
@@ -733,6 +781,12 @@ index c409b4c4..3a24e06f 100644
 +	qdf_mem_copy(mac_copy, peer_mac, QDF_MAC_ADDR_SIZE);
 +	if (!cdp_find_peer_exist_on_vdev(dp_soc, vdev_id, mac_copy))
 +		return QDF_STATUS_E_EMPTY;
++
++	/* Stop routing new TX frames through this peer's AST entry and let
++	 * in-flight TCL descriptors drain before deleting the peer in FW.
++	 */
++	cdp_peer_state_update(dp_soc, mac_copy, OL_TXRX_PEER_STATE_DISC);
++	msleep(25);
 +
 +	status = wma_remove_peer(wma, mac_copy, vdev_id, false);
 +	pr_info("WONDER_PEER: deleted vdev=%u mac=" QDF_MAC_ADDR_FMT " status=%d\n",

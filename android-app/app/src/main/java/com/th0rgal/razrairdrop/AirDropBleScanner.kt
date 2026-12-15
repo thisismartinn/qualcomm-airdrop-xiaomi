@@ -541,6 +541,7 @@ object AirDropBleScanner {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val mfg = result.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: return
                 val beacon = AppleContinuityAirDrop.parseAirDropBeacon(mfg) ?: return
+                if (result.rssi !in -126..0) return
                 calibrationPacketCount += 1
                 val reading = CalibrationReading(
                     rssi = result.rssi,
