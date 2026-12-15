@@ -70,6 +70,8 @@ KNOB_FILES=(
   wonder_nonaggr_retry
   wonder_data_tid
   wonder_mcs
+  wonder_ast_override
+  wonder_peer_sync
 )
 
 clear_all_knobs() {
@@ -77,7 +79,7 @@ clear_all_knobs() {
   for f in "${KNOB_FILES[@]}"; do
     rm_list="$rm_list $CFG_DIR/$f"
   done
-  dev "rm -f $rm_list" >/dev/null 2>&1 || true
+  dev "rm -f $rm_list; [ -w /sys/module/qca_cld3_peach_v2/parameters/wonder_peer ] && echo clear > /sys/module/qca_cld3_peach_v2/parameters/wonder_peer 2>/dev/null || true" >/dev/null 2>&1 || true
 }
 
 restart_radio() {
@@ -109,11 +111,14 @@ echo "[prep] Ensuring ${SIZE_MIB} MiB (${SIZE_BYTES} B) payload on device..."
 dev "if [ ! -f $DEV_PAYLOAD ] || [ \$(stat -c %s $DEV_PAYLOAD 2>/dev/null || echo 0) != $SIZE_BYTES ]; then dd if=/dev/urandom of=$DEV_PAYLOAD bs=1048576 count=$SIZE_MIB 2>/dev/null; fi"
 
 SUMMARY_FILE="$(mktemp)"
-printf '| Stage | Pure Avg (MB/s) | Pure Runs (MB/s) | Accepted (+ms) | Kernel / Drops |\n' > "$SUMMARY_FILE"
-printf '|---|---:|---|---:|---|\n' >> "$SUMMARY_FILE"
+printf '| Stage | Pure Avg (MB/s) | Pure Runs (MB/s) | Accepted (+ms) | AST Overrides | Kernel / Drops |\n' > "$SUMMARY_FILE"
+printf '|---|---:|---|---:|---:|---|\n' >> "$SUMMARY_FILE"
+
+STAGE_NEEDS_PEER=0
 
 apply_stage_knobs() {
   local stage="$1"
+  STAGE_NEEDS_PEER=0
   clear_all_knobs
   case "$stage" in
     baseline) ;;
@@ -133,9 +138,41 @@ apply_stage_knobs() {
       dev "echo 5 > $CFG_DIR/wonder_data_tid" ;;
     fw_autorate)
       dev "echo 255 > $CFG_DIR/wonder_mcs" ;;
+    peer_ast_mcs7)
+      STAGE_NEEDS_PEER=1
+      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
+    peer_ast_mcs9)
+      STAGE_NEEDS_PEER=1
+      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs" ;;
+    peer_ast_mcs9_sgi)
+      STAGE_NEEDS_PEER=1
+      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs && echo 1 > $CFG_DIR/wonder_gi" ;;
+    peer_ast_ra)
+      STAGE_NEEDS_PEER=1
+      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 255 > $CFG_DIR/wonder_mcs" ;;
+    peer_ast_off)
+      STAGE_NEEDS_PEER=1
+      dev "echo 0 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
     *)
       echo "ERROR: unknown stage '$stage'" >&2; return 1 ;;
   esac
+}
+
+register_stage_peer() {
+  local mac=""
+  if [[ "$TARGET_FLAG" == "--mac" ]]; then
+    mac="$TARGET_VAL"
+  else
+    mac="$(dev 'grep -m1 -oE "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}" /data/local/tmp/awdl/peers.txt 2>/dev/null' | tr -d '\r\n')"
+  fi
+  if [[ -z "$mac" ]]; then
+    echo "  WARN: peer_ast stage requested but no MAC available (pass --mac <AA:BB:CC:DD:EE:FF>)" >&2
+    return 1
+  fi
+  dev "echo \"add $mac\" > /sys/module/qca_cld3_peach_v2/parameters/wonder_peer"
+  local pstat
+  pstat="$(dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_peer 2>/dev/null' | tr -d '\r\n')"
+  echo "  peer:   $pstat"
 }
 
 run_stage() {
@@ -146,6 +183,14 @@ run_stage() {
   echo "═══════════════════════════════════════════════════════════"
   apply_stage_knobs "$stage"
   restart_radio
+
+  if [[ "$STAGE_NEEDS_PEER" == "1" ]]; then
+    register_stage_peer || true
+  fi
+
+  local ast0 ast1 ast_delta
+  ast0="$(dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_ast_overrides 2>/dev/null || echo 0' | tr -cd '0-9')"
+  ast0="${ast0:-0}"
 
   local pure_list=()
   local acc_list=()
@@ -173,9 +218,13 @@ run_stage() {
   done
 
   local kstat owly_stat ssr_cnt
+  ast1="$(dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_ast_overrides 2>/dev/null || echo 0' | tr -cd '0-9')"
+  ast1="${ast1:-0}"
+  ast_delta=$((ast1 - ast0))
   kstat="$(dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_probe 2>/dev/null' | tr -d '\r\n')"
   owly_stat="$(dev 'grep -h STATS /data/local/tmp/awdl/standalone.log 2>/dev/null | tail -n1' | tr -d '\r\n')"
   ssr_cnt="$(dev 'dmesg 2>/dev/null | grep -ciE "subsystem.*restart|firmware.*assert" || echo 0' | tr -d '\r\n')"
+  echo "  ast_overrides delta: +${ast_delta} (total=${ast1})"
   echo "  kernel: $kstat"
   echo "  owly:   $owly_stat"
   echo "  dmesg ssr/assert (cumulative): $ssr_cnt"
@@ -186,11 +235,11 @@ run_stage() {
     avg_pure="$(python3 -c "vals=[${runs_str}]; print(f'{sum(vals)/len(vals):.2f}')")"
     avg_acc="$(python3 -c "vals=[$(IFS=,; echo "${acc_list[*]}")]; print(int(sum(vals)/len(vals)))")"
   fi
-  printf '| `%s` | **%s** | %s | %s | ssr=%s; `%s` |\n' \
-    "$stage" "$avg_pure" "$runs_str" "$avg_acc" "$ssr_cnt" "$kstat" >> "$SUMMARY_FILE"
+  printf '| `%s` | **%s** | %s | %s | +%s | ssr=%s; `%s` |\n' \
+    "$stage" "$avg_pure" "$runs_str" "$avg_acc" "$ast_delta" "$ssr_cnt" "$kstat" >> "$SUMMARY_FILE"
 }
 
-echo "Phase 2 TX Matrix Benchmark (peer must be awake in Everyone/auto-accept mode)"
+echo "TX Matrix Benchmark (peer must be awake in Everyone/auto-accept mode)"
 echo "Stages: $STAGES"
 for st in $STAGES; do
   run_stage "$st"

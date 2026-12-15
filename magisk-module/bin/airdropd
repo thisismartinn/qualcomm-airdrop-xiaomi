@@ -1135,6 +1135,59 @@ check_xiaomi_share_sync() {
   fi
 }
 
+# Opt-in Phase 3A remote peer registration for Wondertap HW A-MPDU / Block-Ack TX.
+# Enabled when /data/adb/razr-airdrop/wonder_peer_sync contains '1'.
+_wp_synced=""
+sync_wonder_peers() {
+  _wp_param="/sys/module/qca_cld3_peach_v2/parameters/wonder_peer"
+  _wp_probe="/sys/module/qca_cld3_peach_v2/parameters/wonder_probe"
+  _wp_flag="/data/adb/razr-airdrop/wonder_peer_sync"
+  [ -w "$_wp_param" ] || { _wp_synced=""; return 0; }
+  if [ ! -f "$_wp_flag" ] || [ "$(tr -cd '0-9' < "$_wp_flag" 2>/dev/null | head -c 1)" != "1" ]; then
+    if [ -n "$_wp_synced" ]; then
+      echo clear > "$_wp_param" 2>/dev/null || true
+      _wp_synced=""
+    fi
+    return 0
+  fi
+  if ! grep -q 'active=1' "$_wp_probe" 2>/dev/null; then
+    _wp_synced=""
+    return 0
+  fi
+  _want=""
+  if [ -f "$PEERS_FILE" ]; then
+    _cnt=0
+    while IFS= read -r _line; do
+      _m="$(printf '%s' "$_line" | tr 'A-Z' 'a-z' | grep -oE '([0-9a-f]{2}:){5}[0-9a-f]{2}' | head -n1)"
+      [ -n "$_m" ] || continue
+      case " $_want " in *" $_m "*) continue ;; esac
+      _want="${_want:+$_want }$_m"
+      _cnt=$((_cnt + 1))
+      [ "$_cnt" -ge 7 ] && break
+    done < "$PEERS_FILE"
+  fi
+  [ "$_want" = "$_wp_synced" ] && return 0
+  for _old in $_wp_synced; do
+    case " $_want " in
+      *" $_old "*) ;;
+      *) echo "del $_old" > "$_wp_param" 2>/dev/null || true ;;
+    esac
+  done
+  for _new in $_want; do
+    case " $_wp_synced " in
+      *" $_new "*) ;;
+      *)
+        if echo "add $_new" > "$_wp_param" 2>/dev/null; then
+          echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] wonder_peer add $_new (ok)"
+        else
+          echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] wonder_peer add $_new (failed)"
+        fi
+        ;;
+    esac
+  done
+  _wp_synced="$_want"
+}
+
 echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] started pid=$$ (auto-off=${DISCOVERABLE_TIMEOUT_SECS}s)"
 tick=0
 wd_bad=0
@@ -1146,10 +1199,11 @@ while true; do
   if [ $((tick % 300)) -eq 0 ]; then
     find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' \) -mmin +5 -delete 2>/dev/null || true
   fi
-  # Refresh state.json and check Xiaomi Share toggle sync every ~2 seconds (10 * 0.2s)
+  # Refresh state.json, Xiaomi Share toggle sync, and opt-in wonder_peer sync every ~2s (10 * 0.2s)
   if [ $((tick % 10)) -eq 0 ]; then
     "$CTL" status >/dev/null 2>&1 || true
     check_xiaomi_share_sync
+    sync_wonder_peers
   fi
   # Check incoming Ask-mode prompt every ~0.4s for snappy heads-up popups
   if [ $((tick % 2)) -eq 0 ]; then

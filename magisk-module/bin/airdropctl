@@ -163,6 +163,7 @@ is_awdl_enabled() {
 
 radio_disable() {
   if is_wonder_driver; then
+    [ -w "$PARAMS/wonder_peer" ] && echo clear > "$PARAMS/wonder_peer" 2>/dev/null || true
     echo 0 > "$PARAMS/wonder_probe" 2>/dev/null || true
   else
     echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
@@ -547,6 +548,11 @@ radio_up() {
         _ov_tid="$(cat "$CFG_DIR/wonder_data_tid" 2>/dev/null | tr -cd '0-9' | head -c 1)"
         case "$_ov_tid" in 0|1|2|3|4|5|6|7) _want_tid="$_ov_tid" ;; esac
       fi
+      _want_ast=1
+      if [ -f "$CFG_DIR/wonder_ast_override" ]; then
+        _ov_ast="$(cat "$CFG_DIR/wonder_ast_override" 2>/dev/null | tr -cd '0-9' | head -c 1)"
+        case "$_ov_ast" in 0|1) _want_ast="$_ov_ast" ;; esac
+      fi
       [ -w "$PARAMS/wonder_cc" ]            && printf '%s' "$_cc"      > "$PARAMS/wonder_cc"            2>/dev/null || true
       [ -w "$PARAMS/wonder_mac" ]           && printf '%s' "$AWDL_MAC" > "$PARAMS/wonder_mac"           2>/dev/null || true
       [ -w "$PARAMS/wonder_freq" ]          && echo "$AWDL_FREQ"       > "$PARAMS/wonder_freq"          2>/dev/null || true
@@ -558,6 +564,7 @@ radio_up() {
       [ -w "$PARAMS/wonder_data_retry" ]    && echo "$_want_retry"     > "$PARAMS/wonder_data_retry"    2>/dev/null || true
       [ -w "$PARAMS/wonder_nonaggr_retry" ] && echo "$_want_nretry"    > "$PARAMS/wonder_nonaggr_retry" 2>/dev/null || true
       [ -w "$PARAMS/wonder_data_tid" ]      && echo "$_want_tid"       > "$PARAMS/wonder_data_tid"      2>/dev/null || true
+      [ -w "$PARAMS/wonder_ast_override" ]  && echo "$_want_ast"       > "$PARAMS/wonder_ast_override"  2>/dev/null || true
       if ! echo 2 > "$PARAMS/wonder_probe" 2>/dev/null; then
         # If 5 GHz SBS/SCC failed while wlan0 is on 5 GHz, fall back to 2.4 GHz Ch 6 (DBS)
         if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
@@ -574,7 +581,7 @@ radio_up() {
           return 1
         fi
       fi
-      wifi_log "wondertap enabled: $(cat "$PARAMS/wonder_probe" 2>/dev/null)"
+      wifi_log "wondertap enabled: $(cat "$PARAMS/wonder_probe" 2>/dev/null) ast_override=$(cat "$PARAMS/wonder_ast_override" 2>/dev/null || echo n/a)"
     fi
     if grep -q 'bw=80' "$PARAMS/wonder_probe" 2>/dev/null; then
       _vht80=1
