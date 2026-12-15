@@ -75,6 +75,13 @@ object AirDropBleWake {
         stopLocked()
     }
 
+    /** Stop active share-sheet BLE wake once an Apple peer is already discovered. */
+    fun stopAdvertisingOnly() = synchronized(lock) {
+        if (!discoverableActive) {
+            stopLocked()
+        }
+    }
+
     private fun syncLocked(appContext: Context): Boolean = when {
         shareActive -> {
             AirDropWakeService.sync(appContext, active = true, lowPower = false)

@@ -77,6 +77,7 @@ class ShareActivity : ComponentActivity() {
         }
 
         val payload = extractPayload(intent)
+        val directPeer = extractDirectPeer(intent)
         AirDropBleWake.setShareActive(this, true)
         AirDropController.readCachedState()?.let { state ->
             AirDropBleWake.setDiscoverableActive(this, state.discoverable)
@@ -108,6 +109,7 @@ class ShareActivity : ComponentActivity() {
             AirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 ShareSheetScreen(
                     payload = payload,
+                    directPeer = directPeer,
                     stageFiles = { uris -> stageContentUris(uris) },
                     onHandOffToService = { peer, filePaths, url, thumbPath ->
                         transferHandedOff = true
@@ -123,6 +125,19 @@ class ShareActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun extractDirectPeer(intent: Intent?): AirDropPeer? {
+        if (intent == null) return null
+        val shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
+        val mac = intent.getStringExtra(AirDropDirectShare.EXTRA_DIRECT_PEER_MAC)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.length == 17 }
+            ?: AirDropDirectShare.macFromShortcutId(shortcutId)
+            ?: return null
+        val hintName = intent.getStringExtra(AirDropDirectShare.EXTRA_DIRECT_PEER_NAME).orEmpty()
+        return AirDropDirectShare.resolvePeer(mac, hintName)
     }
 
     override fun onDestroy() {
@@ -278,6 +293,7 @@ class ShareActivity : ComponentActivity() {
 @Composable
 private fun ShareSheetScreen(
     payload: SharePayload,
+    directPeer: AirDropPeer?,
     stageFiles: suspend (List<Uri>) -> List<String>,
     onHandOffToService: (peer: AirDropPeer, filePaths: List<String>?, url: String?, thumbPath: String?) -> Unit,
     onDismiss: () -> Unit,
@@ -294,6 +310,47 @@ private fun ShareSheetScreen(
     var showHidden by remember { mutableStateOf(false) }
     var scanAttempt by remember { mutableIntStateOf(0) }
 
+    // Speculatively stage files + notification/AirDrop thumbnail in parallel with discovery
+    // so tapping a peer (or Direct Share 1-tap) hands off with minimal latency.
+    var stagedFiles by remember { mutableStateOf<List<String>?>(null) }
+    var stagedThumbPath by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(payload) {
+        if (payload is SharePayload.Files) {
+            val paths = runCatching { stageFiles(payload.uris) }.getOrNull()
+            stagedFiles = paths
+            stagedThumbPath = withContext(Dispatchers.IO) {
+                runCatching { makeThumbFile(context, payload, paths) }.getOrNull()
+            }
+        }
+    }
+
+    suspend fun dispatchToPeer(peer: AirDropPeer) {
+        peerStates = peerStates + (peer.id to PeerState.SENDING)
+        statusMessage = "Sending to ${peer.displayTitle}\u2026"
+        AirDropBleWake.stopAdvertisingOnly()
+        val filePaths: List<String>?
+        val url: String?
+        when (payload) {
+            is SharePayload.Files -> {
+                filePaths = stagedFiles ?: stageFiles(payload.uris)
+                url = null
+            }
+            is SharePayload.Link -> {
+                filePaths = null
+                url = payload.url
+            }
+            SharePayload.Empty -> {
+                filePaths = null
+                url = null
+            }
+        }
+        val thumbPath = stagedThumbPath ?: withContext(Dispatchers.IO) {
+            makeThumbFile(context, payload, filePaths)
+        }
+        onHandOffToService(peer, filePaths, url, thumbPath)
+        transferStarted = true
+    }
+
     fun scanPeers() {
         scanAttempt += 1
         AirDropBleWake.setShareActive(context, true)
@@ -309,7 +366,7 @@ private fun ShareSheetScreen(
             }
             // Discovery is bursty (AWDL availability windows): scan up to three times, stop at the
             // first sendable device, and never drop a device found in an earlier round.
-            var merged = linkedMapOf<String, AirDropPeer>()
+            val merged = linkedMapOf<String, AirDropPeer>()
             var lastErr: String? = null
             for (round in 1..3) {
                 val secs = when (round) {
@@ -322,7 +379,15 @@ private fun ShareSheetScreen(
                 found.forEach { merged[it.id] = it }
                 peers = merged.values.toList()
                 peerStates = merged.keys.associateWith { PeerState.IDLE }
-                if (merged.values.any { it.discoveredViaAirDrop }) break
+                if (merged.values.any { it.discoveredViaAirDrop }) {
+                    // Stop BLE wake advertising as soon as an AirDrop peer is found to avoid
+                    // BLE/Wi-Fi coexistence contention during the transfer.
+                    AirDropBleWake.stopAdvertisingOnly()
+                    withContext(Dispatchers.IO) {
+                        AirDropDirectShare.publishPeers(context, merged.values.toList())
+                    }
+                    break
+                }
                 if (err != null && round == 1 && err.contains("Root", ignoreCase = true)) break
                 statusMessage = "Still looking\u2026"
             }
@@ -340,6 +405,20 @@ private fun ShareSheetScreen(
         if (payload is SharePayload.Empty) {
             scanning = false
             statusMessage = "Nothing shareable in intent"
+        } else if (directPeer != null) {
+            // 1-tap Direct Share target selected from the native HyperOS / Android Share Sheet.
+            peers = listOf(directPeer)
+            peerStates = mapOf(directPeer.id to PeerState.SENDING)
+            statusMessage = "Preparing ${directPeer.displayTitle}\u2026"
+            val state = AirDropController.ensureRadio()
+            AirDropBleWake.setDiscoverableActive(context, state.discoverable)
+            if (!state.moduleInstalled || !state.rootAvailable) {
+                statusMessage = state.lastError.ifBlank { "AirDrop backend unavailable" }
+                scanning = false
+            } else {
+                dispatchToPeer(directPeer)
+                scanning = false
+            }
         } else {
             scanPeers()
         }
@@ -347,7 +426,7 @@ private fun ShareSheetScreen(
 
     LaunchedEffect(transferStarted, scanAttempt) {
         if (transferStarted) {
-            kotlinx.coroutines.delay(600)
+            kotlinx.coroutines.delay(if (directPeer != null) 300 else 600)
             onDismiss()
         } else if (scanAttempt > 0) {
             kotlinx.coroutines.delay(60_000L)
@@ -442,20 +521,7 @@ private fun ShareSheetScreen(
                                 selected = st == PeerState.SENDING,
                                 enabled = canTap,
                                 onClick = {
-                                    scope.launch {
-                                        peerStates = peerStates + (peer.id to PeerState.SENDING)
-                                        statusMessage = "Sending\u2026"
-                                        val filePaths: List<String>?
-                                        val url: String?
-                                        when (payload) {
-                                            is SharePayload.Files -> { filePaths = stageFiles(payload.uris); url = null }
-                                            is SharePayload.Link -> { filePaths = null; url = payload.url }
-                                            SharePayload.Empty -> { filePaths = null; url = null }
-                                        }
-                                        val thumbPath = withContext(Dispatchers.IO) { makeThumbFile(context, payload, filePaths) }
-                                        onHandOffToService(peer, filePaths, url, thumbPath)
-                                        transferStarted = true
-                                    }
+                                    scope.launch { dispatchToPeer(peer) }
                                 },
                             )
                         }

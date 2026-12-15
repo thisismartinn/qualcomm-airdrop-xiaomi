@@ -197,6 +197,7 @@ private fun AirDropSettingsScreen(
     var channelInput by remember { mutableIntStateOf(state.channel) }
     var autoStartInput by remember { mutableStateOf(state.autoStart) }
     var wifiOffInput by remember { mutableStateOf(state.wifiOffAuto) }
+    var xiaomiShareSyncInput by remember { mutableStateOf(state.xiaomiShareSync) }
     var configDirty by remember { mutableStateOf(false) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -208,6 +209,7 @@ private fun AirDropSettingsScreen(
             channelInput = s.channel
             autoStartInput = s.autoStart
             wifiOffInput = s.wifiOffAuto
+            xiaomiShareSyncInput = s.xiaomiShareSync
         }
     }
 
@@ -256,6 +258,12 @@ private fun AirDropSettingsScreen(
             }
         }
         byKey.values.toList()
+    }
+
+    LaunchedEffect(effectivePeers) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AirDropDirectShare.publishPeers(context, effectivePeers)
+        }
     }
 
     BoxWithConstraints(
@@ -883,8 +891,7 @@ private fun AirDropSettingsScreen(
                             )
                         }
 
-                        // Inbound BLE Nearby AirDrop Prompt
-                        var bleAutoWake by remember { mutableStateOf(AirDropBleScanner.isEnabled(context)) }
+                        // HyperOS Xiaomi Share Control Center toggle sync (opt-in)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -892,12 +899,60 @@ private fun AirDropSettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Nearby AirDrop prompt (BLE)",
+                                    text = "Sync with Xiaomi Share toggle",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.fgStrong,
                                 )
                                 Text(
-                                    text = "Asks via notification before enabling AirDrop for 90 s when a nearby iPhone/Mac opens Share (Wi-Fi may pause briefly).",
+                                    text = "Automatically turns AirDrop on (10 min Everyone) when you enable Xiaomi Share in Control Center.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = xiaomiShareSyncInput,
+                                onCheckedChange = { xiaomiShareSyncInput = it; configDirty = true },
+                            )
+                        }
+
+                        // Inbound BLE Nearby AirDrop Prompt
+                        var bleAutoWake by remember { mutableStateOf(AirDropBleScanner.isEnabled(context)) }
+                        var closeRssiDbm by remember { mutableIntStateOf(AirDropBleScanner.getCloseThresholdDbm(context)) }
+                        var requireShareHash by remember { mutableStateOf(AirDropBleScanner.isRequireShareSheetHash(context)) }
+                        var onlyWhenUnlocked by remember { mutableStateOf(AirDropBleScanner.isOnlyWhenUnlocked(context)) }
+                        var ultraCloseAuto by remember { mutableStateOf(AirDropBleScanner.isUltraCloseAutoEnabled(context)) }
+                        var calibrating by remember { mutableStateOf(false) }
+                        var calReading by remember { mutableStateOf<AirDropBleScanner.CalibrationReading?>(null) }
+
+                        DisposableEffect(calibrating) {
+                            if (calibrating) {
+                                calReading = null
+                                val started = AirDropBleScanner.startCalibration(context) { reading ->
+                                    calReading = reading
+                                }
+                                if (!started) {
+                                    calibrating = false
+                                    feedback = "Grant Nearby devices permission & enable Bluetooth to calibrate"
+                                }
+                            }
+                            onDispose {
+                                AirDropBleScanner.stopCalibration(context)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Close-distance Share Sheet prompt (BLE)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Triggers only when a close Apple device opens Share (2-stage verification, pocket & lockscreen guarded).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.fgMuted,
                                 )
@@ -906,14 +961,192 @@ private fun AirDropSettingsScreen(
                                 checked = bleAutoWake,
                                 onCheckedChange = { enabled ->
                                     bleAutoWake = enabled
+                                    if (!enabled) calibrating = false
                                     val armed = AirDropBleScanner.setEnabled(context, enabled)
                                     feedback = when {
-                                        !enabled -> "Nearby AirDrop prompt disabled"
-                                        armed -> "Nearby AirDrop prompt enabled"
+                                        !enabled -> "Close-distance Share Sheet prompt disabled"
+                                        armed -> "Close-distance Share Sheet prompt enabled"
                                         else -> "Saved (grant Nearby devices / enable Bluetooth)"
                                     }
                                 },
                             )
+                        }
+
+                        if (bleAutoWake) {
+                            HorizontalDivider(color = palette.border, thickness = 1.dp)
+
+                            // Close-distance presets + Live Calibration
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Trigger distance (${closeRssiDbm} dBm)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.fgMuted,
+                                    )
+                                    TextButton(
+                                        onClick = { calibrating = !calibrating },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    ) {
+                                        Text(
+                                            text = if (calibrating) "Stop calibration" else "Calibrate live",
+                                            fontSize = 12.sp,
+                                            color = palette.blue,
+                                        )
+                                    }
+                                }
+
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(
+                                        AppleContinuityAirDrop.PRESET_TOUCH_RSSI_DBM to "Touch (-52 dBm)",
+                                        AppleContinuityAirDrop.PRESET_CLOSE_RSSI_DBM to "Close (-60 dBm)",
+                                        AppleContinuityAirDrop.PRESET_NEARBY_RSSI_DBM to "Nearby (-70 dBm)",
+                                    ).forEach { (dbm, label) ->
+                                        FilterChip(
+                                            selected = closeRssiDbm == dbm,
+                                            onClick = {
+                                                closeRssiDbm = dbm
+                                                AirDropBleScanner.setCloseThresholdDbm(context, dbm)
+                                            },
+                                            label = { Text(label, fontSize = 12.sp) },
+                                        )
+                                    }
+                                }
+
+                                if (calibrating) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = palette.surfaceHover,
+                                        border = BorderStroke(1.dp, palette.blue),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "Open Share on your iPhone/Mac at the distance you want to trigger.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.fgStrong,
+                                            )
+                                            val r = calReading
+                                            if (r == null) {
+                                                Text(
+                                                    text = "Listening for Apple AirDrop (0x05) packets\u2026",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.5.sp,
+                                                    color = palette.fgMuted,
+                                                )
+                                            } else {
+                                                val tag = if (r.hasShareSheetHash) "Share Sheet active" else "Ambient (no hash)"
+                                                Text(
+                                                    text = "${r.rssi} dBm  ·  ${r.packetCount} pkts  ·  $tag",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 12.sp,
+                                                    color = if (r.hasShareSheetHash) palette.green else palette.amber,
+                                                )
+                                                val suggested = (r.rssi - 3).coerceIn(-80, -35)
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        closeRssiDbm = suggested
+                                                        AirDropBleScanner.setCloseThresholdDbm(context, suggested)
+                                                        calibrating = false
+                                                        feedback = "Trigger threshold set to $suggested dBm"
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text("Use this distance ($suggested dBm)")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Apple Share Sheet signature only",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.fgStrong,
+                                        )
+                                        Text(
+                                            text = "Require active Share Sheet hashes (ignores ambient/background BLE beacons).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.fgMuted,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = requireShareHash,
+                                        onCheckedChange = {
+                                            requireShareHash = it
+                                            AirDropBleScanner.setRequireShareSheetHash(context, it)
+                                        },
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Only prompt when unlocked",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.fgStrong,
+                                        )
+                                        Text(
+                                            text = "Suppress prompts while the screen is off or locked.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.fgMuted,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = onlyWhenUnlocked,
+                                        onCheckedChange = {
+                                            onlyWhenUnlocked = it
+                                            AirDropBleScanner.setOnlyWhenUnlocked(context, it)
+                                        },
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Ultra-close instant receive (\u2265 -48 dBm)",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.fgStrong,
+                                        )
+                                        Text(
+                                            text = "Auto-enable AirDrop for 90 s without tapping when held right next to the sender.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.fgMuted,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = ultraCloseAuto,
+                                        onCheckedChange = {
+                                            ultraCloseAuto = it
+                                            AirDropBleScanner.setUltraCloseAutoEnabled(context, it)
+                                        },
+                                    )
+                                }
+                            }
                         }
 
                         if (configDirty) {
@@ -928,6 +1161,7 @@ private fun AirDropSettingsScreen(
                                                 channel = channelInput,
                                                 autoStart = autoStartInput,
                                                 wifiOffAuto = wifiOffInput,
+                                                xiaomiShareSync = xiaomiShareSyncInput,
                                                 context = context,
                                             ),
                                             syncInputs = false,

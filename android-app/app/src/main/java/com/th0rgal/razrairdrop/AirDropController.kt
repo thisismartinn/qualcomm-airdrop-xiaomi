@@ -85,6 +85,7 @@ data class AirDropState(
     val everyoneUntil: Long = 0L,
     val wifiOffAuto: Boolean = true,
     val wifiSuspended: Boolean = false,
+    val xiaomiShareSync: Boolean = false,
     val pendingRequest: String = "",
     val lastError: String = "",
     val peers: List<AirDropPeer> = emptyList(),
@@ -264,6 +265,7 @@ object AirDropController {
         channel: Int,
         autoStart: Boolean,
         wifiOffAuto: Boolean = true,
+        xiaomiShareSync: Boolean = false,
         context: Context? = null,
     ): AirDropState {
         val cmd = buildString {
@@ -273,6 +275,7 @@ object AirDropController {
             append(" --channel ").append(channel)
             append(" --auto-start ").append(if (autoStart) "1" else "0")
             append(" --wifi-off ").append(if (wifiOffAuto) "auto" else "never")
+            append(" --xiaomi-share-sync ").append(if (xiaomiShareSync) "1" else "0")
         }
         val res = runCtl(cmd, timeoutMs = 60_000L)
         context?.let { requestTileSync(it) }
@@ -618,6 +621,7 @@ object AirDropController {
             everyoneUntil = obj.optLong("everyone_until", 0L),
             wifiOffAuto = obj.optString("wifi_off_mode", "auto") != "never",
             wifiSuspended = obj.optBoolean("wifi_suspended", false),
+            xiaomiShareSync = obj.optBoolean("xiaomi_share_sync", false),
             pendingRequest = obj.optString("pending_request", ""),
             lastError = obj.optString("last_error", ""),
             peers = peers,
