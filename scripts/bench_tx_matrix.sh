@@ -223,7 +223,7 @@ run_stage() {
   ast_delta=$((ast1 - ast0))
   kstat="$(dev 'cat /sys/module/qca_cld3_peach_v2/parameters/wonder_probe 2>/dev/null' | tr -d '\r\n')"
   owly_stat="$(dev 'grep -h STATS /data/local/tmp/awdl/standalone.log 2>/dev/null | tail -n1' | tr -d '\r\n')"
-  ssr_cnt="$(dev 'dmesg 2>/dev/null | grep -ciE "subsystem.*restart|firmware.*assert" || echo 0' | tr -d '\r\n')"
+  ssr_cnt="$(dev 'dmesg 2>/dev/null | grep -ciE "(peach_v2|qca_cld3|cnss).*(subsystem.*restart|firmware.*assert|firmware hang|Asserted in:)|cmnos_assert" || echo 0' | tr -d '\r\n')"
   echo "  ast_overrides delta: +${ast_delta} (total=${ast1})"
   echo "  kernel: $kstat"
   echo "  owly:   $owly_stat"
