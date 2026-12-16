@@ -10,8 +10,9 @@ package com.th0rgal.razrairdrop
  * Apple Continuity AirDrop TLV wire layout (inside Company ID 0x004C):
  *   byte 0:      0x05  (Continuity Type = AirDrop)
  *   byte 1:      0x12  (Length = 18 bytes)
- *   bytes 2..9:  0x00 * 8 (reserved zeros)
- *   byte 10:     version (typically 0x01)
+ *   bytes 2..5:  0x00 * 4 in v1, or 4-byte token/header in v2/v3+ (e.g. 40b2be14)
+ *   bytes 6..9:  0x00 * 4 (reserved zeros)
+ *   byte 10:     version (0x01 for v1, 0x03 for modern AirDrop v3)
  *   bytes 11..18: 4 x 2-byte truncated SHA-256 contact hashes
  *   byte 19:     0x00 (trailing zero)
  */
@@ -70,15 +71,16 @@ object AppleContinuityAirDrop {
                 break
             }
             if (type == TYPE_AIRDROP && len == AIRDROP_PAYLOAD_LEN) {
-                var zerosOk = true
-                for (i in 0 until 8) {
-                    if (manufacturerData[valueStart + i].toInt() != 0) {
-                        zerosOk = false
-                        break
-                    }
-                }
                 val version = manufacturerData[valueStart + 8].toInt() and 0xFF
-                if (zerosOk && version >= 1) {
+                val trailingZeroOk = manufacturerData[valueStart + 17].toInt() == 0
+                val midZerosOk = (4 until 8).all { manufacturerData[valueStart + it].toInt() == 0 }
+                val leadZerosOk = (0 until 4).all { manufacturerData[valueStart + it].toInt() == 0 }
+                val layoutOk = when {
+                    version == 1 -> leadZerosOk && midZerosOk
+                    version >= 2 -> midZerosOk && trailingZeroOk
+                    else -> false
+                }
+                if (layoutOk) {
                     var nonZeroHash = false
                     var hashAcc = 0x811c9dc5.toInt()
                     for (i in 9 until 17) {
@@ -128,7 +130,9 @@ object AppleContinuityAirDrop {
         minPackets: Int = MIN_BURST_PACKETS,
         requireShareSheetHash: Boolean = true,
     ): ConfirmationDecision {
-        if (samples.isEmpty()) {
+        // Drop Bluetooth Core Spec RSSI_NOT_AVAILABLE (127 / 0x7F) sentinel readings.
+        val validSamples = samples.filter { it.rssi in -126..0 }
+        if (validSamples.isEmpty()) {
             return ConfirmationDecision(
                 shouldTrigger = false,
                 autoEnableUltraClose = false,
@@ -140,7 +144,7 @@ object AppleContinuityAirDrop {
             )
         }
 
-        val grouped = samples.groupBy { "${it.address}|${it.beacon.hashFingerprint}" }
+        val grouped = validSamples.groupBy { "${it.address}|${it.beacon.hashFingerprint}" }
         var bestPassing: ConfirmationDecision? = null
         var bestRejected: ConfirmationDecision? = null
 

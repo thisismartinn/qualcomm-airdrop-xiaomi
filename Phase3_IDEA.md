@@ -105,3 +105,21 @@ Collected read-only via `./scripts/nezha/recon_native_share.sh` during Phase 2 v
 | **P3-4 (Stock `mac80211.ko`)** | `lsmod` + `/vendor_dlkm/lib/modules/` | **PASS** — `mac80211.ko` (`1.74 MB`) already loaded in stock kernel; no conflicting `wonder.ko` or `mosey`. |
 | **P3-5 (Phase 2 Baseline to Beat)** | `bench_tx_matrix.sh` + `rx_buf_4096` | Locked in **14.98 MB/s TX** (`tap_batch=16`) and **30.59 MB/s RX** (`dp_rx_buffer_size=4096`, +58.8%). OP15 FW rejected 5 GHz MCC (`5180 + 5745 MHz`), confirming Phase 3 needs `wonder.ko` + TSF `hopping.c` + S26 Ultra `amss20.bin` / Xiaomi 18 Pro Max `regdb_xiaomi.bin` (user-supplied locally, never committed to git). |
 | **P3-6 (Stock ABI Match)** | `scripts/nezha/check_vs_stock.sh` | Must pass `0` CRC mismatches for both `qca_cld3_peach_v2.ko` (Wonder provider) and `wonder.ko` (Wonder consumer) against `nezha` `6.12.69-android16-6`. |
+
+---
+
+## 6. Phase 3A Hardware Validation Results on OnePlus 15 `amss20.bin` (`b4cb77e`, `2026-12-16`)
+
+Implemented in [`patches/nezha/wonder/0005-qcacld-3.0-nezha-wonder-peer-ast-ampdu.patch`](patches/nezha/wonder/0005-qcacld-3.0-nezha-wonder-peer-ast-ampdu.patch) on `nezha-wonder-exp` and validated on real `nezha` (`OS4.0.9.0.XPACNXM`, OP15 `WLAN.GNG.2.0-01536` `amss20.bin` + `Data20.msc` + `dp_rx_buffer_size=4096`):
+
+- **Kernel plumbing (`0005`) — PASS (0 WLAN asserts, 0 `Invalid state shift`):**
+  - `dp_rx_null_q_handle_invalid_peer_id_exception()` passthru bypass restored full bidirectional RX while a remote peer is registered (`ping6` 5/5 0% loss; 64 MiB RX `rx_malformed=0`, `dropped=0`).
+  - Live `wonder_peer` `clear`/`del` safely deauthorizes (`OL_TXRX_PEER_STATE_DISC`) and defers `WMI_PEER_DELETE` to `wonder_probe=0` (`wondertap_deinit`), avoiding OP15 FW's live peer-delete assert (`line#3348`), while `dp_peer_delete_wifi3()` sets `DP_PEER_STATE_LOGICAL_DELETE` cleanly.
+- **OP15 `amss20.bin` (`01536`) is Wonder Gen-1 — `peer_ast` regressed vs self-AST:**
+  - `baseline` (self-AST, `mcs=7`) = **9.88 MB/s** vs `peer_ast_mcs7` = **5.74 MB/s** (`-41.9%`), `peer_ast_mcs9` = **5.33 MB/s** (`-46.1%`), `peer_ast_mcs9_sgi` = **3.67 MB/s**, `peer_ast_ra` (`mcs=255`) = **FAIL** (3× timeout + teardown FW assert).
+  - `Data20.msc` binary inspection confirmed OP15 `01536` has only 5 basic passthru strings and lacks both Wonder Gen-2 services (`wmi_service 496 = passthru_ch_hopping`, `wmi_service 506 = passthru_rate_adapt`). Remote peer AST ignores `WMI_VDEV_PARAM_FIXED_RATE` and incurs +48.5% `tx_unicast` retransmissions.
+  - **Decision:** Keep `wonder_peer_sync` **off by default** on OP15 FW; preserve `0005` opt-in plumbing for future **Wonder Gen-2 firmware** (Samsung S26 Ultra / Xiaomi 18 Pro Max `amss20.bin`).
+- **Matched OP15 `fw_fullset` (`phy_ucode20.elf` + `aux_ucode20.elf`) A/B — Neutral:**
+  - Booted cleanly (`0` WLAN FW errors); `baseline` **9.99 MB/s** (`+1.1%`), `peer_ast_mcs7` **5.61 MB/s** (`-2.3%`) — confirms the `peer_ast` limit is in MAC firmware (`amss20.bin`), not PHY/AUX microcode.
+- **BLE AirDrop `v3` (`0x05 0x12`, `version=0x03`) + Cooldown — 100% PASS (backported to `nezha-wonder-perf`):**
+  - Live Calibration, Stage-2 confirmation (`median=-26 dBm pkts=50`), exact **45.36 s** cooldown (`0` repeated scans, `0` `isScanningTooFrequently` errors), and clean auto-dismiss on Share Sheet close all verified on hardware.

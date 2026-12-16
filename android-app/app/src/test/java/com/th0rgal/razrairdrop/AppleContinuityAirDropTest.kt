@@ -61,6 +61,62 @@ class AppleContinuityAirDropTest {
         assertEquals("zero", beacon.hashFingerprint)
     }
 
+    private fun hexToBytes(hex: String): ByteArray {
+        val clean = hex.replace(" ", "")
+        return ByteArray(clean.length / 2) { i ->
+            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    @Test
+    fun parseCapturedAirDropV3Beacons() {
+        // Real btsnooz captures from macOS/iOS AirDrop v3 Share Sheet (0x05 0x12, version=0x03)
+        val macBeacon = AppleContinuityAirDrop.parseAirDropBeacon(
+            hexToBytes("0512 40b2be14 00000000 03 69ef944dfbf96e9f 00"),
+        )
+        assertNotNull(macBeacon)
+        assertEquals(3, macBeacon!!.version)
+        assertTrue(macBeacon.hasNonZeroContactHash)
+        assertEquals(0, macBeacon.tlvOffset)
+        assertEquals(8, macBeacon.hashFingerprint.length)
+
+        val iphoneBeacon = AppleContinuityAirDrop.parseAirDropBeacon(
+            hexToBytes("0512 40c1866e 00000000 03 67d3cef3fbf98906 00"),
+        )
+        assertNotNull(iphoneBeacon)
+        assertEquals(3, iphoneBeacon!!.version)
+        assertTrue(iphoneBeacon.hasNonZeroContactHash)
+
+        // Malformed v3 with non-zero bytes 4..7 or non-zero trailing byte must still be rejected
+        assertNull(
+            AppleContinuityAirDrop.parseAirDropBeacon(
+                hexToBytes("0512 40b2be14 00000001 03 69ef944dfbf96e9f 00"),
+            ),
+        )
+        assertNull(
+            AppleContinuityAirDrop.parseAirDropBeacon(
+                hexToBytes("0512 40b2be14 00000000 03 69ef944dfbf96e9f 01"),
+            ),
+        )
+    }
+
+    @Test
+    fun evaluateBurstIgnoresInvalidRssi127Sentinel() {
+        val beacon = AppleContinuityAirDrop.parseAirDropBeacon(
+            hexToBytes("0512 40c1866e 00000000 03 67d3cef3fbf98906 00"),
+        )!!
+        val samples = listOf(
+            AppleContinuityAirDrop.BurstSample("5D:D0:29:DB:88:59", -72, beacon, 100L),
+            AppleContinuityAirDrop.BurstSample("5D:D0:29:DB:88:59", -70, beacon, 300L),
+            AppleContinuityAirDrop.BurstSample("5D:D0:29:DB:88:59", 127, beacon, 500L),
+        )
+        val d = AppleContinuityAirDrop.evaluateBurst(samples, thresholdDbm = -60)
+        assertFalse(d.shouldTrigger)
+        assertEquals(-71, d.medianRssi)
+        assertEquals(2, d.packetCount)
+        assertEquals("too_far", d.rejectReason)
+    }
+
     @Test
     fun parseRejectsNonAirDropOrMalformedFrames() {
         assertNull(AppleContinuityAirDrop.parseAirDropBeacon(null))

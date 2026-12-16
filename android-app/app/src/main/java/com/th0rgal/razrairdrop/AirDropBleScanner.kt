@@ -76,6 +76,7 @@ object AirDropBleScanner {
     private const val CHANNEL_ID = "airdrop_ble_prompt"
 
     private const val COOLDOWN_MS = 45_000L
+    private const val BURST_ATTEMPT_COOLDOWN_MS = 7_500L // keeps Stage-2 well below Android's 5-scans/30s cap
     private const val SNOOZE_MS = 300_000L // 5 min per-sender snooze on "Not now"
     private const val PROMPT_TIMEOUT_MS = 30_000L
     private const val CONFIRM_BURST_MS = 2_400L
@@ -107,6 +108,9 @@ object AirDropBleScanner {
 
     @Volatile
     private var lastAutoElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastBurstDoneElapsedMs: Long = 0L
 
     @Volatile
     private var activePromptSenderKey: String? = null
@@ -276,6 +280,7 @@ object AirDropBleScanner {
     internal fun handleScanResults(appCtx: Context, results: List<ScanResult>) {
         if (!isEnabled(appCtx)) return
         if (results.isEmpty()) return
+        if (calibrationCallback != null || activePromptSenderKey != null) return
 
         // Fast context gates before spending any confirmation scan radio time
         val cached = AirDropController.readCachedState()
@@ -289,7 +294,7 @@ object AirDropBleScanner {
 
         val initialSamples = mutableListOf<AppleContinuityAirDrop.BurstSample>()
         for (res in results) {
-            if (res.rssi < coarseGate) continue
+            if (res.rssi !in -126..0 || res.rssi < coarseGate) continue
             val mfg = res.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID)
             val beacon = AppleContinuityAirDrop.parseAirDropBeacon(mfg) ?: continue
             if (requireHash && !beacon.hasNonZeroContactHash) continue
@@ -301,9 +306,12 @@ object AirDropBleScanner {
         if (initialSamples.isEmpty()) return
 
         // Global cooldown check before kicking off a confirmation burst
-        if (now - lastWakeElapsedMs < COOLDOWN_MS && now - lastAutoElapsedMs < COOLDOWN_MS) return
+        val wakeCooling = lastWakeElapsedMs > 0L && now - lastWakeElapsedMs < COOLDOWN_MS
+        val autoCooling = lastAutoElapsedMs > 0L && now - lastAutoElapsedMs < COOLDOWN_MS
+        val burstCooling = lastBurstDoneElapsedMs > 0L && now - lastBurstDoneElapsedMs < BURST_ATTEMPT_COOLDOWN_MS
+        if (wakeCooling || autoCooling || burstCooling) return
 
-        // Launch Stage-2 1.6s LOW_LATENCY confirmation burst (single burst at a time)
+        // Launch Stage-2 2.4s LOW_LATENCY confirmation burst (single burst at a time)
         if (!burstInFlight.compareAndSet(false, true)) return
         runConfirmationBurst(appCtx, initialSamples, threshold, requireHash)
     }
@@ -378,6 +386,7 @@ object AirDropBleScanner {
         }
         if (!started) {
             proxListener?.let { runCatching { sensorMgr?.unregisterListener(it) } }
+            lastBurstDoneElapsedMs = SystemClock.elapsedRealtime()
             burstInFlight.set(false)
             return
         }
@@ -385,6 +394,7 @@ object AirDropBleScanner {
         mainHandler.postDelayed({
             runCatching { scanner.stopScan(cb) }
             proxListener?.let { runCatching { sensorMgr?.unregisterListener(it) } }
+            lastBurstDoneElapsedMs = SystemClock.elapsedRealtime()
             burstInFlight.set(false)
 
             if (!isEnabled(appCtx)) return@postDelayed
@@ -419,7 +429,7 @@ object AirDropBleScanner {
             if (isSnoozed(decision.senderKey, now)) return@postDelayed
 
             if (decision.autoEnableUltraClose && isUltraCloseAutoEnabled(appCtx) &&
-                now - lastAutoElapsedMs >= COOLDOWN_MS
+                (lastAutoElapsedMs == 0L || now - lastAutoElapsedMs >= COOLDOWN_MS)
             ) {
                 lastAutoElapsedMs = now
                 lastWakeElapsedMs = now
@@ -436,7 +446,7 @@ object AirDropBleScanner {
                 return@postDelayed
             }
 
-            if (now - lastWakeElapsedMs < COOLDOWN_MS) return@postDelayed
+            if (lastWakeElapsedMs > 0L && now - lastWakeElapsedMs < COOLDOWN_MS) return@postDelayed
             lastWakeElapsedMs = now
             Log.i(
                 TAG,
@@ -541,6 +551,7 @@ object AirDropBleScanner {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val mfg = result.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: return
                 val beacon = AppleContinuityAirDrop.parseAirDropBeacon(mfg) ?: return
+                if (result.rssi !in -126..0) return
                 calibrationPacketCount += 1
                 val reading = CalibrationReading(
                     rssi = result.rssi,
