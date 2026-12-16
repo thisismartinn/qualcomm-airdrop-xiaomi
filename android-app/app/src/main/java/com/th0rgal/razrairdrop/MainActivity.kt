@@ -1,16 +1,13 @@
 package com.th0rgal.razrairdrop
 
 import android.Manifest
-import android.app.StatusBarManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -135,7 +132,6 @@ class MainActivity : ComponentActivity() {
             var uiScale by remember { mutableStateOf(uiPrefs.getFloat("ui_scale", DEFAULT_UI_SCALE)) }
             AirDropTheme(darkTheme = useDark, dynamicColor = dynamicColor, uiScale = uiScale) {
                 AirDropSettingsScreen(
-                    onRequestAddTile = { requestAddQuickSettingsTile() },
                     uiScale = uiScale,
                     onUiScaleChange = {
                         uiScale = it
@@ -150,33 +146,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun requestAddQuickSettingsTile() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(this, "Edit Quick Settings shade to add AirDrop tile", Toast.LENGTH_LONG).show()
-            return
-        }
-        val sbm = getSystemService(StatusBarManager::class.java) ?: return
-        sbm.requestAddTileService(
-            ComponentName(this, AirDropTileService::class.java),
-            getString(R.string.tile_label),
-            Icon.createWithResource(this, R.drawable.ic_qs_airdrop),
-            mainExecutor,
-        ) { resultCode ->
-            val msg = when (resultCode) {
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "AirDrop tile added to Quick Settings"
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "AirDrop tile is already in Quick Settings"
-                else -> "Tile request dismissed"
-            }
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AirDropSettingsScreen(
-    onRequestAddTile: () -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
     uiScale: Float,
@@ -1183,40 +1157,24 @@ private fun AirDropSettingsScreen(
             }
 
             // Quick Actions
-            Row(
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        feedback = "Reloading driver…"
+                        applyState(AirDropController.loadDriver(force = true), syncInputs = false)
+                        feedback = if (state.driverLoaded) "Driver reloaded" else state.lastError
+                        busy = false
+                    }
+                },
+                enabled = !busy && state.moduleInstalled,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.border),
             ) {
-                OutlinedButton(
-                    onClick = onRequestAddTile,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                ) {
-                    Icon(Icons.Rounded.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add QS Tile", fontSize = 13.sp)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            feedback = "Reloading driver…"
-                            applyState(AirDropController.loadDriver(force = true), syncInputs = false)
-                            feedback = if (state.driverLoaded) "Driver reloaded" else state.lastError
-                            busy = false
-                        }
-                    },
-                    enabled = !busy && state.moduleInstalled,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                ) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reload Driver", fontSize = 13.sp)
-                }
+                Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Reload Driver", fontSize = 13.sp)
             }
 
             FilledTonalButton(

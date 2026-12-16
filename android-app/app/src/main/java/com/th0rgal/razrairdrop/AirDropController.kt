@@ -1,8 +1,6 @@
 package com.th0rgal.razrairdrop
 
-import android.content.ComponentName
 import android.content.Context
-import android.service.quicksettings.TileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -230,32 +228,27 @@ object AirDropController {
     /** Bounce the AirDrop stack (receiver + owly + awdl0). [full] also reloads the driver. */
     suspend fun restart(full: Boolean = false, context: Context? = null): AirDropState {
         val res = runCtl(if (full) "restart --full" else "restart", timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     /** "Everyone for N minutes": receive from any device, then switch off automatically. */
     suspend fun everyone(minutes: Int = 10, context: Context? = null): AirDropState {
         val res = runCtl("everyone $minutes", timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun everyoneSeconds(seconds: Int, context: Context? = null): AirDropState {
         val res = runCtl("everyone ${seconds}s", timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun toggle(context: Context? = null): AirDropState {
         val res = runCtl("toggle", timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
     suspend fun setMode(mode: ReceiveMode, context: Context? = null): AirDropState {
         val res = runCtl("set-mode ${mode.wire}", timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
@@ -278,7 +271,6 @@ object AirDropController {
             append(" --xiaomi-share-sync ").append(if (xiaomiShareSync) "1" else "0")
         }
         val res = runCtl(cmd, timeoutMs = 60_000L)
-        context?.let { requestTileSync(it) }
         return parseCommandState(res)
     }
 
@@ -492,28 +484,17 @@ object AirDropController {
 
     suspend fun acceptIncoming(context: Context? = null): Boolean {
         val res = runCtl("accept")
-        context?.let { requestTileSync(it) }
         return res.exitCode == 0
     }
 
     suspend fun declineIncoming(context: Context? = null): Boolean {
         val res = runCtl("decline")
-        context?.let { requestTileSync(it) }
         return res.exitCode == 0
     }
 
     suspend fun readLogs(minutes: Int = 30): String {
         val res = runCtl("logs --since $minutes")
         return res.stdout.ifBlank { res.stderr.ifBlank { "No logs yet." } }
-    }
-
-    fun requestTileSync(context: Context) {
-        runCatching {
-            TileService.requestListeningState(
-                context,
-                ComponentName(context, AirDropTileService::class.java),
-            )
-        }
     }
 
     private fun parseSendResult(res: ExecOutput): SendResult {

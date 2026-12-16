@@ -848,7 +848,6 @@ class AirDropBleScanReceiver : BroadcastReceiver() {
                         Log.i("AirDropBleScanner", "User confirmed BLE prompt; enabling AirDrop for 90 s")
                         val state = AirDropController.everyoneSeconds(90, appCtx)
                         AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
-                        AirDropController.requestTileSync(appCtx)
                     } catch (e: Exception) {
                         Log.w("AirDropBleScanner", "Failed to enable AirDrop from BLE prompt", e)
                     } finally {
