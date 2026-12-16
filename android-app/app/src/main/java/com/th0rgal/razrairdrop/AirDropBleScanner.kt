@@ -79,7 +79,10 @@ object AirDropBleScanner {
     private const val BURST_ATTEMPT_COOLDOWN_MS = 7_500L // keeps Stage-2 well below Android's 5-scans/30s cap
     private const val SNOOZE_MS = 300_000L // 5 min per-sender snooze on "Not now"
     private const val PROMPT_TIMEOUT_MS = 30_000L
-    private const val CONFIRM_BURST_MS = 2_400L
+    private const val CONFIRM_BURST_MS = 2_400L // fallback ceiling for slow/weak senders
+    private const val EARLY_EXIT_MIN_MS = 250L // allows initial proximity sensor reading before early trigger
+    private const val EARLY_EXIT_MIN_PACKETS = 3
+    private const val STAGE1_MIN_RESTART_MS = 6_500L // stays well under Android's 5-scans/30s limit
     private const val CALIBRATION_TIMEOUT_MS = 60_000L
     private const val COARSE_MARGIN_DBM = 8
     private const val DISMISS_WATCH_MS = 4_500L
@@ -101,6 +104,9 @@ object AirDropBleScanner {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scanRegistered = false
+    private var stage1Callback: ScanCallback? = null
+    private var lastStage1StartElapsedMs: Long = 0L
+    private var pendingStage1Resume: Runnable? = null
     private val burstInFlight = AtomicBoolean(false)
 
     @Volatile
@@ -226,51 +232,116 @@ object AirDropBleScanner {
     internal fun startScanInternal(context: Context): Boolean = synchronized(lock) {
         val appCtx = context.applicationContext
         if (!hasPermission(appCtx)) return false
+        if (isOnlyWhenUnlocked(appCtx) && !isDeviceUnlockedAndAwake(appCtx)) {
+            Log.d(TAG, "Device locked/asleep; deferring Stage-1 BLE scan until unlock")
+            return true
+        }
+        if (scanRegistered && stage1Callback != null) return true
+
         val btManager = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = btManager?.adapter
         if (adapter == null || !adapter.isEnabled) return false
         val scanner = adapter.bluetoothLeScanner ?: return false
 
+        // Rate-limit restarts to stay comfortably under Android's 5-scans/30s cap.
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - lastStage1StartElapsedMs
+        if (lastStage1StartElapsedMs > 0L && elapsed < STAGE1_MIN_RESTART_MS) {
+            pendingStage1Resume?.let { mainHandler.removeCallbacks(it) }
+            val delayMs = STAGE1_MIN_RESTART_MS - elapsed + 100L
+            val retry = Runnable { startScanInternal(appCtx) }
+            pendingStage1Resume = retry
+            mainHandler.postDelayed(retry, delayMs)
+            return true
+        }
+        pendingStage1Resume?.let { mainHandler.removeCallbacks(it) }
+        pendingStage1Resume = null
+
+        // Clean up any legacy PendingIntent scan from earlier versions.
+        runCatching { scanner.stopScan(scanPendingIntent(appCtx)) }
+
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
-            .setNumOfMatches(ScanSettings.MATCH_NUM_ONE_ADVERTISEMENT)
+            .setReportDelay(0L)
             .build()
 
-        val pi = scanPendingIntent(appCtx)
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                handleScanResults(appCtx, listOf(result))
+            }
+
+            override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                if (results.isNotEmpty()) handleScanResults(appCtx, results)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                Log.w(TAG, "Stage-1 direct BLE scan failed: errorCode=$errorCode")
+                synchronized(lock) {
+                    scanRegistered = false
+                    stage1Callback = null
+                }
+            }
+        }
+
         return runCatching {
-            if (scanRegistered) {
-                runCatching { scanner.stopScan(pi) }
-            }
-            val rc = scanner.startScan(buildAirDropFilters(), settings, pi)
-            if (rc == 0) {
-                scanRegistered = true
-                Log.i(TAG, "Stage-1 PendingIntent BLE scan started (BALANCED, 0x004C wildcard)")
-                true
-            } else {
-                scanRegistered = false
-                Log.w(TAG, "Stage-1 PendingIntent BLE scan start failed: rc=$rc")
-                false
-            }
+            stage1Callback?.let { prev -> runCatching { scanner.stopScan(prev) } }
+            scanner.startScan(buildAirDropFilters(), settings, cb)
+            stage1Callback = cb
+            scanRegistered = true
+            lastStage1StartElapsedMs = SystemClock.elapsedRealtime()
+            Log.i(TAG, "Stage-1 direct BLE scan started (BALANCED, reportDelay=0, 0x004C wildcard)")
+            true
         }.getOrElse { e ->
             scanRegistered = false
+            stage1Callback = null
             Log.w(TAG, "Failed to start Stage-1 BLE scan", e)
             false
         }
     }
 
     @Suppress("MissingPermission")
+    internal fun pauseScanForScreenOff(context: Context) {
+        synchronized(lock) {
+            val appCtx = context.applicationContext
+            if (!isOnlyWhenUnlocked(appCtx)) return
+            pendingStage1Resume?.let { mainHandler.removeCallbacks(it) }
+            pendingStage1Resume = null
+            val cb = stage1Callback ?: return
+            stage1Callback = null
+            scanRegistered = false
+            val btManager = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            runCatching {
+                btManager?.adapter?.bluetoothLeScanner?.stopScan(cb)
+                Log.i(TAG, "Stage-1 BLE scan paused (screen off)")
+            }
+        }
+    }
+
+    internal fun resumeScanIfUnlocked(context: Context) {
+        val appCtx = context.applicationContext
+        if (!isEnabled(appCtx)) return
+        if (isOnlyWhenUnlocked(appCtx) && !isDeviceUnlockedAndAwake(appCtx)) return
+        startScanInternal(appCtx)
+    }
+
+    @Suppress("MissingPermission")
     internal fun stopScanInternal(context: Context) {
         synchronized(lock) {
             val appCtx = context.applicationContext
+            pendingStage1Resume?.let { mainHandler.removeCallbacks(it) }
+            pendingStage1Resume = null
             scanRegistered = false
+            val cb = stage1Callback
+            stage1Callback = null
             stopDismissWatcherLocked(appCtx)
             val btManager = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val scanner = btManager?.adapter?.bluetoothLeScanner ?: return
             runCatching {
+                if (cb != null) scanner.stopScan(cb)
                 scanner.stopScan(scanPendingIntent(appCtx))
-                Log.i(TAG, "Stage-1 PendingIntent BLE scan stopped")
+                Log.i(TAG, "Stage-1 BLE scan stopped")
             }
         }
     }
@@ -311,7 +382,7 @@ object AirDropBleScanner {
         val burstCooling = lastBurstDoneElapsedMs > 0L && now - lastBurstDoneElapsedMs < BURST_ATTEMPT_COOLDOWN_MS
         if (wakeCooling || autoCooling || burstCooling) return
 
-        // Launch Stage-2 2.4s LOW_LATENCY confirmation burst (single burst at a time)
+        // Launch Stage-2 LOW_LATENCY confirmation burst (early-exits in ~250 ms on strong Share Sheet)
         if (!burstInFlight.compareAndSet(false, true)) return
         runConfirmationBurst(appCtx, initialSamples, threshold, requireHash)
     }
@@ -333,6 +404,8 @@ object AirDropBleScanner {
         val collected = mutableListOf<AppleContinuityAirDrop.BurstSample>()
         synchronized(collected) { collected.addAll(seedSamples) }
 
+        val burstStartMs = SystemClock.elapsedRealtime()
+        val finished = AtomicBoolean(false)
         val pocketCovered = AtomicBoolean(false)
         val sensorMgr = appCtx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val proxSensor = sensorMgr?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
@@ -352,7 +425,7 @@ object AirDropBleScanner {
             null
         }
 
-        // Pass emptyList() (no APCF hardware filter) for the short 2.4 s Stage-2 burst:
+        // Pass emptyList() (no APCF hardware filter) for the short Stage-2 burst:
         // Qualcomm APCF silently drops 0-byte manufacturer filters, whereas software
         // filtering on getManufacturerSpecificData(0x004C) delivers every standalone
         // and compound Continuity packet reliably.
@@ -360,20 +433,115 @@ object AirDropBleScanner {
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setReportDelay(0L)
             .build()
 
-        val cb = object : ScanCallback() {
+        lateinit var cb: ScanCallback
+        lateinit var timeoutRunnable: Runnable
+
+        fun finishBurst(early: Boolean) {
+            if (!finished.compareAndSet(false, true)) return
+            mainHandler.removeCallbacks(timeoutRunnable)
+            runCatching { scanner.stopScan(cb) }
+            proxListener?.let { runCatching { sensorMgr?.unregisterListener(it) } }
+            val elapsedMs = SystemClock.elapsedRealtime() - burstStartMs
+            lastBurstDoneElapsedMs = SystemClock.elapsedRealtime()
+            burstInFlight.set(false)
+
+            if (!isEnabled(appCtx)) return
+            if (AirDropController.readCachedState()?.discoverable == true) return
+            if (pocketCovered.get()) {
+                Log.i(TAG, "Stage-2 suppressed: proximity sensor indicates device is in pocket")
+                return
+            }
+            if (isOnlyWhenUnlocked(appCtx) && !isDeviceUnlockedAndAwake(appCtx)) {
+                Log.i(TAG, "Stage-2 suppressed: device locked")
+                return
+            }
+
+            val snapshot = synchronized(collected) { collected.toList() }
+            val decision = AppleContinuityAirDrop.evaluateBurst(
+                samples = snapshot,
+                thresholdDbm = thresholdDbm,
+                ultraCloseDbm = AppleContinuityAirDrop.ULTRA_CLOSE_RSSI_DBM,
+                minPackets = AppleContinuityAirDrop.MIN_BURST_PACKETS,
+                requireShareSheetHash = requireShareSheetHash,
+            )
+
+            if (!decision.shouldTrigger) {
+                Log.d(
+                    TAG,
+                    "Stage-2 rejected (${decision.rejectReason}): median=${decision.medianRssi} dBm pkts=${decision.packetCount} hash=${decision.hasContactHash} (${elapsedMs} ms)",
+                )
+                return
+            }
+
+            val now = SystemClock.elapsedRealtime()
+            if (isSnoozed(decision.senderKey, now)) return
+
+            if (decision.autoEnableUltraClose && isUltraCloseAutoEnabled(appCtx) &&
+                (lastAutoElapsedMs == 0L || now - lastAutoElapsedMs >= COOLDOWN_MS)
+            ) {
+                lastAutoElapsedMs = now
+                lastWakeElapsedMs = now
+                Log.i(
+                    TAG,
+                    "Stage-2 ULTRA-CLOSE auto-enable: median=${decision.medianRssi} dBm pkts=${decision.packetCount} (${elapsedMs} ms, early=$early)",
+                )
+                ioScope.launch {
+                    runCatching {
+                        val state = AirDropController.everyoneSeconds(90, appCtx)
+                        AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
+                    }.onFailure { Log.w(TAG, "Ultra-close auto-enable failed", it) }
+                }
+                return
+            }
+
+            if (lastWakeElapsedMs > 0L && now - lastWakeElapsedMs < COOLDOWN_MS) return
+            lastWakeElapsedMs = now
+            Log.i(
+                TAG,
+                "Stage-2 CONFIRMED close Apple Share Sheet: median=${decision.medianRssi} dBm pkts=${decision.packetCount} (${elapsedMs} ms, early=$early); posting prompt",
+            )
+            showPrompt(appCtx, decision.medianRssi, decision.senderKey)
+            startAutoDismissWatcher(appCtx, decision.senderKey)
+        }
+
+        timeoutRunnable = Runnable { finishBurst(early = false) }
+
+        cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (finished.get()) return
                 val mfg = result.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: return
                 val beacon = AppleContinuityAirDrop.parseAirDropBeacon(mfg) ?: return
                 val addr = result.device?.address ?: return
+                val nowMs = SystemClock.elapsedRealtime()
                 val sample = AppleContinuityAirDrop.BurstSample(
                     address = addr,
                     rssi = result.rssi,
                     beacon = beacon,
-                    timestampMs = SystemClock.elapsedRealtime(),
+                    timestampMs = nowMs,
                 )
-                synchronized(collected) { collected.add(sample) }
+                val snapshot = synchronized(collected) {
+                    collected.add(sample)
+                    if (nowMs - burstStartMs >= EARLY_EXIT_MIN_MS && collected.size >= EARLY_EXIT_MIN_PACKETS) {
+                        collected.toList()
+                    } else {
+                        null
+                    }
+                }
+                if (snapshot != null && !pocketCovered.get()) {
+                    val quick = AppleContinuityAirDrop.evaluateBurst(
+                        samples = snapshot,
+                        thresholdDbm = thresholdDbm,
+                        ultraCloseDbm = AppleContinuityAirDrop.ULTRA_CLOSE_RSSI_DBM,
+                        minPackets = EARLY_EXIT_MIN_PACKETS,
+                        requireShareSheetHash = requireShareSheetHash,
+                    )
+                    if (quick.shouldTrigger && !isSnoozed(quick.senderKey, nowMs)) {
+                        mainHandler.post { finishBurst(early = true) }
+                    }
+                }
             }
         }
 
@@ -391,76 +559,14 @@ object AirDropBleScanner {
             return
         }
 
-        mainHandler.postDelayed({
-            runCatching { scanner.stopScan(cb) }
-            proxListener?.let { runCatching { sensorMgr?.unregisterListener(it) } }
-            lastBurstDoneElapsedMs = SystemClock.elapsedRealtime()
-            burstInFlight.set(false)
-
-            if (!isEnabled(appCtx)) return@postDelayed
-            if (AirDropController.readCachedState()?.discoverable == true) return@postDelayed
-            if (pocketCovered.get()) {
-                Log.i(TAG, "Stage-2 suppressed: proximity sensor indicates device is in pocket")
-                return@postDelayed
-            }
-            if (isOnlyWhenUnlocked(appCtx) && !isDeviceUnlockedAndAwake(appCtx)) {
-                Log.i(TAG, "Stage-2 suppressed: device locked")
-                return@postDelayed
-            }
-
-            val snapshot = synchronized(collected) { collected.toList() }
-            val decision = AppleContinuityAirDrop.evaluateBurst(
-                samples = snapshot,
-                thresholdDbm = thresholdDbm,
-                ultraCloseDbm = AppleContinuityAirDrop.ULTRA_CLOSE_RSSI_DBM,
-                minPackets = AppleContinuityAirDrop.MIN_BURST_PACKETS,
-                requireShareSheetHash = requireShareSheetHash,
-            )
-
-            if (!decision.shouldTrigger) {
-                Log.d(
-                    TAG,
-                    "Stage-2 rejected (${decision.rejectReason}): median=${decision.medianRssi} dBm pkts=${decision.packetCount} hash=${decision.hasContactHash}",
-                )
-                return@postDelayed
-            }
-
-            val now = SystemClock.elapsedRealtime()
-            if (isSnoozed(decision.senderKey, now)) return@postDelayed
-
-            if (decision.autoEnableUltraClose && isUltraCloseAutoEnabled(appCtx) &&
-                (lastAutoElapsedMs == 0L || now - lastAutoElapsedMs >= COOLDOWN_MS)
-            ) {
-                lastAutoElapsedMs = now
-                lastWakeElapsedMs = now
-                Log.i(
-                    TAG,
-                    "Stage-2 ULTRA-CLOSE auto-enable: median=${decision.medianRssi} dBm pkts=${decision.packetCount}",
-                )
-                ioScope.launch {
-                    runCatching {
-                        val state = AirDropController.everyoneSeconds(90, appCtx)
-                        AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
-                    }.onFailure { Log.w(TAG, "Ultra-close auto-enable failed", it) }
-                }
-                return@postDelayed
-            }
-
-            if (lastWakeElapsedMs > 0L && now - lastWakeElapsedMs < COOLDOWN_MS) return@postDelayed
-            lastWakeElapsedMs = now
-            Log.i(
-                TAG,
-                "Stage-2 CONFIRMED close Apple Share Sheet: median=${decision.medianRssi} dBm pkts=${decision.packetCount}; posting prompt",
-            )
-            showPrompt(appCtx, decision.medianRssi, decision.senderKey)
-            startAutoDismissWatcher(appCtx, decision.senderKey)
-        }, CONFIRM_BURST_MS)
+        mainHandler.postDelayed(timeoutRunnable, CONFIRM_BURST_MS)
     }
 
     /**
      * While the prompt notification is visible, watch briefly for the Share Sheet
      * beacon to vanish. If no 0x05 packet arrives for DISMISS_WATCH_MS, cancel the
-     * prompt automatically because the sender closed their Share Sheet.
+     * prompt automatically because the sender closed their Share Sheet and reset
+     * the global prompt cooldown so reopening Share Sheet triggers immediately.
      */
     @Suppress("MissingPermission")
     private fun startAutoDismissWatcher(appCtx: Context, senderKey: String) {
@@ -502,8 +608,8 @@ object AirDropBleScanner {
                         return
                     }
                     if (now - lastSeenMs >= DISMISS_WATCH_MS) {
-                        Log.i(TAG, "Share Sheet beacon ended; auto-dismissing prompt")
-                        dismissPrompt(appCtx)
+                        Log.i(TAG, "Share Sheet beacon ended; auto-dismissing prompt & clearing cooldown")
+                        dismissPrompt(appCtx, clearCooldown = true)
                         return
                     }
                     mainHandler.postDelayed(this, 1_500L)
@@ -684,9 +790,12 @@ object AirDropBleScanner {
         NotificationManagerCompat.from(appCtx).notify(NOTIF_ID, notif)
     }
 
-    internal fun dismissPrompt(context: Context) {
+    internal fun dismissPrompt(context: Context, clearCooldown: Boolean = false) {
         val appCtx = context.applicationContext
         activePromptSenderKey = null
+        if (clearCooldown) {
+            lastWakeElapsedMs = 0L
+        }
         synchronized(lock) { stopDismissWatcherLocked(appCtx) }
         NotificationManagerCompat.from(appCtx).cancel(NOTIF_ID)
     }
@@ -695,15 +804,63 @@ object AirDropBleScanner {
 /**
  * Lightweight connectedDevice foreground service keeping the hardware-filtered
  * BLE AirDrop listener alive when the app is closed on HyperOS / Android 16+.
+ * Pauses Stage-1 scanning after screen-off (when only_when_unlocked is enabled)
+ * and resumes immediately on unlock for near-zero screen-off battery drain.
  */
 class AirDropBleMonitorService : Service() {
 
     private val retryHandler = Handler(Looper.getMainLooper())
+    private var screenReceiverRegistered = false
+    private val screenOffPauseRunnable = Runnable {
+        AirDropBleScanner.pauseScanForScreenOff(applicationContext)
+    }
+    private val screenOnResumeRunnable = Runnable {
+        AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+    }
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
+                    retryHandler.removeCallbacks(screenOffPauseRunnable)
+                    retryHandler.postDelayed(screenOffPauseRunnable, 4_000L)
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    retryHandler.removeCallbacks(screenOffPauseRunnable)
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
+                    AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    retryHandler.removeCallbacks(screenOffPauseRunnable)
+                    AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+                    // HyperOS fast/biometric unlock can fire ACTION_SCREEN_ON briefly before
+                    // KeyguardManager clears isKeyguardLocked (and skip ACTION_USER_PRESENT).
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
+                    retryHandler.postDelayed(screenOnResumeRunnable, 600L)
+                    retryHandler.postDelayed(screenOnResumeRunnable, 1_500L)
+                }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !AirDropBleScanner.isEnabled(applicationContext)) {
+            retryHandler.removeCallbacksAndMessages(null)
             AirDropBleScanner.stopScanInternal(applicationContext)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -740,6 +897,11 @@ class AirDropBleMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        retryHandler.removeCallbacksAndMessages(null)
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         AirDropBleScanner.stopScanInternal(applicationContext)
         super.onDestroy()
     }

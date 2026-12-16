@@ -353,9 +353,30 @@ private fun AirDropSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // User-provided Xiaomi 17 Ultra circular hardware badge (preserved regardless of custom device name).
+                        Surface(
+                            modifier = Modifier.size(60.dp),
+                            shape = CircleShape,
+                            color = Color.White,
+                            border = BorderStroke(
+                                width = if (state.discoverable) 2.dp else 1.dp,
+                                color = if (state.discoverable) palette.blue else palette.border,
+                            ),
+                            shadowElevation = 2.dp,
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_device_xiaomi_17_ultra),
+                                contentDescription = state.deviceName,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                            )
+                        }
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when {
@@ -374,7 +395,7 @@ private fun AirDropSettingsScreen(
                                     !state.rootAvailable -> "Grant root access"
                                     !state.moduleInstalled -> "Flash the module, then reboot"
                                     state.discoverable -> "${state.deviceName} · ${state.mode.label}"
-                                    else -> "Idle · Wi-Fi unaffected"
+                                    else -> "${state.deviceName} · Idle"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.fgMuted,

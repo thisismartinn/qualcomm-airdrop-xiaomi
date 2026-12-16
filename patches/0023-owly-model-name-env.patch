@@ -1,0 +1,48 @@
+diff --git a/crates/owly-airdrop/src/proto/receiver.rs b/crates/owly-airdrop/src/proto/receiver.rs
+index 876652f..c7a0071 100644
+--- a/crates/owly-airdrop/src/proto/receiver.rs
++++ b/crates/owly-airdrop/src/proto/receiver.rs
+@@ -73,7 +73,11 @@ impl Config {
+     pub fn new(computer_name: impl Into<String>) -> Self {
+         Config {
+             computer_name: computer_name.into(),
+-            model_name: "Linux".into(),
++            model_name: std::env::var("OWLY_MODEL_NAME")
++                .ok()
++                .map(|s| s.trim().to_string())
++                .filter(|s| !s.is_empty())
++                .unwrap_or_else(|| "Linux".into()),
+             media_capabilities: br#"{"Version":1}"#.to_vec(),
+             ask_timeout: ASK_TIMEOUT,
+             limits: Limits::default(),
+diff --git a/crates/owly-airdrop/src/proto/sender.rs b/crates/owly-airdrop/src/proto/sender.rs
+index d9f58c1..5ee6112 100644
+--- a/crates/owly-airdrop/src/proto/sender.rs
++++ b/crates/owly-airdrop/src/proto/sender.rs
+@@ -81,7 +81,11 @@ impl Config {
+     pub fn new(computer_name: impl Into<String>, sender_id: impl Into<String>) -> Self {
+         Config {
+             computer_name: computer_name.into(),
+-            model_name: "Linux".into(),
++            model_name: std::env::var("OWLY_MODEL_NAME")
++                .ok()
++                .map(|s| s.trim().to_string())
++                .filter(|s| !s.is_empty())
++                .unwrap_or_else(|| "Linux".into()),
+             sender_id: sender_id.into(),
+             bundle_id: "com.apple.finder".into(),
+             ask_timeout: ASK_TIMEOUT,
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index cacc8e6..2ef0ab5 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -793,8 +793,7 @@ async fn run_receiver(
+         .ok_or_else(|| io::Error::other("no XDG_STATE_HOME or HOME"))?
+         .join("owly");
+     let identity = Identity::load_or_generate(&state)?;
+-    let mut config = Config::new(name.clone());
+-    config.model_name = "Linux".into();
++    let config = Config::new(name.clone());
+     let addr = SocketAddrV6::new(iface.addr, port, 0, iface.index);
+     let (receiver, mut events) = Receiver::bind(addr, &identity, Options::new(config, dir)).await?;
+     tokio::spawn(receiver.run());

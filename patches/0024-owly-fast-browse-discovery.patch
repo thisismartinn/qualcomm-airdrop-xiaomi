@@ -1,0 +1,267 @@
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index 583cd0f..79c8ced 100644
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -645,7 +645,7 @@ impl<A: Air, N: Netif> Driver<A, N> {
+ 
+ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+     let mut stats = tokio::time::interval(STATS_EVERY);
+-    let mut peers = tokio::time::interval(Duration::from_secs(1));
++    let mut peers = tokio::time::interval(Duration::from_millis(250));
+     let mut hop_iv = tokio::time::interval(HOP_TICK_EVERY);
+     let now = d.now();
+     d.handle(Input::Timer(now));
+diff --git a/crates/owly-cli/src/airdrop.rs b/crates/owly-cli/src/airdrop.rs
+index 2ef0ab5..15e3daa 100644
+--- a/crates/owly-cli/src/airdrop.rs
++++ b/crates/owly-cli/src/airdrop.rs
+@@ -163,35 +163,62 @@ pub async fn browse(bus: Option<&str>, args: BrowseArgs) -> Result<ExitCode, Str
+     async {
+         let (iface, name) = args.on.resolve()?;
+         let _advert = advertise(args.no_ble).await;
+-        let sender = Sender::new(sender::Config::new(name, random_service_id()?))?;
++        let sender = std::sync::Arc::new(Sender::new(sender::Config::new(
++            name,
++            random_service_id()?,
++        ))?);
+         let limit = Duration::from_secs(args.seconds);
+         let deadline = tokio::time::Instant::now() + limit;
++        let grace_ms = std::env::var("OWLY_BROWSE_GRACE_MS")
++            .ok()
++            .and_then(|v| v.trim().parse::<u64>().ok())
++            .filter(|&ms| ms > 0);
+         let lease = Lease::find(bus, &iface.name)
+             .await
+             .inspect_err(|e| eprintln!("not trying the radio's AWDL peers: {e}"))
+             .ok();
+         let seen = std::cell::RefCell::new(std::collections::HashSet::new());
++        let first_found = std::sync::Arc::new(tokio::sync::Notify::new());
++        let found_any = std::cell::Cell::new(false);
+         let show = |r: &Listed| {
+             if seen.borrow_mut().insert(r.addr) {
+                 println!("{:<14} {:?} ({})", r.instance, r.name, r.addr);
++                let _ = std::io::Write::flush(&mut std::io::stdout());
++                if !found_any.replace(true) {
++                    first_found.notify_waiters();
++                }
+             }
+         };
+         let by_peers = async {
+             if let Some(lease) = &lease {
+-                discover_peers(&iface, &sender, lease, deadline, |r| {
++                discover_peers(&iface, std::sync::Arc::clone(&sender), lease, deadline, |r| {
+                     show(&r);
+                     false
+                 })
+                 .await;
+             }
+         };
+-        let (by_mdns, ()) = tokio::join!(
+-            browse_receivers(&iface, &sender, limit, |r| {
+-                show(r);
+-                false
+-            }),
+-            by_peers
+-        );
++        let run_both = async {
++            tokio::join!(
++                browse_receivers(&iface, &sender, limit, |r| {
++                    show(r);
++                    false
++                }),
++                by_peers
++            )
++        };
++        let by_mdns = if let Some(ms) = grace_ms {
++            let grace = async {
++                first_found.notified().await;
++                tokio::time::sleep(Duration::from_millis(ms)).await;
++            };
++            tokio::select! {
++                (mdns_res, ()) = run_both => mdns_res,
++                () = grace => Ok(()),
++            }
++        } else {
++            run_both.await.0
++        };
+         // Without a lease, mDNS was the only way to find anyone.
+         match by_mdns {
+             Err(e) if lease.is_none() => return Err(e),
+@@ -235,7 +262,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+     let mut sender_cfg = sender::Config::new(name, stable_service_id(&iface.name)?);
+     // OWLY_SEND_ICON=<file>: a small image sent as the transfer's `FileIcon` (receiver-side thumbnail).
+     sender_cfg.file_icon = load_send_icon();
+-    let sender = Sender::new(sender_cfg)?;
++    let sender = std::sync::Arc::new(Sender::new(sender_cfg)?);
+     let target = match mac {
+         Some(mac) => {
+             let peer_ip = parse_mac(&mac)?.link_local();
+@@ -261,7 +288,7 @@ async fn send_inner(bus: Option<&str>, args: SendArgs) -> io::Result<ExitCode> {
+             }
+             find_receiver(
+                 &iface,
+-                &sender,
++                std::sync::Arc::clone(&sender),
+                 lease.as_ref(),
+                 to.as_deref(),
+                 Duration::from_secs(seconds),
+@@ -576,7 +603,7 @@ async fn knock_ports(
+ /// the deadline. Whichever finds it first wins.
+ async fn find_receiver(
+     iface: &Interface,
+-    sender: &Sender,
++    sender: std::sync::Arc<Sender>,
+     lease: Option<&Lease>,
+     to: Option<&str>,
+     limit: Duration,
+@@ -585,7 +612,7 @@ async fn find_receiver(
+     let by_mdns = async {
+         let mut chosen = None;
+         let mut others = BTreeSet::new();
+-        browse_receivers(iface, sender, limit, |r| {
++        browse_receivers(iface, &sender, limit, |r| {
+             let wanted = to.is_none_or(|t| same_name(t, &r.name) || t == r.instance);
+             if wanted {
+                 chosen = Some(r.clone());
+@@ -600,7 +627,7 @@ async fn find_receiver(
+     let Some(lease) = lease else {
+         return by_mdns.await;
+     };
+-    let by_peers = knock_peers(iface, sender, lease, to, deadline);
++    let by_peers = knock_peers(iface, std::sync::Arc::clone(&sender), lease, to, deadline);
+     tokio::pin!(by_mdns, by_peers);
+     let (mut mdns_done, mut peers_failed) = (false, None);
+     loop {
+@@ -632,7 +659,7 @@ async fn find_receiver(
+ /// and go, and an iPhone changes its AWDL address.
+ async fn knock_peers(
+     iface: &Interface,
+-    sender: &Sender,
++    sender: std::sync::Arc<Sender>,
+     lease: &Lease,
+     to: Option<&str>,
+     deadline: tokio::time::Instant,
+@@ -651,51 +678,95 @@ async fn knock_peers(
+     found.ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, no_peer(to, &others)))
+ }
+ 
+-/// `/Discover` at each of the lease's AWDL peers until `deadline`, handing
+-/// each one that answers to `on_listed` once, until it says to stop.
++/// `/Discover` at each of the lease's AWDL peers concurrently until `deadline`,
++/// handing each one that answers to `on_listed` once, until it says to stop.
+ async fn discover_peers(
+     iface: &Interface,
+-    sender: &Sender,
++    sender: std::sync::Arc<Sender>,
+     lease: &Lease,
+     deadline: tokio::time::Instant,
+     mut on_listed: impl FnMut(Listed) -> bool,
+ ) {
+     let mut tried = std::collections::HashSet::new();
+     let mut answered = std::collections::HashSet::new();
+-    while tokio::time::Instant::now() < deadline {
++    let mut in_flight = std::collections::HashSet::new();
++    let mut tasks: tokio::task::JoinSet<(owly_awdl::MacAddr, Option<Listed>)> =
++        tokio::task::JoinSet::new();
++    let mut poll = tokio::time::interval(Duration::from_millis(200));
++    let scope_id = iface.index;
++
++    loop {
++        let now = tokio::time::Instant::now();
++        if now >= deadline {
++            tasks.abort_all();
++            return;
++        }
+         for mac in lease.peers().await {
+-            if answered.contains(&mac) {
++            if answered.contains(&mac) || !in_flight.insert(mac) {
+                 continue;
+             }
+             if tried.insert(mac) {
+                 eprintln!("trying AWDL peer {mac}");
+             }
+-            for port in AIRDROP_PORTS {
+-                let addr = SocketAddrV6::new(mac.link_local(), port, 0, iface.index);
+-                // A peer that refuses fails at once; one that's silent mustn't
+-                // hold up the others for long.
+-                let wait = deadline
+-                    .saturating_duration_since(tokio::time::Instant::now())
+-                    .min(Duration::from_secs(3));
+-                let Ok(Ok(Some(receiver))) = tokio::time::timeout(wait, sender.discover(addr)).await
+-                else {
+-                    continue;
+-                };
+-                answered.insert(mac);
+-                let listed = Listed {
+-                    instance: mac.to_string(),
+-                    name: receiver.computer_name,
+-                    addr,
+-                    // UP-1b: no TXT to say, and Apple receivers take DVZip.
+-                    flags: RECEIVER_FLAGS | SUPPORTS_DVZIP,
+-                };
+-                if on_listed(listed) {
+-                    return;
++            let wait = deadline
++                .saturating_duration_since(now)
++                .min(Duration::from_millis(1500));
++            let s = std::sync::Arc::clone(&sender);
++            tasks.spawn(async move {
++                let addrs = AIRDROP_PORTS.map(|port| SocketAddrV6::new(mac.link_local(), port, 0, scope_id));
++                let f0 = tokio::time::timeout(wait, s.discover(addrs[0]));
++                let f1 = tokio::time::timeout(wait, s.discover(addrs[1]));
++                tokio::pin!(f0, f1);
++                let mut d0 = false;
++                let mut d1 = false;
++                while !d0 || !d1 {
++                    tokio::select! {
++                        biased;
++                        r = &mut f0, if !d0 => {
++                            d0 = true;
++                            if let Ok(Ok(Some(receiver))) = r {
++                                return (mac, Some(Listed {
++                                    instance: mac.to_string(),
++                                    name: receiver.computer_name,
++                                    addr: addrs[0],
++                                    flags: RECEIVER_FLAGS | SUPPORTS_DVZIP,
++                                }));
++                            }
++                        }
++                        r = &mut f1, if !d1 => {
++                            d1 = true;
++                            if let Ok(Ok(Some(receiver))) = r {
++                                return (mac, Some(Listed {
++                                    instance: mac.to_string(),
++                                    name: receiver.computer_name,
++                                    addr: addrs[1],
++                                    flags: RECEIVER_FLAGS | SUPPORTS_DVZIP,
++                                }));
++                            }
++                        }
++                    }
++                }
++                (mac, None)
++            });
++        }
++        tokio::select! {
++            () = tokio::time::sleep_until(deadline) => {
++                tasks.abort_all();
++                return;
++            }
++            Some(res) = tasks.join_next(), if !tasks.is_empty() => {
++                if let Ok((mac, found)) = res {
++                    in_flight.remove(&mac);
++                    if let Some(listed) = found {
++                        if answered.insert(mac) && on_listed(listed) {
++                            tasks.abort_all();
++                            return;
++                        }
++                    }
+                 }
+-                break;
+             }
++            _ = poll.tick() => {}
+         }
+-        tokio::time::sleep(Duration::from_millis(500)).await;
+     }
+ }
+ 

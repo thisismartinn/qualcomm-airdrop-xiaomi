@@ -154,9 +154,9 @@ elif [ "$FW_PROFILE" = "op15" ]; then
   fi
 fi
 
-# Hardware-verified +58.8% RX winner (30.59 MB/s vs 19.26 MB/s, 0 malformed):
-# dp_rx_buffer_size=4096 fits 3895 B Mac A-MSDUs in a single RX buffer.
-# Enabled by default inside the boot-loop guard; opt-out via: touch $CFG_DIR/rx_buf_stock.
+# Hardware-verified +58.8% RX winner (dp_rx_buffer_size=4096 fits 3895 B Mac A-MSDUs in a
+# single RX buffer). Enabled by default inside the boot-loop guard; opt-out via:
+#   touch $CFG_DIR/rx_buf_stock
 if [ ! -f "$CFG_DIR/rx_buf_stock" ]; then
   INI_DST="/vendor/firmware/wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini"
   INI_GEN="$CFG_DIR/WCNSS_qcom_cfg.ini"
@@ -164,7 +164,7 @@ if [ ! -f "$CFG_DIR/rx_buf_stock" ]; then
     _added=0
     while IFS= read -r _line || [ -n "$_line" ]; do
       case "$_line" in
-        dp_rx_buffer_size=*) continue ;;
+        dp_rx_buffer_size=*|dp_rx_buffer_size\ =*) continue ;;
         END) [ "$_added" = 1 ] || { echo 'dp_rx_buffer_size=4096'; _added=1; } ;;
       esac
       printf '%s\n' "$_line"
@@ -175,7 +175,7 @@ if [ ! -f "$CFG_DIR/rx_buf_stock" ]; then
       chmod 0644 "$INI_GEN" 2>/dev/null || true
       chcon --reference="$INI_DST" "$INI_GEN" 2>/dev/null || true
       if mount --bind "$INI_GEN" "$INI_DST" 2>/dev/null; then
-        fw_log "bind-mounted WCNSS_qcom_cfg.ini with dp_rx_buffer_size=4096"
+        fw_log "bind-mounted WCNSS_qcom_cfg.ini (dp_rx_buffer_size=4096)"
       else
         fw_log "WARN: WCNSS_qcom_cfg.ini bind mount failed; keeping stock INI"
       fi

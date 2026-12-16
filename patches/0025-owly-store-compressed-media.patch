@@ -1,0 +1,40 @@
+diff --git a/crates/owly-airdrop/src/driver/sender.rs b/crates/owly-airdrop/src/driver/sender.rs
+index 1fb677f..101b39d 100644
+--- a/crates/owly-airdrop/src/driver/sender.rs
++++ b/crates/owly-airdrop/src/driver/sender.rs
+@@ -289,10 +289,11 @@ pub fn prepare(paths: &[PathBuf], compressor: Compressor) -> io::Result<(Offer,
+     }
+ 
+     let mut spool = tempfile::tempfile()?;
+-    let compression = if std::env::var_os("OWLY_UPLOAD_STORE").is_some_and(|v| v == "1") {
+-        Compression::none()
+-    } else {
+-        Compression::fast()
++    let compression = match std::env::var("OWLY_UPLOAD_STORE").ok().as_deref() {
++        Some("1") => Compression::none(),
++        Some("0") => Compression::fast(),
++        _ if paths.iter().all(|path| is_precompressed_media(path)) => Compression::none(),
++        _ => Compression::fast(),
+     };
+     let mut writer = ArchiveWriter {
+         encoder: Encoder::new(compressor, compression),
+@@ -332,6 +333,19 @@ pub fn prepare(paths: &[PathBuf], compressor: Compressor) -> io::Result<(Offer,
+     Ok((Offer::Files(files), spool, len))
+ }
+ 
++fn is_precompressed_media(path: &Path) -> bool {
++    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
++        return false;
++    };
++    matches!(
++        ext.to_ascii_lowercase().as_str(),
++        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "heic" | "heif" | "jpg" | "jpeg"
++            | "png" | "webp" | "gif" | "avif" | "zip" | "gz" | "tgz" | "bz2" | "xz" | "zst"
++            | "7z" | "rar" | "apk" | "ipa" | "pdf" | "aac" | "m4a" | "mp3" | "ogg" | "opus"
++            | "flac"
++    )
++}
++
+ fn invalid(message: String) -> io::Error {
+     io::Error::new(io::ErrorKind::InvalidInput, message)
+ }

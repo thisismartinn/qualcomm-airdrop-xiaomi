@@ -167,4 +167,21 @@ Validated on `nezha` (`OS4.0.9.0.XPACNXM`, `fw_active=s26u`, zero manual knob fi
   - **Decision:** Keep `wonder_allow_mcc` **opt-in** (default off) when promoting to `nezha-wonder-perf`; evaluate `enable_sbs=1` INI A/B or Stage 2 TSF channel-hopping (`WT_CMD_SCHEDULE`, `wmi_service 496`) next on `nezha-wonder-exp` before making 5 GHz MCC default.
 - **Reboot Fix:** Hardened `airdropd`, `service.sh`, and `airdropctl` (`read_pid`) to verify `/proc/<pid>/cmdline` and clean stale runtime PID files on boot so a recycled PID cannot silently block `airdropd` startup.
 
+---
 
+## 9. Phase 3B INI A/B (`7dc88b3`) & Stage 2 TSF Channel Hopping (`0008` + `0022`)
+
+- **SBS / MCC-Adaptive INI A/B (`7dc88b3` on `nezha` `5180 MHz` + `5745 MHz`):**
+  - `enable_sbs=1`: WCN7851 FW/BDF reports `hw_mode_id 5, supported_modes_bitmap 0x0` — **no 5G-Low + 5G-High SBS mode** is available in hardware/BDF, and enabling it degraded AWDL MCC stability.
+  - `gEnableMCCAdaptiveScheduler=1`: boosted 5 GHz MCC TX median from `4.44` → **`26.90 MB/s`** (`2.67, 26.90, 27.37 MB/s`, `97/97` 0% `wlan0` loss, `0` SSR), but Run 1 still stalled (`2.67 MB/s`) because autonomous MCC drifts out of phase with AWDL Ch 149 windows.
+  - Reboot PID fix (`d5af60a`) verified cleanly across both reboots (`daemon_running: true` immediately on boot).
+- **Stage 2 Implementation & Hardware Validation (`8053411`, `2026-12-16` on `nezha` `5180 MHz` + `5745 MHz`):**
+  - **Kernel [`0008-qcacld-3.0-nezha-wonder-ch-hopping.patch`](patches/nezha/wonder/0008-qcacld-3.0-nezha-wonder-ch-hopping.patch):** observes `WMI_SERVICE_AVAILABLE` word 7 (`WONDER_CAPS: word7=0x24010000 svc496(ch_hop)=1 svc506(ra_ampdu)=1`), exposes `wonder_tsf` (`WT_CMD_TSF` `0x31005` / `WT_EVENT_TSF` `0x31002`), and `wonder_schedule` (`WT_CMD_SCHEDULE` `0x5042`, 222/222 `last_rc=0`, **0 FW asserts / 0 SSR**).
+  - **5 GHz MCC TX (`64 MiB ×3`):** **`11.00, 36.10, 37.18 MB/s`** (**`28.09` mean / `36.10` median / `37.18` peak**) — **2.6× mean / 8.1× median** vs Stage 1 MCC (`10.98 / 4.44 MB/s`), cold Run-1 stall eliminated.
+  - **5 GHz MCC RX (`64 MiB ×3`):** **`17.95, 19.69, 42.80 MB/s`** (**`42.80` payload / `45.57` wire peak** — new all-time RX record on `nezha`, `0 rx_malformed`, `0 SSR`).
+  - **Idle `awdl0` `ping6`:** `5/5` (0% loss, `33.6–118.2 ms` vs `428 ms` in Stage 1); 2.4 GHz DBS control stayed `hop_sta=off` (`0` schedules); teardown recovered `wlan0` to `6.16 ms` (`5/5` 0% loss).
+  - **Everyday Coexistence Tuning & Hardware Validation (`830ca7c`, `2026-12-16` — ALL PASS, zero manual knobs):**
+    - Tuned active transfer & periodic discovery masks to symmetric **`0x7f7f`** (`14/16` AWDL = 87.5%, slots 7 & 15 reserved for `wlan0` every `524 ms`; override via `$CFG_DIR/wonder_hop_tx_mask`), widened idle discovery `6 s → 15 s`, and promoted 5 GHz MCC + TSF hopping to **default-on for `fw_active == s26u`**.
+    - **Verified `5180 MHz` + `5745 MHz` (`64 MiB ×3`):** TX **`30.77` avg / `42.05` peak MB/s** (`50/50` 0% `wlan0` loss, `508.5 ms` max RTT — **4.4× lower** than `0xffff`), RX **`32.15` avg / `39.48` peak payload MB/s** (`478.6 ms` max RTT — **5.0× lower**), idle `wlan0` `20/20` (0%, `440.1 ms` max — **2.8× lower**), **0 FW asserts / 0 SSR**.
+    - Fast outbound discovery (`0024`: `250 ms` `peers.txt`, parallel `/Discover`, `OWLY_BROWSE_GRACE_MS=700`), fast inbound BLE (`569 ms` `early=true` Stage-2 + screen-off pause + HyperOS `ACTION_SCREEN_ON` unlock re-check), `OWLY_MODEL_NAME` (`0023` = `Xiaomi 17 Ultra by Leica`), and Xiaomi 17 Ultra circular hero badge.
+    - **Busy-room 7-slot `wonder_peer` overflow & 300 MB video fix:** `airdropd` now skips background `wonder_peer` sync during ephemeral sends (`ephemeral_radio`/`send.active`), ranks `peers.jsonl` by strongest RSSI (`>= -72 dBm`), and caps background sync at 4/7 slots (reserving 3 firmware slots for outgoing sends); `0025-owly-store-compressed-media.patch` automatically uses `Compression::none()` for pre-compressed media (`.mp4/.mov/.heic/.jpg/...`) to eliminate deflate CPU overhead on both sender and iPhone receiver.

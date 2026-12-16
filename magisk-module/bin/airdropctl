@@ -45,6 +45,10 @@ OWLY_BIN="${OWLY_BIN:-$MODDIR/bin/owly}"
 # Defaults
 DEVICE_NAME="$(getprop ro.product.model 2>/dev/null)"
 [ -n "$DEVICE_NAME" ] || DEVICE_NAME="Android"
+DEVICE_MODEL="$(getprop ro.product.marketname 2>/dev/null)"
+[ -n "$DEVICE_MODEL" ] || DEVICE_MODEL="$(getprop ro.product.vendor.marketname 2>/dev/null)"
+[ -n "$DEVICE_MODEL" ] || DEVICE_MODEL="$DEVICE_NAME"
+export OWLY_MODEL_NAME="$DEVICE_MODEL"
 DOWNLOAD_DIR="/sdcard/Download/AirDrop"
 # Photos and videos land here instead, so the Gallery shows them.
 MEDIA_DIR="/sdcard/DCIM/AirDrop"
@@ -507,6 +511,7 @@ radio_up() {
   if is_wonder_driver; then
     _mon_iface="wondertap0"
     if ! is_awdl_enabled; then
+      _fw_prof="$(fw_profile)"
       _same_80m=0
       _allow_mcc=0
       _want_mcc=0
@@ -518,13 +523,24 @@ radio_up() {
         elif [ "$AWDL_FREQ" -ge 5170 ] && [ "$AWDL_FREQ" -le 5250 ] && [ "$_wlan_freq" -ge 5170 ] && [ "$_wlan_freq" -le 5250 ]; then
           _same_80m=1
         fi
-        [ -f "$CFG_DIR/wonder_allow_mcc" ] && [ "$(tr -cd '0-9' < "$CFG_DIR/wonder_allow_mcc" 2>/dev/null | head -c 1)" = "1" ] && _allow_mcc=1
+        # On S26U Wonder Gen-2 FW with TSF channel-hopping support (0008), 5 GHz MCC is
+        # hardware-verified safe (0 SSR) and enabled by default; opt-out via:
+        #   echo 0 > $CFG_DIR/wonder_allow_mcc
+        if [ "$_fw_prof" = "s26u" ] && [ ! -f "$CFG_DIR/wonder_hop_off" ] && [ -r "$PARAMS/wonder_tsf" ] && [ -w "$PARAMS/wonder_schedule" ]; then
+          _allow_mcc=1
+        fi
+        if [ -f "$CFG_DIR/wonder_allow_mcc" ]; then
+          case "$(tr -cd '0-9a-zA-Z' < "$CFG_DIR/wonder_allow_mcc" 2>/dev/null | tr 'A-Z' 'a-z')" in
+            1|y|yes|on|true)  _allow_mcc=1 ;;
+            0|n|no|off|false) _allow_mcc=0 ;;
+          esac
+        fi
         if [ "$_same_80m" = "1" ]; then
           _want_mcc=1
           wifi_log "5 GHz SCC: wlan0 ($_wlan_freq MHz) shares 80 MHz block with AWDL ($AWDL_FREQ MHz); keeping Wi-Fi on"
         elif [ "$_allow_mcc" = "1" ]; then
           _want_mcc=1
-          wifi_log "5 GHz MCC opt-in (wonder_allow_mcc=1): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
+          wifi_log "5 GHz MCC (fw=${_fw_prof:-unknown}, TSF hopping): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
         elif [ "$WIFI_OFF_MODE" = "auto" ]; then
           if ! wifi_try_roam_2g; then
             wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
@@ -536,7 +552,6 @@ radio_up() {
       fi
       _cc="$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n1)"
       [ -n "$_cc" ] || _cc="US"
-      _fw_prof="$(fw_profile)"
       _want_bw=20
       _want_phy=0
       _want_mcs=0
@@ -722,8 +737,22 @@ radio_up() {
     [ -f "$CFG_DIR/burst_pause_us" ]   && _owly_bpause="$(tr -cd '0-9' < "$CFG_DIR/burst_pause_us" 2>/dev/null | head -c 5)"
     [ -f "$CFG_DIR/tap_batch" ]        && _owly_tbatch="$(tr -cd '0-9' < "$CFG_DIR/tap_batch" 2>/dev/null | head -c 3)"
     [ -f "$CFG_DIR/unicast_guard_us" ] && _owly_guard="$(tr -cd '0-9' < "$CFG_DIR/unicast_guard_us" 2>/dev/null | head -c 5)"
+    # Phase 3B Stage 2: TSF-synced Wonder channel hopping when wlan0 stays on a conflicting 5 GHz channel.
+    _owly_hop_sta=""
+    _owly_hop_tx_mask=""
+    if is_wonder_driver && [ ! -f "$CFG_DIR/wonder_hop_off" ] && [ -r "$PARAMS/wonder_tsf" ] && [ -w "$PARAMS/wonder_schedule" ]; then
+      _cur_wf="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+      if [ -n "$_cur_wf" ] && [ "$_cur_wf" -ge 4900 ] 2>/dev/null && [ "$AWDL_FREQ" -ge 5000 ] 2>/dev/null; then
+        if [ "$_cur_wf" -lt 5735 ] || [ "$_cur_wf" -gt 5815 ]; then
+          _owly_hop_sta="$_cur_wf"
+        fi
+      fi
+      if [ -f "$CFG_DIR/wonder_hop_tx_mask" ]; then
+        _owly_hop_tx_mask="$(tr -cd '0-9a-fA-FxX' < "$CFG_DIR/wonder_hop_tx_mask" 2>/dev/null | head -c 6)"
+      fi
+    fi
     # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
-    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us"
+    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us hop_sta=${_owly_hop_sta:-off} hop_tx=${_owly_hop_tx_mask:-0x7f7f} model=${OWLY_MODEL_NAME:-def}"
     # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
     # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
     _presence=share
@@ -733,6 +762,7 @@ radio_up() {
     # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
     RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" OWLY_AMSDU_MAX="${_owly_amsdu_max:-0}" \
       OWLY_UNICAST_QUEUE="${_owly_uq}" OWLY_BURST="${_owly_burst}" OWLY_BURST_PAUSE_US="${_owly_bpause}" OWLY_TAP_BATCH="${_owly_tbatch}" OWLY_UNICAST_GUARD_US="${_owly_guard}" \
+      OWLY_WONDER_HOP_STA_FREQ="${_owly_hop_sta}" OWLY_WONDER_HOP_TX_MASK="${_owly_hop_tx_mask}" \
       HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --presence "$_presence" \
@@ -1133,20 +1163,24 @@ cmd_browse() {
       echo "$err_msg" >&2
       return 1
     }
-    sleep 1
+    awdl_wait_ll_addr
+    sleep 0.2 2>/dev/null || true
   fi
 
   out_file="$RUN_DIR/browse.out.$$"
-  HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+  # Return ~700 ms after the first Apple receiver answers (gives multiple nearby Apple devices
+  # time to show up together) instead of blocking for the entire --seconds budget.
+  _grace_ms="${OWLY_BROWSE_GRACE_MS:-700}"
+  OWLY_BROWSE_GRACE_MS="$_grace_ms" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
     "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$secs" \
     > "$out_file" 2>&1 || true
   # An empty result is often just a missed AWDL availability window: scan again, longer, once.
-  # Skip the automatic rescan for short progressive probes (secs <= 3), where the caller
-  # (e.g. ShareActivity 2s -> 4s -> 6s) already drives the next round itself.
-  if [ "$secs" -gt 3 ] 2>/dev/null && ! grep -qE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null; then
-    wifi_log "browse: nothing found in ${secs}s, rescanning for $((secs + 6))s"
-    HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
-      "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$((secs + 6))" \
+  # Skip the automatic rescan for short progressive probes (secs <= 4), where the caller
+  # (e.g. ShareActivity) already drives the next round itself.
+  if [ "$secs" -gt 4 ] 2>/dev/null && ! grep -qE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null; then
+    wifi_log "browse: nothing found in ${secs}s, rescanning for $((secs + 5))s"
+    OWLY_BROWSE_GRACE_MS="$_grace_ms" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
+      "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$((secs + 5))" \
       > "$out_file" 2>&1 || true
   fi
   wifi_log "browse: $(grep -cE '[0-9a-f]{2}(:[0-9a-f]{2}){5}|fe80::' "$out_file" 2>/dev/null || echo 0) device line(s)"
