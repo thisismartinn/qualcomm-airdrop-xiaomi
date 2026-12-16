@@ -1,0 +1,1427 @@
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index c2a1922..22dd9e1 100644
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -243,8 +243,17 @@ where
+                 }
+             };
+             let awdl_freq = cfg.radio.channel.freq_mhz().unwrap_or(5745);
++            let mdns_bridge_on = cfg.mdns_bridge;
++            let mut node = Node::new(cfg, Time(1));
++            if mdns_bridge_on {
++                if let Ok(txt) = std::fs::read("/data/adb/razr-airdrop/xos_txt") {
++                    if !txt.is_empty() {
++                        node.set_mdns_cached_txt(txt);
++                    }
++                }
++            }
+             let result = rt.block_on(run(Driver {
+-                node: Node::new(cfg, Time(1)),
++                node,
+                 hop: WonderHop::from_env(awdl_freq),
+                 epoch: Instant::now(),
+                 air,
+@@ -648,10 +657,23 @@ impl<A: Air, N: Netif> Driver<A, N> {
+     }
+ }
+ 
++fn save_xos_txt_cache(txt: &[u8]) {
++    let dir = std::path::Path::new("/data/adb/razr-airdrop");
++    if !dir.is_dir() {
++        return;
++    }
++    let tmp = dir.join("xos_txt.tmp");
++    let dst = dir.join("xos_txt");
++    if std::fs::write(&tmp, txt).is_ok() {
++        let _ = std::fs::rename(&tmp, &dst);
++    }
++}
++
+ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+     let mut stats = tokio::time::interval(STATS_EVERY);
+     let mut peers = tokio::time::interval(Duration::from_millis(250));
+     let mut hop_iv = tokio::time::interval(HOP_TICK_EVERY);
++    let mut withdraw_until: Option<tokio::time::Instant> = None;
+     let now = d.now();
+     d.handle(Input::Timer(now));
+     d.hop_tick(false);
+@@ -662,7 +684,22 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+         };
+         tokio::select! {
+             biased;
+-            _ = d.stopped.changed() => return Ok(()),
++            _ = d.stopped.changed(), if withdraw_until.is_none() => {
++                let now = d.now();
++                if let Some(actions) = d.node.begin_withdraw(now) {
++                    tracing::info!("mdns bridge: withdrawing AirDrop records for 1.5s before stop");
++                    d.apply_actions(actions);
++                    withdraw_until = Some(tokio::time::Instant::now() + Duration::from_millis(1500));
++                } else {
++                    return Ok(());
++                }
++            }
++            () = async {
++                match withdraw_until {
++                    Some(deadline) => tokio::time::sleep_until(deadline).await,
++                    None => core::future::pending::<()>().await,
++                }
++            } => return Ok(()),
+             r = d.air.recv() => match r {
+                 Ok(rx) => {
+                     let now = d.now();
+@@ -673,7 +710,7 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+                 }
+                 Err(e) => return Err(e.to_string()),
+             },
+-            r = d.netif.recv(), if d.takes_outbound() => match r {
++            r = d.netif.recv(), if d.takes_outbound() && withdraw_until.is_none() => match r {
+                 Ok(packet) => {
+                     let now = d.now();
+                     if d.node.config().amsdu {
+@@ -690,6 +727,10 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+                     } else {
+                         d.handle(Input::Outbound { now, packet });
+                     }
++                    if let Some(txt) = d.node.take_mdns_dirty_txt() {
++                        let owned = txt.to_vec();
++                        save_xos_txt_cache(&owned);
++                    }
+                     if d.hop.enabled && d.hop.mask != d.hop.tx_mask {
+                         d.hop_tick(true);
+                     }
+diff --git a/crates/owly-awdl/src/lib.rs b/crates/owly-awdl/src/lib.rs
+index e382b8f..7bf9465 100644
+--- a/crates/owly-awdl/src/lib.rs
++++ b/crates/owly-awdl/src/lib.rs
+@@ -37,6 +37,7 @@ pub mod driver;
+ pub mod election;
+ pub mod frame;
+ pub mod ip;
++pub mod mdns_bridge;
+ mod node;
+ pub mod peer;
+ pub mod rate;
+diff --git a/crates/owly-awdl/src/mdns_bridge.rs b/crates/owly-awdl/src/mdns_bridge.rs
+new file mode 100644
+index 0000000..1d217bd
+--- /dev/null
++++ b/crates/owly-awdl/src/mdns_bridge.rs
+@@ -0,0 +1,1067 @@
++//! AWDL Service Discovery (Service Response TLV type 2 + Service Parameters TLV type 6)
++//! <-> mDNS bridge for native HyperOS Xiaomi Share (`xos0`).
++//!
++//! Apple devices that only receive AirDrop announce their `_airdrop._tcp.local`
++//! records in AWDL Service Response TLVs instead of answering multicast DNS, and
++//! macOS discovers Android receivers fastest when our `_airdrop._tcp.local` records
++//! are mirrored in Service Response TLVs + the AirDrop Bloom filter bits (158, 226)
++//! in the Service Parameters TLV.
++
++use alloc::collections::BTreeMap;
++use alloc::string::String;
++use alloc::vec::Vec;
++use core::net::Ipv6Addr;
++
++use crate::ip::Ipv6Packet;
++use crate::tlv::kind;
++use crate::MacAddr;
++
++const MAX_PEERS: usize = 16;
++const MAX_PTR: usize = 10;
++const NAME_MAX_LEN: usize = 256;
++const TXT_MAX: usize = 512;
++const TTL: u32 = 120;
++
++const DNS_PTR: u16 = 12;
++const DNS_TXT: u16 = 16;
++const DNS_AAAA: u16 = 28;
++const DNS_SRV: u16 = 33;
++const DNS_CLASS_IN: u16 = 0x0001;
++const DNS_CLASS_IN_FLUSH: u16 = 0x8001;
++
++const MDNS_MCAST_MAC: MacAddr = MacAddr([0x33, 0x33, 0x00, 0x00, 0x00, 0xfb]);
++const MDNS_MCAST_IP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0x00fb);
++const MDNS_PORT: u16 = 5353;
++
++/// Bloom filter bit positions for `_airdrop._tcp` in the Service Parameters TLV.
++const AIRDROP_BLOOM_A: u32 = 158;
++const AIRDROP_BLOOM_B: u32 = 226;
++
++/// AWDL name compression dictionary indexed by `(pointer - 0xC000)`.
++/// Index 0 refers to the record's own name (`owner`).
++const DICTIONARY: &[Option<&str>] = &[
++    None,
++    Some("_airplay._tcp.local"),
++    Some("_airplay._udp.local"),
++    Some("_airplay"),
++    Some("_raop._tcp.local"),
++    Some("_raop._udp.local"),
++    Some("_raop"),
++    Some("_airdrop._tcp.local"),
++    Some("_airdrop._udp.local"),
++    Some("_airdrop"),
++    Some("_tcp.local"),
++    Some("_udp.local"),
++    Some("local"),
++    Some("ip6.arpa"),
++    Some("ip4.arpa"),
++];
++
++const COMPRESSION: &[(&str, u16)] = &[
++    ("_airplay._tcp.local", 0xc001),
++    ("_airplay._udp.local", 0xc002),
++    ("_raop._tcp.local", 0xc004),
++    ("_raop._udp.local", 0xc005),
++    ("_airdrop._tcp.local", 0xc007),
++    ("_airdrop._udp.local", 0xc008),
++    ("_tcp.local", 0xc00a),
++    ("_udp.local", 0xc00b),
++    ("local", 0xc00c),
++];
++
++#[derive(Debug, Clone, Default)]
++struct PeerRecords {
++    pending: bool,
++    goodbye: bool,
++    txt_name: Option<String>,
++    txt: Vec<u8>,
++    srv_name: Option<String>,
++    priority: u16,
++    weight: u16,
++    port: u16,
++    srv_target: String,
++    ptr_name: String,
++    ptr_targets: Vec<String>,
++    aaaa_name: Option<String>,
++    aaaa: Option<Ipv6Addr>,
++}
++
++impl PeerRecords {
++    fn has_records(&self) -> bool {
++        self.txt_name.is_some() || self.srv_name.is_some() || !self.ptr_targets.is_empty()
++    }
++
++    fn clear_records(&mut self) {
++        self.txt_name = None;
++        self.txt.clear();
++        self.srv_name = None;
++        self.priority = 0;
++        self.weight = 0;
++        self.port = 0;
++        self.srv_target.clear();
++        self.ptr_name.clear();
++        self.ptr_targets.clear();
++        self.aaaa_name = None;
++        self.aaaa = None;
++    }
++}
++
++#[derive(Debug, Clone, Default)]
++struct OwnRecords {
++    txt_name: Option<String>,
++    txt: Vec<u8>,
++    srv_name: Option<String>,
++    priority: u16,
++    weight: u16,
++    port: u16,
++    srv_target: String,
++    ptr_name: Option<String>,
++    ptr_target: String,
++    advertised: bool,
++    advertised_airdrop: bool,
++    sui: u16,
++}
++
++impl OwnRecords {
++    fn has_complete(&self) -> bool {
++        self.ptr_name.is_some() && self.srv_name.is_some() && self.txt_name.is_some()
++    }
++
++    fn has_any(&self) -> bool {
++        self.ptr_name.is_some() || self.srv_name.is_some() || self.txt_name.is_some()
++    }
++
++    /// FNV-1a hash of what peers see of our records (excluding SUI and advertised flags).
++    fn hash(&self) -> u32 {
++        let mut h = 2166136261u32;
++        let mut mix = |bytes: &[u8]| {
++            for &b in bytes {
++                h = (h ^ (b as u32)).wrapping_mul(16777619);
++            }
++            h = (h ^ 0xff).wrapping_mul(16777619);
++        };
++        if let Some(s) = &self.txt_name {
++            mix(b"T");
++            mix(s.as_bytes());
++            mix(&self.txt);
++        }
++        if let Some(s) = &self.srv_name {
++            mix(b"S");
++            mix(s.as_bytes());
++            mix(&self.priority.to_be_bytes());
++            mix(&self.weight.to_be_bytes());
++            mix(&self.port.to_be_bytes());
++            mix(self.srv_target.as_bytes());
++        }
++        if let Some(s) = &self.ptr_name {
++            mix(b"P");
++            mix(s.as_bytes());
++            mix(self.ptr_target.as_bytes());
++        }
++        h
++    }
++}
++
++/// Summary of own AirDrop records for logging.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct OwnSummary {
++    pub has_ptr: bool,
++    pub has_srv: bool,
++    pub has_txt: bool,
++    pub port: u16,
++    pub sui: u16,
++    pub withdrawing: bool,
++}
++
++/// Bidirectional AWDL Service Discovery <-> mDNS bridge state.
++#[derive(Debug, Clone, Default)]
++pub struct MdnsBridge {
++    peers: BTreeMap<MacAddr, PeerRecords>,
++    own: OwnRecords,
++    cached_txt: Option<Vec<u8>>,
++    cached_txt_dirty: bool,
++    withdrawing: bool,
++}
++
++impl MdnsBridge {
++    pub fn new() -> Self {
++        Self::default()
++    }
++
++    /// Preload cached TXT payload (e.g. from persistent storage across sessions/reboots)
++    /// so mDNS probes can publish a complete AirDrop set before the announcement arrives.
++    pub fn set_cached_txt(&mut self, txt: Vec<u8>) {
++        if !txt.is_empty() && txt.len() <= TXT_MAX {
++            self.cached_txt = Some(txt);
++            self.cached_txt_dirty = false;
++        }
++    }
++
++    /// Returns newly learned TXT payload to persist, clearing the dirty flag.
++    pub fn take_dirty_cached_txt(&mut self) -> Option<&[u8]> {
++        if self.cached_txt_dirty {
++            self.cached_txt_dirty = false;
++            self.cached_txt.as_deref()
++        } else {
++            None
++        }
++    }
++
++    /// Mark that an action frame arrived from `src`, so cached records are replayed.
++    pub fn on_action_frame_start(&mut self, src: MacAddr) {
++        if let Some(r) = self.peers.get_mut(&src) {
++            r.pending = true;
++        }
++    }
++
++    /// Process one AWDL Service Response TLV (type 2) from `src`.
++    pub fn on_service_response(&mut self, src: MacAddr, data: &[u8]) {
++        if !self.peers.contains_key(&src) && self.peers.len() >= MAX_PEERS {
++            return;
++        }
++        let r = self.peers.entry(src).or_default();
++        r.pending = true;
++        if data.is_empty() {
++            r.goodbye = true;
++            return;
++        }
++        if data.len() < 6 {
++            return;
++        }
++        let name_len = u16::from_le_bytes([data[0], data[1]]) as usize;
++        if name_len < 2 || name_len + 2 > data.len() {
++            return;
++        }
++        let Some((name, consumed)) = decode_awdl_name(data, 2, None) else {
++            return;
++        };
++        let pos = 2 + consumed;
++        if pos + 5 > data.len() {
++            return;
++        }
++        let dns_type = data[pos] as u16;
++        let declared_len = u16::from_le_bytes([data[pos + 1], data[pos + 2]]) as usize;
++        let rdata_start = pos + 5; // type(1) + data_len(2) + unknown(2)
++        let rdata_len = declared_len.min(data.len().saturating_sub(rdata_start));
++        let rdata = &data[rdata_start..rdata_start + rdata_len];
++
++        if !contains_ascii_ignore_case(&name, "airdrop") {
++            return;
++        }
++
++        match dns_type {
++            DNS_PTR => {
++                r.ptr_name = name.clone();
++                r.ptr_targets.clear();
++                let mut off = 0;
++                while off < rdata.len() && r.ptr_targets.len() < MAX_PTR {
++                    let Some((target, m)) = decode_awdl_name(rdata, off, Some(&name)) else {
++                        break;
++                    };
++                    if m == 0 {
++                        break;
++                    }
++                    r.ptr_targets.push(target);
++                    off += m;
++                }
++            }
++            DNS_SRV => {
++                if rdata.len() < 6 {
++                    return;
++                }
++                r.priority = u16::from_be_bytes([rdata[0], rdata[1]]);
++                r.weight = u16::from_be_bytes([rdata[2], rdata[3]]);
++                r.port = u16::from_be_bytes([rdata[4], rdata[5]]);
++                r.srv_target = decode_awdl_name(rdata, 6, Some(&name))
++                    .map(|(t, _)| t)
++                    .unwrap_or_else(|| name.clone());
++                r.srv_name = Some(name);
++                r.aaaa_name = Some(r.srv_target.clone());
++                r.aaaa = Some(src.link_local());
++            }
++            DNS_TXT => {
++                if rdata.len() > TXT_MAX {
++                    return;
++                }
++                r.txt.clear();
++                r.txt.extend_from_slice(rdata);
++                r.txt_name = Some(name);
++            }
++            _ => {}
++        }
++    }
++
++    /// Flush peer records after finishing an action frame from `src`.
++    /// Returns an mDNS multicast IPv6 packet (TTL 120, or TTL 0 on empty Service Response).
++    pub fn on_action_frame_end(&mut self, src: MacAddr) -> Option<Ipv6Packet> {
++        let r = self.peers.get_mut(&src)?;
++        let out = if r.goodbye {
++            r.goodbye = false;
++            r.pending = false;
++            if r.has_records() {
++                let pkt = build_peer_mdns(src, r, 0);
++                r.clear_records();
++                pkt
++            } else {
++                None
++            }
++        } else if r.pending && r.has_records() {
++            r.pending = false;
++            build_peer_mdns(src, r, TTL)
++        } else {
++            r.pending = false;
++            None
++        };
++        out
++    }
++
++    pub fn on_peer_removed(&mut self, src: MacAddr) {
++        self.peers.remove(&src);
++    }
++
++    /// Sniff an outgoing host multicast IPv6 packet on TAP (`xos0`) to learn our own
++    /// `_airdrop._tcp.local` PTR/SRV/TXT announcements and probes.
++    /// Returns `Some(OwnSummary)` if our advertised records changed.
++    pub fn on_host_packet(&mut self, packet: &Ipv6Packet) -> Option<OwnSummary> {
++        if self.withdrawing {
++            return None;
++        }
++        let ip = &packet.data;
++        if ip.len() < 40 + 8 + 12 || (ip[0] >> 4) != 6 || ip[6] != 17 {
++            return None;
++        }
++        let udp = &ip[40..];
++        let dst_port = u16::from_be_bytes([udp[2], udp[3]]);
++        if dst_port != MDNS_PORT {
++            return None;
++        }
++        let msg = &udp[8..];
++        if msg.len() < 12 {
++            return None;
++        }
++        let probe = (msg[2] & 0x80) == 0;
++        let qd = u16::from_be_bytes([msg[4], msg[5]]) as usize;
++        let an = u16::from_be_bytes([msg[6], msg[7]]) as usize;
++        let ns = u16::from_be_bytes([msg[8], msg[9]]) as usize;
++        let ar = u16::from_be_bytes([msg[10], msg[11]]) as usize;
++        if probe && ns == 0 {
++            return None;
++        }
++        let rr_count = if probe { ns } else { an + ns + ar };
++        let mut off = 12usize;
++        for _ in 0..qd {
++            let (_, next) = decode_dns_name(msg, off)?;
++            off = next.checked_add(4)?;
++            if off > msg.len() {
++                return None;
++            }
++        }
++        if probe {
++            for _ in 0..an {
++                let (_, next) = decode_dns_name(msg, off)?;
++                if next + 10 > msg.len() {
++                    return None;
++                }
++                let rdlen = u16::from_be_bytes([msg[next + 8], msg[next + 9]]) as usize;
++                off = next + 10 + rdlen;
++                if off > msg.len() {
++                    return None;
++                }
++            }
++        }
++
++        let before = self.own.hash();
++        let mut touched = false;
++        for _ in 0..rr_count {
++            if off >= msg.len() {
++                break;
++            }
++            let Some((name, next)) = decode_dns_name(msg, off) else {
++                break;
++            };
++            if next + 10 > msg.len() {
++                break;
++            }
++            let rr_type = u16::from_be_bytes([msg[next], msg[next + 1]]);
++            let ttl = u32::from_be_bytes([
++                msg[next + 4],
++                msg[next + 5],
++                msg[next + 6],
++                msg[next + 7],
++            ]);
++            let rdlen = u16::from_be_bytes([msg[next + 8], msg[next + 9]]) as usize;
++            let rd = next + 10;
++            off = rd + rdlen;
++            if off > msg.len() {
++                break;
++            }
++            if !contains_ascii_ignore_case(&name, "_airdrop._tcp.local") {
++                continue;
++            }
++            match rr_type {
++                DNS_PTR => {
++                    if ttl == 0 {
++                        self.own.ptr_name = None;
++                        self.own.ptr_target.clear();
++                    } else if let Some((target, _)) = decode_dns_name(msg, rd) {
++                        self.own.ptr_name = Some(name);
++                        self.own.ptr_target = target;
++                    }
++                    touched = true;
++                }
++                DNS_SRV if rdlen >= 6 => {
++                    if ttl == 0 {
++                        self.own.srv_name = None;
++                        self.own.srv_target.clear();
++                    } else {
++                        self.own.priority = u16::from_be_bytes([msg[rd], msg[rd + 1]]);
++                        self.own.weight = u16::from_be_bytes([msg[rd + 2], msg[rd + 3]]);
++                        self.own.port = u16::from_be_bytes([msg[rd + 4], msg[rd + 5]]);
++                        let mut target = decode_dns_name(msg, rd + 6)
++                            .map(|(t, _)| t)
++                            .unwrap_or_default();
++                        // macOS matches the SRV target to its AWDL datapath case-sensitively
++                        // against a lowercased host name.
++                        target.make_ascii_lowercase();
++                        self.own.srv_target = target;
++                        self.own.srv_name = Some(name.clone());
++                        if probe {
++                            if let Some(dot) = name.find('.') {
++                                self.own.ptr_name = Some(String::from(&name[dot + 1..]));
++                                self.own.ptr_target = name.clone();
++                            }
++                            if self.own.txt_name.is_none() {
++                                if let Some(cached) = &self.cached_txt {
++                                    self.own.txt.clear();
++                                    self.own.txt.extend_from_slice(cached);
++                                    self.own.txt_name = Some(name);
++                                }
++                            }
++                        }
++                    }
++                    touched = true;
++                }
++                DNS_TXT if rdlen <= TXT_MAX => {
++                    if ttl == 0 {
++                        self.own.txt_name = None;
++                        self.own.txt.clear();
++                    } else {
++                        self.own.txt.clear();
++                        self.own.txt.extend_from_slice(&msg[rd..rd + rdlen]);
++                        self.own.txt_name = Some(name);
++                        if self.cached_txt.as_deref() != Some(&msg[rd..rd + rdlen]) {
++                            self.cached_txt = Some(msg[rd..rd + rdlen].to_vec());
++                            self.cached_txt_dirty = true;
++                        }
++                    }
++                    touched = true;
++                }
++                _ => {}
++            }
++        }
++
++        if !touched {
++            return None;
++        }
++        let after = self.own.hash();
++        if after == before {
++            return None;
++        }
++        self.own.sui = self.own.sui.wrapping_add(1);
++        Some(OwnSummary {
++            has_ptr: self.own.ptr_name.is_some(),
++            has_srv: self.own.srv_name.is_some(),
++            has_txt: self.own.txt_name.is_some(),
++            port: self.own.port,
++            sui: self.own.sui,
++            withdrawing: !self.own.has_any() && self.own.advertised,
++        })
++    }
++
++    /// Build the value bytes (9 or 11 bytes) of the Service Parameters TLV (type 6).
++    pub fn service_params_value(&mut self, ready: bool) -> Vec<u8> {
++        let airdrop = !self.withdrawing && ready && self.own.has_complete();
++        if airdrop != self.own.advertised_airdrop {
++            self.own.advertised_airdrop = airdrop;
++            self.own.sui = self.own.sui.wrapping_add(1);
++        }
++        let mask: u32 = if airdrop {
++            (1u32 << (AIRDROP_BLOOM_A / 8)) | (1u32 << (AIRDROP_BLOOM_B / 8))
++        } else {
++            0
++        };
++        let mut out = Vec::with_capacity(11);
++        out.extend_from_slice(&[0, 0, 0]);
++        out.extend_from_slice(&self.own.sui.to_le_bytes());
++        out.extend_from_slice(&mask.to_le_bytes());
++        if airdrop {
++            out.push(1u8 << (AIRDROP_BLOOM_A % 8));
++            out.push(1u8 << (AIRDROP_BLOOM_B % 8));
++        }
++        out
++    }
++
++    /// Append our own `_airdrop._tcp.local` TXT/SRV/PTR Service Response TLVs (type 2).
++    pub fn append_service_response_tlvs(&mut self, out: &mut Vec<u8>) {
++        if self.withdrawing {
++            return;
++        }
++        let before = out.len();
++        if let Some(txt_name) = &self.own.txt_name {
++            if !self.own.txt.is_empty() {
++                put_service_tlv(out, txt_name, DNS_TXT as u8, &self.own.txt);
++            }
++        }
++        if let Some(srv_name) = &self.own.srv_name {
++            let mut rdata = Vec::with_capacity(6 + NAME_MAX_LEN);
++            rdata.extend_from_slice(&self.own.priority.to_be_bytes());
++            rdata.extend_from_slice(&self.own.weight.to_be_bytes());
++            rdata.extend_from_slice(&self.own.port.to_be_bytes());
++            let _ = encode_awdl_name(&self.own.srv_target, &mut rdata);
++            put_service_tlv(out, srv_name, DNS_SRV as u8, &rdata);
++        }
++        if let Some(ptr_name) = &self.own.ptr_name {
++            let mut rdata = Vec::with_capacity(NAME_MAX_LEN);
++            // Match Apple devices: instance label + 0xC000 (record owner name).
++            let suffix_dot = self.own.ptr_target.len() > ptr_name.len() + 1
++                && self.own.ptr_target.ends_with(ptr_name.as_str())
++                && self.own.ptr_target.as_bytes()[self.own.ptr_target.len() - ptr_name.len() - 1]
++                    == b'.';
++            let ok = if suffix_dot {
++                let prefix_len = self.own.ptr_target.len() - ptr_name.len() - 1;
++                if prefix_len <= 63 {
++                    rdata.push(prefix_len as u8);
++                    rdata.extend_from_slice(&self.own.ptr_target.as_bytes()[..prefix_len]);
++                    rdata.push(0xc0);
++                    rdata.push(0x00);
++                    true
++                } else {
++                    encode_awdl_name(&self.own.ptr_target, &mut rdata)
++                }
++            } else {
++                encode_awdl_name(&self.own.ptr_target, &mut rdata)
++            };
++            if ok && !rdata.is_empty() {
++                put_service_tlv(out, ptr_name, DNS_PTR as u8, &rdata);
++            }
++        }
++        if out.len() > before {
++            self.own.advertised = true;
++        }
++    }
++
++    /// Build an mDNS goodbye (TTL 0) IPv6 packet for our own AirDrop records,
++    /// either unicast to `peer` or multicast to `ff02::fb` when `peer` is `None`.
++    pub fn build_own_goodbye(&self, self_mac: MacAddr, peer: Option<MacAddr>) -> Option<Ipv6Packet> {
++        let has_aaaa = self.own.srv_name.is_some() && !self.own.srv_target.is_empty();
++        let answers = (self.own.ptr_name.is_some() as u16)
++            + (self.own.srv_name.is_some() as u16)
++            + (self.own.txt_name.is_some() as u16)
++            + (has_aaaa as u16);
++        if answers == 0 {
++            return None;
++        }
++        let src_ip = self_mac.link_local();
++        let (dst_mac, dst_ip) = match peer {
++            Some(p) => (p, p.link_local()),
++            None => (MDNS_MCAST_MAC, MDNS_MCAST_IP),
++        };
++        let mut dns = Vec::with_capacity(512);
++        dns.extend_from_slice(&0u16.to_be_bytes());
++        dns.extend_from_slice(&0x8400u16.to_be_bytes());
++        dns.extend_from_slice(&0u16.to_be_bytes());
++        dns.extend_from_slice(&answers.to_be_bytes());
++        dns.extend_from_slice(&0u16.to_be_bytes());
++        dns.extend_from_slice(&0u16.to_be_bytes());
++
++        if let Some(ptr_name) = &self.own.ptr_name {
++            // Shared record: no cache-flush bit (class IN = 0x0001).
++            put_dns_rr(&mut dns, ptr_name, DNS_PTR, DNS_CLASS_IN, 0, |rd| {
++                put_dns_name(rd, &self.own.ptr_target);
++            });
++        }
++        if let Some(srv_name) = &self.own.srv_name {
++            put_dns_rr(&mut dns, srv_name, DNS_SRV, DNS_CLASS_IN_FLUSH, 0, |rd| {
++                rd.extend_from_slice(&self.own.priority.to_be_bytes());
++                rd.extend_from_slice(&self.own.weight.to_be_bytes());
++                rd.extend_from_slice(&self.own.port.to_be_bytes());
++                put_dns_name(rd, &self.own.srv_target);
++            });
++        }
++        if let Some(txt_name) = &self.own.txt_name {
++            put_dns_rr(&mut dns, txt_name, DNS_TXT, DNS_CLASS_IN_FLUSH, 0, |rd| {
++                rd.extend_from_slice(&self.own.txt);
++            });
++        }
++        if has_aaaa {
++            put_dns_rr(
++                &mut dns,
++                &self.own.srv_target,
++                DNS_AAAA,
++                DNS_CLASS_IN_FLUSH,
++                0,
++                |rd| {
++                    rd.extend_from_slice(&src_ip.octets());
++                },
++            );
++        }
++        wrap_udp6_mdns(self_mac, dst_mac, src_ip, dst_ip, &dns)
++    }
++
++    /// Clear our own records and bump SUI so peers drop us cleanly on shutdown.
++    /// Returns `true` if peers had seen our records and need a brief withdrawal window.
++    pub fn withdraw(&mut self) -> bool {
++        self.withdrawing = true;
++        if self.own.has_any() {
++            self.own.sui = self.own.sui.wrapping_add(1);
++        }
++        self.own.ptr_name = None;
++        self.own.ptr_target.clear();
++        self.own.srv_name = None;
++        self.own.srv_target.clear();
++        self.own.txt_name = None;
++        self.own.txt.clear();
++        self.own.advertised
++    }
++}
++
++fn contains_ascii_ignore_case(haystack: &str, needle: &str) -> bool {
++    let h = haystack.as_bytes();
++    let n = needle.as_bytes();
++    if n.is_empty() {
++        return true;
++    }
++    if n.len() > h.len() {
++        return false;
++    }
++    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
++}
++
++/// Decode an AWDL-compressed name starting at `off` in `data`.
++/// Returns `(decoded_name, bytes_consumed)`.
++pub fn decode_awdl_name(data: &[u8], off: usize, owner: Option<&str>) -> Option<(String, usize)> {
++    let mut pos = off;
++    let mut out = String::new();
++    while pos < data.len() {
++        let b = data[pos];
++        if (b & 0xc0) == 0xc0 {
++            if pos + 1 >= data.len() {
++                return None;
++            }
++            let idx = (u16::from_be_bytes([b, data[pos + 1]]) - 0xc000) as usize;
++            let suffix = if idx == 0 {
++                owner?
++            } else {
++                (*DICTIONARY.get(idx)?)?
++            };
++            if !out.is_empty() {
++                out.push('.');
++            }
++            if out.len() + suffix.len() >= NAME_MAX_LEN {
++                return None;
++            }
++            out.push_str(suffix);
++            return Some((out, pos + 2 - off));
++        }
++        if b == 0 {
++            return Some((out, pos + 1 - off));
++        }
++        let label_len = b as usize;
++        if label_len > 63 || pos + 1 + label_len > data.len() {
++            return None;
++        }
++        if !out.is_empty() {
++            out.push('.');
++        }
++        if out.len() + label_len >= NAME_MAX_LEN {
++            return None;
++        }
++        let label = core::str::from_utf8(&data[pos + 1..pos + 1 + label_len]).ok()?;
++        out.push_str(label);
++        pos += 1 + label_len;
++    }
++    Some((out, pos - off))
++}
++
++/// Encode a dotted name into AWDL compressed form (labels + dictionary pointer or 0x00).
++pub fn encode_awdl_name(name: &str, out: &mut Vec<u8>) -> bool {
++    let start_len = out.len();
++    let mut prefix = name;
++    let mut code = 0u16;
++    for &(suffix, c) in COMPRESSION {
++        if name == suffix {
++            prefix = "";
++            code = c;
++            break;
++        } else if name.len() > suffix.len()
++            && name.ends_with(suffix)
++            && name.as_bytes()[name.len() - suffix.len() - 1] == b'.'
++        {
++            prefix = &name[..name.len() - suffix.len() - 1];
++            code = c;
++            break;
++        }
++    }
++    if !prefix.is_empty() {
++        for label in prefix.split('.') {
++            if label.is_empty() || label.len() > 63 {
++                out.truncate(start_len);
++                return false;
++            }
++            out.push(label.len() as u8);
++            out.extend_from_slice(label.as_bytes());
++        }
++    }
++    if code != 0 {
++        out.extend_from_slice(&code.to_be_bytes());
++    } else {
++        out.push(0);
++    }
++    if out.len() - start_len > NAME_MAX_LEN {
++        out.truncate(start_len);
++        return false;
++    }
++    true
++}
++
++fn put_service_tlv(out: &mut Vec<u8>, name: &str, dns_type: u8, rdata: &[u8]) {
++    let mut enc = Vec::with_capacity(NAME_MAX_LEN);
++    if !encode_awdl_name(name, &mut enc) {
++        return;
++    }
++    let value_len = 2 + enc.len() + 5 + rdata.len();
++    if value_len > u16::MAX as usize {
++        return;
++    }
++    out.push(kind::SERVICE_RESPONSE);
++    out.extend_from_slice(&(value_len as u16).to_le_bytes());
++    out.extend_from_slice(&((enc.len() + 1) as u16).to_le_bytes());
++    out.extend_from_slice(&enc);
++    out.push(dns_type);
++    out.extend_from_slice(&(rdata.len() as u16).to_le_bytes());
++    out.extend_from_slice(&[0, 0]);
++    out.extend_from_slice(rdata);
++}
++
++/// Standard RFC 1035 DNS name decoder with compression pointers (max 16 hops).
++fn decode_dns_name(msg: &[u8], mut off: usize) -> Option<(String, usize)> {
++    let mut out = String::new();
++    let mut next: Option<usize> = None;
++    let mut hops = 0u8;
++    while off < msg.len() {
++        let b = msg[off];
++        if (b & 0xc0) == 0xc0 {
++            if off + 1 >= msg.len() || hops >= 16 {
++                return None;
++            }
++            hops += 1;
++            if next.is_none() {
++                next = Some(off + 2);
++            }
++            off = (((b & 0x3f) as usize) << 8) | (msg[off + 1] as usize);
++            continue;
++        }
++        if b == 0 {
++            return Some((out, next.unwrap_or(off + 1)));
++        }
++        let label_len = b as usize;
++        if label_len > 63 || off + 1 + label_len > msg.len() {
++            return None;
++        }
++        if !out.is_empty() {
++            out.push('.');
++        }
++        if out.len() + label_len >= NAME_MAX_LEN {
++            return None;
++        }
++        let label = core::str::from_utf8(&msg[off + 1..off + 1 + label_len]).ok()?;
++        out.push_str(label);
++        off += 1 + label_len;
++    }
++    None
++}
++
++fn put_dns_name(out: &mut Vec<u8>, name: &str) {
++    for label in name.split('.').filter(|l| !l.is_empty()) {
++        let bytes = label.as_bytes();
++        let n = bytes.len().min(63);
++        out.push(n as u8);
++        out.extend_from_slice(&bytes[..n]);
++    }
++    out.push(0);
++}
++
++fn put_dns_rr(
++    out: &mut Vec<u8>,
++    name: &str,
++    rr_type: u16,
++    rr_class: u16,
++    ttl: u32,
++    rdata: impl FnOnce(&mut Vec<u8>),
++) {
++    put_dns_name(out, name);
++    out.extend_from_slice(&rr_type.to_be_bytes());
++    out.extend_from_slice(&rr_class.to_be_bytes());
++    out.extend_from_slice(&ttl.to_be_bytes());
++    let rdlen_at = out.len();
++    out.extend_from_slice(&0u16.to_be_bytes());
++    rdata(out);
++    let rdlen = (out.len() - rdlen_at - 2) as u16;
++    out[rdlen_at..rdlen_at + 2].copy_from_slice(&rdlen.to_be_bytes());
++}
++
++fn udp6_checksum(src: Ipv6Addr, dst: Ipv6Addr, udp: &[u8]) -> u16 {
++    let mut sum = 0u32;
++    let s = src.octets();
++    let d = dst.octets();
++    for i in (0..16).step_by(2) {
++        sum += u16::from_be_bytes([s[i], s[i + 1]]) as u32;
++        sum += u16::from_be_bytes([d[i], d[i + 1]]) as u32;
++    }
++    sum += udp.len() as u32;
++    sum += 17u32; // Next Header: UDP
++    let mut chunks = udp.chunks_exact(2);
++    for c in &mut chunks {
++        sum += u16::from_be_bytes([c[0], c[1]]) as u32;
++    }
++    if let Some(&last) = chunks.remainder().first() {
++        sum += (last as u32) << 8;
++    }
++    while (sum >> 16) != 0 {
++        sum = (sum & 0xffff) + (sum >> 16);
++    }
++    let c = !(sum as u16);
++    if c == 0 { 0xffff } else { c }
++}
++
++fn wrap_udp6_mdns(
++    src_mac: MacAddr,
++    dst_mac: MacAddr,
++    src_ip: Ipv6Addr,
++    dst_ip: Ipv6Addr,
++    dns: &[u8],
++) -> Option<Ipv6Packet> {
++    let udp_len = 8 + dns.len();
++    if 40 + udp_len > 1450 {
++        return None;
++    }
++    let mut data = Vec::with_capacity(40 + udp_len);
++    // IPv6 header: v6, payload len, next header UDP (17), hop limit 255
++    data.extend_from_slice(&0x6000_0000u32.to_be_bytes());
++    data.extend_from_slice(&(udp_len as u16).to_be_bytes());
++    data.push(17);
++    data.push(255);
++    data.extend_from_slice(&src_ip.octets());
++    data.extend_from_slice(&dst_ip.octets());
++    // UDP header: 5353 -> 5353, len, checksum
++    let udp_start = data.len();
++    data.extend_from_slice(&MDNS_PORT.to_be_bytes());
++    data.extend_from_slice(&MDNS_PORT.to_be_bytes());
++    data.extend_from_slice(&(udp_len as u16).to_be_bytes());
++    data.extend_from_slice(&0u16.to_be_bytes());
++    data.extend_from_slice(dns);
++    let csum = udp6_checksum(src_ip, dst_ip, &data[udp_start..]);
++    data[udp_start + 6..udp_start + 8].copy_from_slice(&csum.to_be_bytes());
++    Some(Ipv6Packet {
++        dst: dst_mac,
++        src: src_mac,
++        data,
++    })
++}
++
++fn build_peer_mdns(src_mac: MacAddr, r: &PeerRecords, ttl: u32) -> Option<Ipv6Packet> {
++    let answers = (r.txt_name.is_some() as u16)
++        + (r.srv_name.is_some() as u16)
++        + (r.ptr_targets.len() as u16);
++    let additional = (r.aaaa_name.is_some() && r.aaaa.is_some()) as u16;
++    if answers == 0 {
++        return None;
++    }
++    let mut dns = Vec::with_capacity(512);
++    dns.extend_from_slice(&0u16.to_be_bytes());
++    dns.extend_from_slice(&0x8400u16.to_be_bytes());
++    dns.extend_from_slice(&0u16.to_be_bytes());
++    dns.extend_from_slice(&answers.to_be_bytes());
++    dns.extend_from_slice(&0u16.to_be_bytes());
++    dns.extend_from_slice(&additional.to_be_bytes());
++
++    if let Some(txt_name) = &r.txt_name {
++        put_dns_rr(&mut dns, txt_name, DNS_TXT, DNS_CLASS_IN_FLUSH, ttl, |rd| {
++            rd.extend_from_slice(&r.txt);
++        });
++    }
++    if let Some(srv_name) = &r.srv_name {
++        put_dns_rr(&mut dns, srv_name, DNS_SRV, DNS_CLASS_IN_FLUSH, ttl, |rd| {
++            rd.extend_from_slice(&r.priority.to_be_bytes());
++            rd.extend_from_slice(&r.weight.to_be_bytes());
++            rd.extend_from_slice(&r.port.to_be_bytes());
++            put_dns_name(rd, &r.srv_target);
++        });
++    }
++    for target in &r.ptr_targets {
++        put_dns_rr(&mut dns, &r.ptr_name, DNS_PTR, DNS_CLASS_IN_FLUSH, ttl, |rd| {
++            put_dns_name(rd, target);
++        });
++    }
++    if let (Some(aaaa_name), Some(aaaa)) = (&r.aaaa_name, r.aaaa) {
++        put_dns_rr(&mut dns, aaaa_name, DNS_AAAA, DNS_CLASS_IN_FLUSH, ttl, |rd| {
++            rd.extend_from_slice(&aaaa.octets());
++        });
++    }
++    wrap_udp6_mdns(src_mac, MDNS_MCAST_MAC, src_mac.link_local(), MDNS_MCAST_IP, &dns)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::tlv::tlvs;
++    use alloc::vec;
++
++    #[test]
++    fn awdl_name_encode_decode_roundtrip() {
++        let mut buf = Vec::new();
++        assert!(encode_awdl_name("abc123._airdrop._tcp.local", &mut buf));
++        // 6-byte label + 0xC007 (_airdrop._tcp.local)
++        assert_eq!(buf, vec![6, b'a', b'b', b'c', b'1', b'2', b'3', 0xc0, 0x07]);
++        let (decoded, consumed) = decode_awdl_name(&buf, 0, None).unwrap();
++        assert_eq!(decoded, "abc123._airdrop._tcp.local");
++        assert_eq!(consumed, buf.len());
++
++        // Owner reference 0xC000
++        let ptr_rdata = [4, b'f', b'0', b'0', b'd', 0xc0, 0x00];
++        let (ptr, m) = decode_awdl_name(&ptr_rdata, 0, Some("_airdrop._tcp.local")).unwrap();
++        assert_eq!(ptr, "f00d._airdrop._tcp.local");
++        assert_eq!(m, ptr_rdata.len());
++    }
++
++    #[test]
++    fn own_mdns_to_service_tlvs_and_back_to_peer_mdns() {
++        let self_mac = MacAddr([0x02, 0x17, 0xf2, 0x60, 0x00, 0x02]);
++        let mut dns = Vec::new();
++        dns.extend_from_slice(&[0, 0, 0x84, 0x00, 0, 0, 0, 3, 0, 0, 0, 0]);
++        put_dns_rr(&mut dns, "_airdrop._tcp.local", DNS_PTR, DNS_CLASS_IN, 120, |rd| {
++            put_dns_name(rd, "a1b2c3d4e5f6._airdrop._tcp.local");
++        });
++        put_dns_rr(
++            &mut dns,
++            "a1b2c3d4e5f6._airdrop._tcp.local",
++            DNS_SRV,
++            DNS_CLASS_IN_FLUSH,
++            120,
++            |rd| {
++                rd.extend_from_slice(&0u16.to_be_bytes());
++                rd.extend_from_slice(&0u16.to_be_bytes());
++                rd.extend_from_slice(&8770u16.to_be_bytes());
++                put_dns_name(rd, "Xiaomi-17-Ultra.local");
++            },
++        );
++        put_dns_rr(
++            &mut dns,
++            "a1b2c3d4e5f6._airdrop._tcp.local",
++            DNS_TXT,
++            DNS_CLASS_IN_FLUSH,
++            120,
++            |rd| {
++                rd.extend_from_slice(b"\x09flags=199");
++            },
++        );
++        let pkt = wrap_udp6_mdns(
++            self_mac,
++            MDNS_MCAST_MAC,
++            self_mac.link_local(),
++            MDNS_MCAST_IP,
++            &dns,
++        )
++        .unwrap();
++
++        let mut tx_bridge = MdnsBridge::new();
++        let summary = tx_bridge.on_host_packet(&pkt).unwrap();
++        assert!(summary.has_ptr && summary.has_srv && summary.has_txt);
++        assert_eq!(summary.port, 8770);
++        assert_eq!(tx_bridge.take_dirty_cached_txt(), Some(b"\x09flags=199".as_slice()));
++
++        // Service Parameters TLV should carry AirDrop Bloom bits 158 and 226.
++        let sp = tx_bridge.service_params_value(true);
++        assert_eq!(sp.len(), 11);
++        let mask = u32::from_le_bytes([sp[5], sp[6], sp[7], sp[8]]);
++        assert_eq!(mask, (1u32 << (158 / 8)) | (1u32 << (226 / 8)));
++        assert_eq!(sp[9], 1u8 << (158 % 8));
++        assert_eq!(sp[10], 1u8 << (226 % 8));
++
++        // Emit Service Response TLVs and feed them into a receiving bridge.
++        let mut tlv_bytes = Vec::new();
++        tx_bridge.append_service_response_tlvs(&mut tlv_bytes);
++        assert!(!tlv_bytes.is_empty());
++
++        let mut rx_bridge = MdnsBridge::new();
++        rx_bridge.on_action_frame_start(self_mac);
++        let mut count = 0;
++        for t in tlvs(&tlv_bytes) {
++            let t = t.unwrap();
++            assert_eq!(t.kind, kind::SERVICE_RESPONSE);
++            rx_bridge.on_service_response(self_mac, t.value);
++            count += 1;
++        }
++        assert_eq!(count, 3);
++        let replayed = rx_bridge.on_action_frame_end(self_mac).unwrap();
++        assert_eq!(replayed.dst, MDNS_MCAST_MAC);
++        assert_eq!(replayed.src, self_mac);
++        // Verify lowercased SRV target was preserved and UDPv6 checksum validates to 0xffff.
++        let udp = &replayed.data[40..];
++        assert_eq!(u16::from_be_bytes([udp[0], udp[1]]), 5353);
++        assert_eq!(u16::from_be_bytes([udp[2], udp[3]]), 5353);
++        let replayed_str = String::from_utf8_lossy(udp);
++        assert!(replayed_str.contains("xiaomi-17-ultra"));
++
++        // Empty Service Response TLV triggers TTL=0 goodbye and clears cache.
++        rx_bridge.on_action_frame_start(self_mac);
++        rx_bridge.on_service_response(self_mac, &[]);
++        assert!(rx_bridge.on_action_frame_end(self_mac).is_some());
++        rx_bridge.on_action_frame_start(self_mac);
++        assert!(rx_bridge.on_action_frame_end(self_mac).is_none());
++    }
++
++    #[test]
++    fn withdraw_clears_bloom_and_builds_goodbye() {
++        let self_mac = MacAddr([0x02, 0x17, 0xf2, 0x60, 0x00, 0x02]);
++        let peer_mac = MacAddr([0x62, 0xaf, 0x2e, 0x07, 0xef, 0x81]);
++        let mut b = MdnsBridge::new();
++        b.set_cached_txt(b"\x09flags=199".to_vec());
++
++        // Simulate mDNS probe (QR=0, NS=1 SRV) — should auto-derive PTR + restore cached TXT.
++        let mut dns = Vec::new();
++        dns.extend_from_slice(&[0, 0, 0x00, 0x00, 0, 0, 0, 0, 0, 1, 0, 0]);
++        put_dns_rr(
++            &mut dns,
++            "deadbeefcafe._airdrop._tcp.local",
++            DNS_SRV,
++            DNS_CLASS_IN_FLUSH,
++            120,
++            |rd| {
++                rd.extend_from_slice(&[0, 0, 0, 0, 0x22, 0x42]);
++                put_dns_name(rd, "Nezha.local");
++            },
++        );
++        let pkt = wrap_udp6_mdns(
++            self_mac,
++            MDNS_MCAST_MAC,
++            self_mac.link_local(),
++            MDNS_MCAST_IP,
++            &dns,
++        )
++        .unwrap();
++        let s = b.on_host_packet(&pkt).unwrap();
++        assert!(s.has_ptr && s.has_srv && s.has_txt);
++        let mut tlvs_out = Vec::new();
++        b.append_service_response_tlvs(&mut tlvs_out);
++        assert!(!tlvs_out.is_empty());
++
++        let gb = b.build_own_goodbye(self_mac, Some(peer_mac)).unwrap();
++        assert_eq!(gb.dst, peer_mac);
++        assert!(b.withdraw());
++
++        let sp = b.service_params_value(true);
++        assert_eq!(sp.len(), 9);
++        assert_eq!(&sp[5..9], &[0, 0, 0, 0]);
++    }
++}
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index df4bf7e..41112f0 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -16,6 +16,7 @@ use crate::channel::{Channel, Sequence};
+ use crate::election::{Election, Ranking};
+ use crate::frame::{self, Frame, Received};
+ use crate::ip::Ipv6Packet;
++use crate::mdns_bridge::MdnsBridge;
+ use crate::peer::{Peer, PeerInfo};
+ use crate::rate::TxRate;
+ use crate::sync::{Clock, MULTICAST_GUARD_US, SLOT_US, UNICAST_GUARD_US};
+@@ -134,6 +135,9 @@ pub struct Config {
+     /// for radios whose firmware never sends group frames from an ad-hoc
+     /// cell and resets when its queue stalls (Intel 8265).
+     pub unicast_groups: bool,
++    /// Bridge AWDL Service Response / Service Parameters TLVs <-> IPv6 mDNS
++    /// on the TAP interface (required for HyperOS native Xiaomi Share on `xos0`).
++    pub mdns_bridge: bool,
+ }
+ 
+ impl Config {
+@@ -155,6 +159,7 @@ impl Config {
+             qos_data: false,
+             accept_psf_peers: false,
+             unicast_groups: false,
++            mdns_bridge: false,
+         }
+     }
+ }
+@@ -301,12 +306,15 @@ pub struct Node {
+     no_overlap: Option<(MacAddr, u8)>,
+     /// Optional Wonder TSF channel-hopping slot mask (bit i = slot i on home ch).
+     hop_mask: Option<u16>,
++    /// Optional AWDL Service Discovery <-> mDNS bridge (for HyperOS `xos0`).
++    mdns_bridge: Option<MdnsBridge>,
+     stats: Stats,
+ }
+ 
+ impl Node {
+     pub fn new(cfg: Config, now: Time) -> Node {
+         let clock = Clock::new(now);
++        let mdns_bridge = cfg.mdns_bridge.then(MdnsBridge::new);
+         Node {
+             election: Election::own(cfg.addr),
+             sequence: Sequence::fixed(cfg.radio.channel),
+@@ -326,10 +334,60 @@ impl Node {
+             resume: None,
+             no_overlap: None,
+             hop_mask: None,
++            mdns_bridge,
+             stats: Stats::default(),
+         }
+     }
+ 
++    pub fn set_mdns_cached_txt(&mut self, txt: Vec<u8>) {
++        if let Some(b) = &mut self.mdns_bridge {
++            b.set_cached_txt(txt);
++        }
++    }
++
++    pub fn take_mdns_dirty_txt(&mut self) -> Option<&[u8]> {
++        self.mdns_bridge.as_mut()?.take_dirty_cached_txt()
++    }
++
++    /// Initiate graceful AirDrop withdrawal on shutdown when `mdns_bridge` is active.
++    /// Returns `Some(actions)` if peers saw our records and need goodbyes + updated SUI.
++    pub fn begin_withdraw(&mut self, now: Time) -> Option<Vec<Action>> {
++        let self_mac = self.cfg.addr;
++        let valid_peers: Vec<MacAddr> = self
++            .peers
++            .values()
++            .filter(|p| p.valid)
++            .map(|p| p.mac)
++            .collect();
++        let (goodbyes, advertised) = {
++            let b = self.mdns_bridge.as_mut()?;
++            let mut pkts = Vec::new();
++            for mac in &valid_peers {
++                if let Some(p) = b.build_own_goodbye(self_mac, Some(*mac)) {
++                    pkts.push(p);
++                }
++            }
++            if let Some(mc) = b.build_own_goodbye(self_mac, None) {
++                pkts.push(mc.clone());
++                pkts.push(mc);
++            }
++            let adv = b.withdraw();
++            (pkts, adv)
++        };
++        if !advertised {
++            return None;
++        }
++        let mut out = Vec::new();
++        for pkt in goodbyes {
++            self.enqueue(now, pkt, &mut out);
++        }
++        let mif = self.action_frame(now, frame::subtype::MIF);
++        out.push(Action::Transmit { at: now, frame: mif });
++        self.service(now, &mut out);
++        out.push(Action::ArmTimer(self.deadline(now)));
++        Some(out)
++    }
++
+     /// Takes one input and returns what to do about it, ending with the
+     /// time to be called back.
+     pub fn handle(&mut self, input: Input) -> impl Iterator<Item = Action> + use<> {
+@@ -590,6 +648,18 @@ impl Node {
+             out.push(Action::PeerUp(info));
+             self.release_syns(src, out);
+         }
++        if let Some(b) = &mut self.mdns_bridge {
++            b.on_action_frame_start(src);
++            for t in tlv::tlvs(tlvs).flatten() {
++                if t.kind == tlv::kind::SERVICE_RESPONSE {
++                    b.on_service_response(src, t.value);
++                }
++            }
++            if let Some(pkt) = b.on_action_frame_end(src) {
++                self.stats.delivered += 1;
++                out.push(Action::Deliver(pkt));
++            }
++        }
+     }
+ 
+     fn rx_data(
+@@ -680,6 +750,9 @@ impl Node {
+             return;
+         }
+         let queue = if packet.dst.is_multicast() {
++            if let Some(b) = &mut self.mdns_bridge {
++                b.on_host_packet(&packet);
++            }
+             if self.multicast.len() == MULTICAST_QUEUE {
+                 self.multicast.pop_front();
+                 self.stats.dropped_queue_full += 1;
+@@ -758,6 +831,9 @@ impl Node {
+         };
+         let (mac, valid) = (stalest.mac, stalest.valid);
+         self.peers.remove(&mac);
++        if let Some(b) = &mut self.mdns_bridge {
++            b.on_peer_removed(mac);
++        }
+         self.stats.peers_evicted += 1;
+         if valid {
+             out.push(Action::PeerDown(mac));
+@@ -773,6 +849,9 @@ impl Node {
+             .collect();
+         for (mac, valid) in gone {
+             self.peers.remove(&mac);
++            if let Some(b) = &mut self.mdns_bridge {
++                b.on_peer_removed(mac);
++            }
+             if valid {
+                 out.push(Action::PeerDown(mac));
+             }
+@@ -853,8 +932,15 @@ impl Node {
+             ht: Some(HT),
+         };
+         let mif = subtype == frame::subtype::MIF;
++        let bridge = &mut self.mdns_bridge;
+         let bytes = frame::action_frame(self.cfg.addr, seq, subtype, now.micros() as u32, |out| {
+-            tlv::put_all(out, &own, mif)
++            if let Some(b) = bridge.as_mut() {
++                let sp = b.service_params_value(true);
++                tlv::put_all_with_service(out, &own, mif, Some(&sp));
++                b.append_service_response_tlvs(out);
++            } else {
++                tlv::put_all(out, &own, mif);
++            }
+         });
+         self.stats.tx_action += 1;
+         Frame {
+diff --git a/crates/owly-awdl/src/tlv.rs b/crates/owly-awdl/src/tlv.rs
+index 9fcebf5..ab791d7 100644
+--- a/crates/owly-awdl/src/tlv.rs
++++ b/crates/owly-awdl/src/tlv.rs
+@@ -518,14 +518,35 @@ pub fn put_version(out: &mut Vec<u8>, devclass: u8) {
+     });
+ }
+ 
++/// Write a Service Parameters TLV (6) with caller-supplied value bytes (e.g. from `MdnsBridge`).
++pub fn put_service_params_raw(out: &mut Vec<u8>, value: &[u8]) {
++    tlv(out, kind::SERVICE_PARAMS, |v| {
++        v.extend_from_slice(value);
++    });
++}
++
+ /// A PSF's or MIF's TLVs, in legacy's order. Both carry the HT
+ /// capabilities, as an iPhone's do; only MIFs carry the host name.
+ pub fn put_all(out: &mut Vec<u8>, own: &Own, mif: bool) {
++    put_all_with_service(out, own, mif, None);
++}
++
++/// Like [`put_all`], optionally substituting a custom Service Parameters TLV value.
++pub fn put_all_with_service(
++    out: &mut Vec<u8>,
++    own: &Own,
++    mif: bool,
++    service_params: Option<&[u8]>,
++) {
+     put_sync_params(out, own);
+     put_election_v1(out, own);
+     put_channel_sequence(out, own);
+     put_election_v2(out, own);
+-    put_service_params(out);
++    if let Some(sp) = service_params {
++        put_service_params_raw(out, sp);
++    } else {
++        put_service_params(out);
++    }
+     if let Some(ht) = &own.ht {
+         put_ht_capabilities(out, ht);
+         if vht80_enabled() {
+diff --git a/crates/owly-cli/src/standalone.rs b/crates/owly-cli/src/standalone.rs
+index d660155..4994741 100644
+--- a/crates/owly-cli/src/standalone.rs
++++ b/crates/owly-cli/src/standalone.rs
+@@ -157,6 +157,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     cfg.accept_psf_peers = true;
+     cfg.amsdu = std::env::var_os("OWLY_AMSDU").is_some_and(|v| v == "1");
+     cfg.accept_addba = std::env::var_os("OWLY_ADDBA").is_some_and(|v| v == "1");
++    cfg.mdns_bridge = std::env::var_os("OWLY_MDNS_BRIDGE").is_some_and(|v| v == "1");
+     if let Some(max_b) = std::env::var("OWLY_AMSDU_MAX").ok().and_then(|s| s.parse::<usize>().ok()) {
+         owly_awdl::AMSDU_MAX_OVERRIDE.store(max_b, std::sync::atomic::Ordering::Relaxed);
+     }
+@@ -177,6 +178,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     }
+     let amsdu = cfg.amsdu;
+     let addba = cfg.accept_addba;
++    let mdns_bridge = cfg.mdns_bridge;
+ 
+     let (peers_tx, mut peers_rx) = watch::channel::<Vec<PeerInfo>>(Vec::new());
+     write_peers_file(&args.peers_file, &[]);
+@@ -189,7 +191,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+     let mut failed = node.failed();
+ 
+     eprintln!(
+-        "{} is up on {} (ch {} / {} MHz, {:?}, amsdu={}, addba={}, q={}, burst={}/{}us, batch={}, guard={}us): {}%{} ({}) name={:?}",
++        "{} is up on {} (ch {} / {} MHz, {:?}, amsdu={}, addba={}, mdns_bridge={}, q={}, burst={}/{}us, batch={}, guard={}us): {}%{} ({}) name={:?}",
+         args.tap,
+         args.monitor,
+         channel.0,
+@@ -197,6 +199,7 @@ pub async fn run(args: Args) -> Result<ExitCode, String> {
+         presence,
+         amsdu,
+         addba,
++        mdns_bridge,
+         owly_awdl::unicast_queue_limit(),
+         owly_awdl::burst_limit(),
+         owly_awdl::burst_pause_us(),

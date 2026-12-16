@@ -64,6 +64,15 @@ if [ -x "$MODDIR/bin/airdropd" ]; then
   nohup "$MODDIR/bin/airdropd" >> "$RUN_DIR/airdropd.log" 2>&1 &
 fi
 
+# 4b. Phase 3C (Dual Mode — opt-in, OFF by default on fresh install):
+#     Start xos_bridge (IDomesticXOsComm/default) only when user opted in via Settings
+#     (/data/adb/razr-airdrop/xos_enable) and Wondertap driver is active.
+if [ -f "$CFG_DIR/xos_enable" ] && [ ! -f "$CFG_DIR/xos_disable" ] &&
+   [ -e /sys/module/qca_cld3_peach_v2/parameters/wonder_probe ]; then
+  log "Native Xiaomi Share opted in (xos_enable); starting xos_bridge"
+  "$MODDIR/bin/airdropctl" set-xos 1 >> "$LOG" 2>&1 || log "WARN: set-xos 1 returned $?"
+fi
+
 # 5. Optionally auto-start AWDL + receiver if user enabled auto-start in config
 if [ -f "$CFG_DIR/config.env" ]; then
   # shellcheck disable=SC1090

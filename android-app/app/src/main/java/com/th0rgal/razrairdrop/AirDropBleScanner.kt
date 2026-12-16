@@ -67,6 +67,7 @@ object AirDropBleScanner {
     private const val KEY_REQUIRE_SHARE_HASH = "require_share_hash"
     private const val KEY_ONLY_UNLOCKED = "only_when_unlocked"
     private const val KEY_ULTRA_CLOSE_AUTO = "ultra_close_auto"
+    private const val KEY_USE_NATIVE_XIAOMI_SHARE = "use_native_xiaomi_share"
 
     private const val APPLE_COMPANY_ID = AppleContinuityAirDrop.APPLE_COMPANY_ID
     private const val REQ_SCAN_MATCH = 8779
@@ -171,6 +172,25 @@ object AirDropBleScanner {
 
     fun setUltraCloseAutoEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ULTRA_CLOSE_AUTO, enabled).apply()
+    }
+
+    fun isUseNativeXiaomiShare(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USE_NATIVE_XIAOMI_SHARE, false)
+
+    fun setUseNativeXiaomiShare(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_USE_NATIVE_XIAOMI_SHARE, enabled).apply()
+    }
+
+    internal suspend fun activateReceiveTarget(appCtx: Context, reason: String) {
+        val xosEnabled = AirDropController.readCachedState()?.xosEnabled == true
+        if (isUseNativeXiaomiShare(appCtx) && xosEnabled) {
+            Log.i(TAG, "$reason: arming native HyperOS Xiaomi Share (Everyone 10 min)")
+            AirDropController.armNativeXiaomiShare(appCtx)
+        } else {
+            Log.i(TAG, "$reason: enabling companion AirDrop for 90 s")
+            val state = AirDropController.everyoneSeconds(90, appCtx)
+            AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
+        }
     }
 
     fun hasPermission(context: Context): Boolean {
@@ -490,8 +510,7 @@ object AirDropBleScanner {
                 )
                 ioScope.launch {
                     runCatching {
-                        val state = AirDropController.everyoneSeconds(90, appCtx)
-                        AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
+                        activateReceiveTarget(appCtx, "Ultra-close auto-enable")
                     }.onFailure { Log.w(TAG, "Ultra-close auto-enable failed", it) }
                 }
                 return
@@ -1007,9 +1026,7 @@ class AirDropBleScanReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        Log.i("AirDropBleScanner", "User confirmed BLE prompt; enabling AirDrop for 90 s")
-                        val state = AirDropController.everyoneSeconds(90, appCtx)
-                        AirDropBleWake.setDiscoverableActive(appCtx, state.discoverable)
+                        AirDropBleScanner.activateReceiveTarget(appCtx, "User confirmed BLE prompt")
                     } catch (e: Exception) {
                         Log.w("AirDropBleScanner", "Failed to enable AirDrop from BLE prompt", e)
                     } finally {

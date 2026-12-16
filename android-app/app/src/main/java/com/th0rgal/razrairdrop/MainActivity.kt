@@ -886,30 +886,6 @@ private fun AirDropSettingsScreen(
                             )
                         }
 
-                        // HyperOS Xiaomi Share Control Center toggle sync (opt-in)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Sync with Xiaomi Share toggle",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.fgStrong,
-                                )
-                                Text(
-                                    text = "Automatically turns AirDrop on (10 min Everyone) when you enable Xiaomi Share in Control Center.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.fgMuted,
-                                )
-                            }
-                            Switch(
-                                checked = xiaomiShareSyncInput,
-                                onCheckedChange = { xiaomiShareSyncInput = it; configDirty = true },
-                            )
-                        }
-
                         // Inbound BLE Nearby AirDrop Prompt
                         var bleAutoWake by remember { mutableStateOf(AirDropBleScanner.isEnabled(context)) }
                         var closeRssiDbm by remember { mutableIntStateOf(AirDropBleScanner.getCloseThresholdDbm(context)) }
@@ -1171,6 +1147,136 @@ private fun AirDropSettingsScreen(
                                 shape = MaterialTheme.shapes.medium,
                             ) {
                                 Text("Save")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Dedicated Xiaomi Share Integration section (opt-in, OFF by default)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("XIAOMI SHARE INTEGRATION")
+                OrbCard {
+                    var useNativeXiaomiShare by remember { mutableStateOf(AirDropBleScanner.isUseNativeXiaomiShare(context)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Native HyperOS Xiaomi Share (Dual Mode)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.fgStrong,
+                                )
+                                Text(
+                                    text = "Enables \"Send to Apple devices\" in HyperOS Gallery and background receive via Control Center Everyone (10 min). Enable AirDrop in LSPosed (com.miui.mishare.connectivity) for 5 GHz Wi-Fi coexistence.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.fgMuted,
+                                )
+                            }
+                            Switch(
+                                checked = state.xosEnabled,
+                                enabled = !busy && state.moduleInstalled && state.rootAvailable,
+                                onCheckedChange = { enable ->
+                                    scope.launch {
+                                        busy = true
+                                        feedback = if (enable) "Starting Xiaomi Share bridge…" else "Stopping Xiaomi Share bridge…"
+                                        val next = AirDropController.setNativeXiaomiShare(enable, context)
+                                        applyState(next, syncInputs = false)
+                                        feedback = when {
+                                            next.lastError.isNotBlank() -> next.lastError
+                                            next.xosEnabled -> "Native Xiaomi Share enabled"
+                                            else -> "Native Xiaomi Share disabled"
+                                        }
+                                        busy = false
+                                    }
+                                },
+                            )
+                        }
+
+                        if (state.xosEnabled) {
+                            val halText = if (state.xosServiceReady) "HAL ready" else "HAL starting…"
+                            val sysctlText = if (state.wonderSysctl) "wonder_enable=1" else "sysctl pending"
+                            val sessionText = if (state.xosActive) "xos0 active" else "standby"
+                            Text(
+                                text = "$halText  ·  $sysctlText  ·  $sessionText",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.xosServiceReady) palette.green else palette.fgMuted,
+                            )
+
+                            HorizontalDivider(color = palette.border)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Use Native Xiaomi Share on BLE wake",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.fgStrong,
+                                    )
+                                    Text(
+                                        text = "Arms HyperOS Xiaomi Share (Everyone 10 min) instead of the companion receiver when a close Apple device is detected.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.fgMuted,
+                                    )
+                                }
+                                Switch(
+                                    checked = useNativeXiaomiShare,
+                                    onCheckedChange = {
+                                        useNativeXiaomiShare = it
+                                        AirDropBleScanner.setUseNativeXiaomiShare(context, it)
+                                    },
+                                )
+                            }
+                        } else {
+                            HorizontalDivider(color = palette.border)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Sync with Xiaomi Share Control Center toggle",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.fgStrong,
+                                    )
+                                    Text(
+                                        text = "Turns the companion AirDrop receiver on (10 min Everyone) when you enable Xiaomi Share in Control Center (no LSPosed needed).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.fgMuted,
+                                    )
+                                }
+                                Switch(
+                                    checked = xiaomiShareSyncInput,
+                                    enabled = !busy,
+                                    onCheckedChange = { sync ->
+                                        xiaomiShareSyncInput = sync
+                                        scope.launch {
+                                            busy = true
+                                            applyState(
+                                                AirDropController.setConfig(
+                                                    deviceName = nameInput,
+                                                    downloadDir = "/sdcard/Download/AirDrop",
+                                                    channel = channelInput,
+                                                    autoStart = autoStartInput,
+                                                    wifiOffAuto = wifiOffInput,
+                                                    xiaomiShareSync = sync,
+                                                    context = context,
+                                                ),
+                                                syncInputs = false,
+                                            )
+                                            feedback = if (sync) "Xiaomi Share toggle sync enabled" else "Xiaomi Share toggle sync disabled"
+                                            busy = false
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
