@@ -144,16 +144,11 @@ jobs:
         run: |
           curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
           unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
-      - name: Build companion Android APK
+      - name: Build unified companion + LSPosed Android APK
         env:
           GRADLE_BIN: ${{ runner.temp }}/gradle-8.9/bin/gradle
           BUILD_OUT: ${{ github.workspace }}/out-apk
         run: bash scripts/build/build_android_apk.sh
-      - name: Build HyperOS Xiaomi Share 5GHz Coex LSPosed APK
-        env:
-          GRADLE_BIN: ${{ runner.temp }}/gradle-8.9/bin/gradle
-          BUILD_OUT: ${{ github.workspace }}/out-apk
-        run: bash scripts/build/build_lsposed_coex.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nezha-apk
@@ -168,7 +163,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dl }
-      - name: Publish Wondertap draft release (ko + owly + xos_bridge + apk + lsposed)
+      - name: Publish Wondertap draft release (ko + owly + xos_bridge + unified apk)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -188,10 +183,9 @@ jobs:
           tag="nezha-wonder-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           cat > notes.md <<NOTES
           Wondertap AirDrop release for Xiaomi 17 Ultra (nezha):
-          - \`nezha-airdrop-wonder-${GITHUB_SHA::7}.zip\` (flashable KernelSU/Magisk module with S26U Wondertap Gen-2 + \`0x7f7f\` TSF hopping + Dual Mode \`xos_bridge\` Binder HAL)
-          - \`airdrop.apk\` (companion Android app — BLE proximity wake, fast Share Sheet discovery, Xiaomi 17 Ultra badge, optional BLE-to-Xiaomi-Share fusion)
-          - \`airdrop-coex-lsposed.apk\` (LSPosed module for \`com.miui.mishare.connectivity\` — keeps 5 GHz Wi-Fi connected during native Xiaomi Share AirDrop + ties receiving to Everyone 10 min)
-          - \`qca_cld3_peach_v2-wonder.ko\`, \`owly-aarch64-musl\` (with \`OWLY_MDNS_BRIDGE=1\` Service Response TLV bridge), & \`xos_bridge-aarch64-android\`
+          - \`nezha-airdrop-wonder-${GITHUB_SHA::7}.zip\` (flashable KernelSU/Magisk module — S26U Wondertap Gen-2 + \`0x7f7f\` TSF hopping + opt-in Native HyperOS Xiaomi Share \`xos_bridge\` + per-route BBR on \`xos0\`)
+          - \`airdrop.apk\` (unified companion Android app + integrated LSPosed 5 GHz Coex hooks for \`com.miui.mishare.connectivity\` — Native Xiaomi Share is opt-in OFF by default under Settings → Xiaomi Share Integration)
+          - \`qca_cld3_peach_v2-wonder.ko\`, \`owly-aarch64-musl\`, & \`xos_bridge-aarch64-android\`
           Load in RAM only; never modify /vendor, /vendor_dlkm, or /boot.
           NOTES
           gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \

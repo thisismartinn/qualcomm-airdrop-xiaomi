@@ -182,7 +182,8 @@ object AirDropBleScanner {
     }
 
     internal suspend fun activateReceiveTarget(appCtx: Context, reason: String) {
-        if (isUseNativeXiaomiShare(appCtx)) {
+        val xosEnabled = AirDropController.readCachedState()?.xosEnabled == true
+        if (isUseNativeXiaomiShare(appCtx) && xosEnabled) {
             Log.i(TAG, "$reason: arming native HyperOS Xiaomi Share (Everyone 10 min)")
             AirDropController.armNativeXiaomiShare(appCtx)
         } else {

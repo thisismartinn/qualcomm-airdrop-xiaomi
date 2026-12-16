@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">AirDrop</string>
     <string name="share_label">AirDrop</string>
+    <string name="xposed_module_description">Companion AirDrop app + optional HyperOS Xiaomi Share coexistence hooks (keeps 5 GHz Wi-Fi connected on MCC and enables background AirDrop receive via Everyone 10 min).</string>
 </resources>

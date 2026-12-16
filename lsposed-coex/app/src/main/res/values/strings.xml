@@ -1,3 +1,0 @@
-<resources>
-    <string name="module_description">Native HyperOS Xiaomi Share AirDrop coexistence: keeps 5 GHz Wi-Fi connected (using Wondertap TSF MCC) and receives AirDrop whenever Xiaomi Share is set to Everyone for 10 minutes.</string>
-</resources>

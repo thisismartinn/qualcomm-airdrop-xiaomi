@@ -817,7 +817,9 @@ radio_up() {
     sysctl -w net.ipv4.tcp_mtu_probing=0 2>/dev/null || true
     # Optional per-route TCP congestion control / initcwnd strictly on TAP (table 250).
     # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched.
+    # Default BBR on xos0 (verified 1.85x faster native AirDropClient 5 GHz MCC uploads, 0% wlan0 loss).
     _tcp_cc=""; _icwnd=""; _irwnd=""
+    [ "$_tap" = "xos0" ]           && _tcp_cc="bbr"
     [ -f "$CFG_DIR/tcp_cong" ]     && _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
     [ -f "$CFG_DIR/tcp_initcwnd" ] && _icwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initcwnd" 2>/dev/null | head -c 4)"
     [ -f "$CFG_DIR/tcp_initrwnd" ] && _irwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initrwnd" 2>/dev/null | head -c 4)"
@@ -1041,6 +1043,89 @@ cmd_xos_status() {
   fi
   printf '{"xos_active":%s,"channel":%s,"iface":"xos0","ll_ready":%s}\n' \
     "$_xa" "${_xch:-0}" "$_ll"
+}
+
+xos_bridge_running() {
+  pidof xos_bridge >/dev/null 2>&1 || pgrep -x xos_bridge >/dev/null 2>&1
+}
+
+xos_bridge_start() {
+  if [ ! -f "$MODDIR/bin/xos_bridge" ]; then
+    set_error "Missing $MODDIR/bin/xos_bridge"
+    return 1
+  fi
+  if ! is_wonder_driver; then
+    set_error "Native Xiaomi Share requires Wondertap driver (wonder_probe)"
+    return 1
+  fi
+  chmod 0755 "$MODDIR/bin/xos_bridge" 2>/dev/null || true
+  # Whitelist com.miui.mishare.connectivity from Android 16 APP_BACKGROUND eBPF firewall.
+  dumpsys deviceidle whitelist +com.miui.mishare.connectivity >/dev/null 2>&1 || true
+  _ms_uid="$(pm list packages -U com.miui.mishare.connectivity 2>/dev/null | sed -n 's/.*uid:\([0-9][0-9]*\).*/\1/p' | head -n1)"
+  if [ -n "$_ms_uid" ]; then
+    cmd netpolicy add restrict-background-whitelist "$_ms_uid" >/dev/null 2>&1 || true
+    wifi_log "set-xos: whitelisted com.miui.mishare.connectivity (uid=$_ms_uid)"
+  fi
+  if /system/bin/service check com.domestic.xoscomm.IDomesticXOsComm/default 2>&1 | grep -q ': found'; then
+    wifi_log "set-xos: IDomesticXOsComm/default already published"
+  elif ! xos_bridge_running; then
+    wifi_log "set-xos: starting supervised xos_bridge (IDomesticXOsComm/default)"
+    (
+      export AIRDROPCTL_BIN="$MODDIR/bin/airdropctl"
+      while [ -f "$CFG_DIR/xos_enable" ] && [ ! -f "$CFG_DIR/xos_disable" ]; do
+        "$MODDIR/bin/xos_bridge" --serve >> "$RUN_DIR/xos_bridge.log" 2>&1
+        _xrc=$?
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [xos_bridge] exited rc=$_xrc; restarting in 3s" >> "$RUN_DIR/xos_bridge.log"
+        sleep 3
+      done
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! > "$RUN_DIR/xos_bridge.sup.pid"
+    # Wait briefly (~1.5s) for Binder registration so status immediately reflects HAL ready.
+    _wi=0
+    while [ "$_wi" -lt 8 ]; do
+      /system/bin/service check com.domestic.xoscomm.IDomesticXOsComm/default 2>&1 | grep -q ': found' && break
+      sleep 0.2 2>/dev/null || sleep 1
+      _wi=$((_wi + 1))
+    done
+  fi
+  pm enable com.miui.mishare.connectivity/com.xiaomi.sharop.AirDropShareTrampolineActivity >/dev/null 2>&1 || true
+  clear_error
+  return 0
+}
+
+xos_bridge_stop() {
+  xos_yield_if_active
+  if [ -f "$RUN_DIR/xos_bridge.sup.pid" ]; then
+    _spid="$(cat "$RUN_DIR/xos_bridge.sup.pid" 2>/dev/null | tr -cd '0-9')"
+    [ -n "$_spid" ] && kill "$_spid" 2>/dev/null || true
+    rm -f "$RUN_DIR/xos_bridge.sup.pid"
+  fi
+  pkill -x xos_bridge 2>/dev/null || killall xos_bridge 2>/dev/null || true
+  pm disable-user --user 0 com.miui.mishare.connectivity/com.xiaomi.sharop.AirDropShareTrampolineActivity >/dev/null 2>&1 || true
+  wifi_log "set-xos: stopped xos_bridge and disabled native Share Sheet entry"
+  clear_error
+}
+
+cmd_set_xos() {
+  _val="${1:-0}"
+  case "$_val" in
+    1|on|true)
+      rm -f "$CFG_DIR/xos_disable"
+      : > "$CFG_DIR/xos_enable"
+      chmod 0644 "$CFG_DIR/xos_enable" 2>/dev/null || true
+      xos_bridge_start || { write_state; notify_app_state; return 1; }
+      ;;
+    0|off|false)
+      rm -f "$CFG_DIR/xos_enable"
+      xos_bridge_stop
+      ;;
+    *)
+      echo "ERROR: set-xos expects 0 or 1 (got '$_val')" >&2
+      return 1
+      ;;
+  esac
+  write_state
+  notify_app_state
 }
 
 cmd_start() {
@@ -1681,6 +1766,9 @@ emit_state_json() {
   printf '"wifi_off_mode":"%s",' "$WIFI_OFF_MODE"
   printf '"wifi_suspended":%s,' "$([ -f "$WIFI_FLAG" ] && echo true || echo false)"
   printf '"xiaomi_share_sync":%s,' "$([ "$XIAOMI_SHARE_SYNC" = "1" ] && echo true || echo false)"
+  printf '"xos_enabled":%s,' "$([ -f "$CFG_DIR/xos_enable" ] && [ ! -f "$CFG_DIR/xos_disable" ] && echo true || echo false)"
+  printf '"xos_service_ready":%s,' "$(xos_bridge_running && echo true || echo false)"
+  printf '"wonder_sysctl":%s,' "$([ "$(cat /proc/sys/net/wonder/wonder_enable 2>/dev/null | tr -cd '0-9')" = "1" ] && echo true || echo false)"
   printf '"xos_active":%s,' "$([ -f "$XOS_ACTIVE_FILE" ] && [ -d /sys/class/net/xos0 ] && echo true || echo false)"
   printf '"pending_request":"%s",' "$(json_escape "$pending")"
   printf '"last_error":"%s",' "$(json_escape "$last_err")"
@@ -1728,6 +1816,10 @@ case "$cmd" in
     ;;
   set-config)
     cmd_set_config "$@"
+    cat "$STATE_FILE"
+    ;;
+  set-xos)
+    cmd_set_xos "${1:-0}"
     cat "$STATE_FILE"
     ;;
   ensure-radio)

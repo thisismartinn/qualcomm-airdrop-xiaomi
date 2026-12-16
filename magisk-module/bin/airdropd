@@ -928,6 +928,10 @@ dispatch_ctl_line() {
       mode="${req#set-mode }"
       "$CTL" set-mode "$mode" > "$out_file" 2>&1 || rc=$?
       ;;
+    set-xos\ 0|set-xos\ 1)
+      val="${req#set-xos }"
+      "$CTL" set-xos "$val" > "$out_file" 2>&1 || rc=$?
+      ;;
     everyone\ *)
       _arg="${req#everyone }"
       case "$_arg" in
@@ -1096,9 +1100,9 @@ read_xiaomi_share_state() {
 }
 
 check_xiaomi_share_sync() {
-  # When native HyperOS Xiaomi Share (xos_bridge) is active, Control Center Xiaomi Share
-  # drives xos0 directly via IDomesticXOsComm — do not also start awdl0 on the same toggle.
-  if [ -f "$RUN_DIR/xos.active" ] || pidof xos_bridge >/dev/null 2>&1 || pgrep -x xos_bridge >/dev/null 2>&1; then
+  # When native HyperOS Xiaomi Share (xos_enable / xos_bridge) is active, Control Center
+  # Xiaomi Share drives xos0 directly via IDomesticXOsComm — do not also start awdl0.
+  if [ -f /data/adb/razr-airdrop/xos_enable ] || [ -f "$RUN_DIR/xos.active" ] || pidof xos_bridge >/dev/null 2>&1 || pgrep -x xos_bridge >/dev/null 2>&1; then
     _xs_last=""
     _xs_armed=0
     _xs_sync_enabled=0

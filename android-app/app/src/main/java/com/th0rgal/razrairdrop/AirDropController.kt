@@ -84,6 +84,10 @@ data class AirDropState(
     val wifiOffAuto: Boolean = true,
     val wifiSuspended: Boolean = false,
     val xiaomiShareSync: Boolean = false,
+    val xosEnabled: Boolean = false,
+    val xosServiceReady: Boolean = false,
+    val wonderSysctl: Boolean = false,
+    val xosActive: Boolean = false,
     val pendingRequest: String = "",
     val lastError: String = "",
     val peers: List<AirDropPeer> = emptyList(),
@@ -245,6 +249,12 @@ object AirDropController {
     /** Arm HyperOS native Xiaomi Share ("Everyone for 10 min") via Settings.System mishare_switch_status=2. */
     suspend fun armNativeXiaomiShare(context: Context? = null): AirDropState {
         val res = runCtl("arm-xiaomi-share", timeoutMs = 15_000L)
+        return parseCommandState(res)
+    }
+
+    /** Enable or disable Native HyperOS Xiaomi Share Dual Mode (xos_bridge HAL + Share Sheet entry). */
+    suspend fun setNativeXiaomiShare(enabled: Boolean, context: Context? = null): AirDropState {
+        val res = runCtl("set-xos ${if (enabled) 1 else 0}", timeoutMs = 20_000L)
         return parseCommandState(res)
     }
 
@@ -609,6 +619,10 @@ object AirDropController {
             wifiOffAuto = obj.optString("wifi_off_mode", "auto") != "never",
             wifiSuspended = obj.optBoolean("wifi_suspended", false),
             xiaomiShareSync = obj.optBoolean("xiaomi_share_sync", false),
+            xosEnabled = obj.optBoolean("xos_enabled", false),
+            xosServiceReady = obj.optBoolean("xos_service_ready", false),
+            wonderSysctl = obj.optBoolean("wonder_sysctl", false),
+            xosActive = obj.optBoolean("xos_active", false),
             pendingRequest = obj.optString("pending_request", ""),
             lastError = obj.optString("last_error", ""),
             peers = peers,

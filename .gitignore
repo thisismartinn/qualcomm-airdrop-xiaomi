@@ -9,10 +9,6 @@ android-app/.gradle/
 android-app/build/
 android-app/app/build/
 android-app/local.properties
-lsposed-coex/.gradle/
-lsposed-coex/build/
-lsposed-coex/app/build/
-lsposed-coex/local.properties
 build-out/
 work/
 tools/netblast/target/
