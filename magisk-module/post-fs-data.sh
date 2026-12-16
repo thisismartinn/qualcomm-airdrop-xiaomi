@@ -157,25 +157,39 @@ fi
 # Hardware-verified +58.8% RX winner (30.59 MB/s vs 19.26 MB/s, 0 malformed):
 # dp_rx_buffer_size=4096 fits 3895 B Mac A-MSDUs in a single RX buffer.
 # Enabled by default inside the boot-loop guard; opt-out via: touch $CFG_DIR/rx_buf_stock.
-if [ ! -f "$CFG_DIR/rx_buf_stock" ]; then
+# Opt-in Phase 3B INI experiments:
+#   touch $CFG_DIR/enable_sbs   -> override enable_sbs=1 (test 5G-Low + 5G-High dual-MAC SBS)
+#   touch $CFG_DIR/mcc_adaptive -> override gEnableMCCAdaptiveScheduler=1
+_ini_rx4k=0; [ ! -f "$CFG_DIR/rx_buf_stock" ] && _ini_rx4k=1
+_ini_sbs=0;  [ -f "$CFG_DIR/enable_sbs" ] && _ini_sbs=1
+_ini_mcca=0; [ -f "$CFG_DIR/mcc_adaptive" ] && _ini_mcca=1
+
+if [ "$_ini_rx4k" = 1 ] || [ "$_ini_sbs" = 1 ] || [ "$_ini_mcca" = 1 ]; then
   INI_DST="/vendor/firmware/wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini"
   INI_GEN="$CFG_DIR/WCNSS_qcom_cfg.ini"
   if [ -r "$INI_DST" ]; then
+    _emit_ini_overrides() {
+      [ "$_ini_rx4k" = 1 ] && echo 'dp_rx_buffer_size=4096'
+      [ "$_ini_sbs" = 1 ]  && echo 'enable_sbs=1'
+      [ "$_ini_mcca" = 1 ] && echo 'gEnableMCCAdaptiveScheduler=1'
+    }
     _added=0
     while IFS= read -r _line || [ -n "$_line" ]; do
       case "$_line" in
-        dp_rx_buffer_size=*) continue ;;
-        END) [ "$_added" = 1 ] || { echo 'dp_rx_buffer_size=4096'; _added=1; } ;;
+        dp_rx_buffer_size=*|dp_rx_buffer_size\ =*) [ "$_ini_rx4k" = 1 ] && continue ;;
+        enable_sbs=*|enable_sbs\ =*) [ "$_ini_sbs" = 1 ] && continue ;;
+        gEnableMCCAdaptiveScheduler=*|gEnableMCCAdaptiveScheduler\ =*) [ "$_ini_mcca" = 1 ] && continue ;;
+        END) [ "$_added" = 1 ] || { _emit_ini_overrides; _added=1; } ;;
       esac
       printf '%s\n' "$_line"
     done < "$INI_DST" > "$INI_GEN.tmp" 2>/dev/null
     if [ -s "$INI_GEN.tmp" ]; then
-      [ "$_added" = 1 ] || echo 'dp_rx_buffer_size=4096' >> "$INI_GEN.tmp"
+      [ "$_added" = 1 ] || _emit_ini_overrides >> "$INI_GEN.tmp"
       mv -f "$INI_GEN.tmp" "$INI_GEN"
       chmod 0644 "$INI_GEN" 2>/dev/null || true
       chcon --reference="$INI_DST" "$INI_GEN" 2>/dev/null || true
       if mount --bind "$INI_GEN" "$INI_DST" 2>/dev/null; then
-        fw_log "bind-mounted WCNSS_qcom_cfg.ini with dp_rx_buffer_size=4096"
+        fw_log "bind-mounted WCNSS_qcom_cfg.ini (rx4k=$_ini_rx4k sbs=$_ini_sbs mcc_adaptive=$_ini_mcca)"
       else
         fw_log "WARN: WCNSS_qcom_cfg.ini bind mount failed; keeping stock INI"
       fi
