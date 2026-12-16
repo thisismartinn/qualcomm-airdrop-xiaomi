@@ -1135,15 +1135,23 @@ check_xiaomi_share_sync() {
   fi
 }
 
-# Opt-in Phase 3A remote peer registration for Wondertap HW A-MPDU / Block-Ack TX.
-# Enabled when /data/adb/razr-airdrop/wonder_peer_sync contains '1'.
+# Phase 3A remote peer registration for Wondertap HW A-MPDU / Block-Ack TX & RX.
+# Auto-enabled when /data/adb/razr-airdrop/fw_active == s26u (Wonder Gen-2 FW);
+# explicit /data/adb/razr-airdrop/wonder_peer_sync ('1' or '0') always overrides.
 _wp_synced=""
 sync_wonder_peers() {
   _wp_param="/sys/module/qca_cld3_peach_v2/parameters/wonder_peer"
   _wp_probe="/sys/module/qca_cld3_peach_v2/parameters/wonder_probe"
   _wp_flag="/data/adb/razr-airdrop/wonder_peer_sync"
+  _wp_fw="/data/adb/razr-airdrop/fw_active"
   [ -w "$_wp_param" ] || { _wp_synced=""; return 0; }
-  if [ ! -f "$_wp_flag" ] || [ "$(tr -cd '0-9' < "$_wp_flag" 2>/dev/null | head -c 1)" != "1" ]; then
+  _wp_en=0
+  if [ -f "$_wp_flag" ]; then
+    [ "$(tr -cd '0-9' < "$_wp_flag" 2>/dev/null | head -c 1)" = "1" ] && _wp_en=1
+  elif [ -r "$_wp_fw" ] && [ "$(tr -cd 'a-z0-9_-' < "$_wp_fw" 2>/dev/null | head -c 16)" = "s26u" ]; then
+    _wp_en=1
+  fi
+  if [ "$_wp_en" != "1" ]; then
     if [ -n "$_wp_synced" ]; then
       echo clear > "$_wp_param" 2>/dev/null || true
       _wp_synced=""
@@ -1167,12 +1175,14 @@ sync_wonder_peers() {
     done < "$PEERS_FILE"
   fi
   [ "$_want" = "$_wp_synced" ] && return 0
-  for _old in $_wp_synced; do
-    case " $_want " in
-      *" $_old "*) ;;
-      *) echo "del $_old" > "$_wp_param" 2>/dev/null || true ;;
-    esac
-  done
+  if [ ! -f "$RUN_DIR/send.active" ]; then
+    for _old in $_wp_synced; do
+      case " $_want " in
+        *" $_old "*) ;;
+        *) echo "del $_old" > "$_wp_param" 2>/dev/null || true ;;
+      esac
+    done
+  fi
   for _new in $_want; do
     case " $_wp_synced " in
       *" $_new "*) ;;
@@ -1199,20 +1209,20 @@ while true; do
   if [ $((tick % 300)) -eq 0 ]; then
     find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' \) -mmin +5 -delete 2>/dev/null || true
   fi
-  # Refresh state.json, Xiaomi Share toggle sync, and opt-in wonder_peer sync every ~2s (10 * 0.2s)
+  # Refresh state.json and Xiaomi Share toggle sync every ~2s (10 * 0.2s)
   if [ $((tick % 10)) -eq 0 ]; then
     "$CTL" status >/dev/null 2>&1 || true
     check_xiaomi_share_sync
-    sync_wonder_peers
   fi
   # Check incoming Ask-mode prompt every ~0.4s for snappy heads-up popups
   if [ $((tick % 2)) -eq 0 ]; then
     check_incoming_prompt
     poll_transfer_progress
   fi
-  # Enforce idle discoverable auto-off every ~1s
+  # Enforce idle discoverable auto-off and sync wonder peers every ~1s (5 * 0.2s)
   if [ $((tick % 5)) -eq 0 ]; then
     check_auto_off
+    sync_wonder_peers
   fi
   # Self-heal check every ~20 s; act only after two consecutive bad readings (~40 s) and at most
   # three restarts per 10 minutes.

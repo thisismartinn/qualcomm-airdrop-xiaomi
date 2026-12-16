@@ -1,0 +1,40 @@
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+@@ -300,6 +300,11 @@
+ 	return qdf_status_to_os_return(status);
+ }
+ 
++static bool wonder_allow_mcc;
++module_param(wonder_allow_mcc, bool, 0644);
++MODULE_PARM_DESC(wonder_allow_mcc,
++		 "Allow Wondertap 5 GHz MCC/same-block coexistence with active STA (bypass policy_mgr gate)");
++
+ static
+ int __wlan_hdd_start_wondertap_intf(struct hdd_context *hdd_ctx,
+ 				    struct hdd_adapter *adapter,
+@@ -325,8 +330,13 @@
+ 					  params->channel.freq,
+ 					  wlan_hdd_wondertap_bw_to_hw_mode_bw(params->channel.bandwidth),
+ 					  0, adapter->deflink->vdev_id)) {
+-		ret = -EPERM;
+-		goto stop_adapter;
++		if (READ_ONCE(wonder_allow_mcc)) {
++			pr_info("WONDER_MCC: bypassing policy_mgr_allow_concurrency for freq=%u bw=%u\n",
++				params->channel.freq, params->channel.bandwidth);
++		} else {
++			ret = -EPERM;
++			goto stop_adapter;
++		}
+ 	}
+ 
+ 	vdev = hdd_objmgr_get_vdev_by_user(adapter->deflink, WLAN_DP_ID);
+@@ -755,7 +765,8 @@
+ 	if (errno)
+ 		goto stop_trans;
+ 
+-	if (!policy_mgr_is_chan_change_allowed_for_passthru(hdd_ctx->psoc,
++	if (!READ_ONCE(wonder_allow_mcc) &&
++	    !policy_mgr_is_chan_change_allowed_for_passthru(hdd_ctx->psoc,
+ 							    wt_adapter->deflink->vdev_id,
+ 							    params->freq,
+ 							    wlan_hdd_wondertap_bw_to_hw_mode_bw(params->bandwidth))) {

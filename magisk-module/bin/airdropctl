@@ -149,6 +149,19 @@ is_wonder_driver() {
   [ -e "$PARAMS/wonder_probe" ]
 }
 
+fw_profile() {
+  [ -r "$CFG_DIR/fw_active" ] || return 0
+  tr -cd 'a-z0-9_-' < "$CFG_DIR/fw_active" 2>/dev/null | head -c 16
+}
+
+wonder_peer_sync_enabled() {
+  if [ -f "$CFG_DIR/wonder_peer_sync" ]; then
+    [ "$(tr -cd '0-9' < "$CFG_DIR/wonder_peer_sync" 2>/dev/null | head -c 1)" = "1" ]
+    return $?
+  fi
+  [ "$(fw_profile)" = "s26u" ]
+}
+
 is_driver_loaded() {
   [ -e "$PARAMS/wonder_probe" ] || [ -e "$PARAMS/awdl_enable" ]
 }
@@ -488,31 +501,36 @@ radio_up() {
   if is_wonder_driver; then
     _mon_iface="wondertap0"
     if ! is_awdl_enabled; then
+      _same_80m=0
+      _allow_mcc=0
+      _want_mcc=0
       _wlan_freq="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
       if [ -n "$_wlan_freq" ] && [ "$_wlan_freq" -gt 3000 ] 2>/dev/null && [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
         # Same 80 MHz channel block = pure SCC (zero MCC time-slicing): keep 5 GHz Wi-Fi connected.
-        _same_80m=0
         if [ "$AWDL_FREQ" -ge 5735 ] && [ "$AWDL_FREQ" -le 5815 ] && [ "$_wlan_freq" -ge 5735 ] && [ "$_wlan_freq" -le 5815 ]; then
           _same_80m=1
         elif [ "$AWDL_FREQ" -ge 5170 ] && [ "$AWDL_FREQ" -le 5250 ] && [ "$_wlan_freq" -ge 5170 ] && [ "$_wlan_freq" -le 5250 ]; then
           _same_80m=1
         fi
-        _allow_mcc=0
         [ -f "$CFG_DIR/wonder_allow_mcc" ] && [ "$(tr -cd '0-9' < "$CFG_DIR/wonder_allow_mcc" 2>/dev/null | head -c 1)" = "1" ] && _allow_mcc=1
         if [ "$_same_80m" = "1" ]; then
+          _want_mcc=1
           wifi_log "5 GHz SCC: wlan0 ($_wlan_freq MHz) shares 80 MHz block with AWDL ($AWDL_FREQ MHz); keeping Wi-Fi on"
         elif [ "$_allow_mcc" = "1" ]; then
+          _want_mcc=1
           wifi_log "5 GHz MCC opt-in (wonder_allow_mcc=1): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
         elif [ "$WIFI_OFF_MODE" = "auto" ]; then
           if ! wifi_try_roam_2g; then
             wifi_suspend "wlan0 on $_wlan_freq MHz, wondertap0 on $AWDL_FREQ MHz (80 MHz)"
           fi
         else
+          _want_mcc=1
           wifi_log "5 GHz MCC (WIFI_OFF_MODE=never): keeping wlan0 ($_wlan_freq MHz) alongside AWDL ($AWDL_FREQ MHz)"
         fi
       fi
       _cc="$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z][A-Z]\):.*/\1/p' | head -n1)"
       [ -n "$_cc" ] || _cc="US"
+      _fw_prof="$(fw_profile)"
       _want_bw=20
       _want_phy=0
       _want_mcs=0
@@ -520,14 +538,18 @@ radio_up() {
       if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
         _want_bw=80
         _want_phy=2
-        _want_mcs=7
+        if [ "$_fw_prof" = "s26u" ]; then
+          _want_mcs=9
+        else
+          _want_mcs=7
+        fi
         if [ -f "$CFG_DIR/wonder_mcs" ]; then
           _ov_mcs="$(cat "$CFG_DIR/wonder_mcs" 2>/dev/null | tr -cd '0-9' | head -c 3)"
           case "$_ov_mcs" in 0|1|2|3|4|5|6|7|8|9|10|11|255) _want_mcs="$_ov_mcs" ;; esac
         fi
         _want_nss=2
       fi
-      # Phase 2 opt-in Wondertap kernel knobs (default to exact exp values when absent).
+      # Phase 2/3A Wondertap kernel knobs (profile-aware defaults; explicit files always override).
       _want_gi=0
       if [ -f "$CFG_DIR/wonder_gi" ]; then
         _ov_gi="$(cat "$CFG_DIR/wonder_gi" 2>/dev/null | tr -cd '0-9' | head -c 1)"
@@ -548,7 +570,11 @@ radio_up() {
         _ov_tid="$(cat "$CFG_DIR/wonder_data_tid" 2>/dev/null | tr -cd '0-9' | head -c 1)"
         case "$_ov_tid" in 0|1|2|3|4|5|6|7) _want_tid="$_ov_tid" ;; esac
       fi
-      _want_ast=1
+      if [ "$_fw_prof" = "s26u" ]; then
+        _want_ast=1
+      else
+        _want_ast=0
+      fi
       if [ -f "$CFG_DIR/wonder_ast_override" ]; then
         _ov_ast="$(cat "$CFG_DIR/wonder_ast_override" 2>/dev/null | tr -cd '0-9' | head -c 1)"
         case "$_ov_ast" in 0|1) _want_ast="$_ov_ast" ;; esac
@@ -565,6 +591,7 @@ radio_up() {
       [ -w "$PARAMS/wonder_nonaggr_retry" ] && echo "$_want_nretry"    > "$PARAMS/wonder_nonaggr_retry" 2>/dev/null || true
       [ -w "$PARAMS/wonder_data_tid" ]      && echo "$_want_tid"       > "$PARAMS/wonder_data_tid"      2>/dev/null || true
       [ -w "$PARAMS/wonder_ast_override" ]  && echo "$_want_ast"       > "$PARAMS/wonder_ast_override"  2>/dev/null || true
+      [ -w "$PARAMS/wonder_allow_mcc" ]     && echo "$_want_mcc"       > "$PARAMS/wonder_allow_mcc"     2>/dev/null || true
       if ! echo 2 > "$PARAMS/wonder_probe" 2>/dev/null; then
         # If 5 GHz SBS/SCC failed while wlan0 is on 5 GHz, fall back to 2.4 GHz Ch 6 (DBS)
         if [ "$AWDL_FREQ" -gt 3000 ] 2>/dev/null; then
@@ -581,7 +608,7 @@ radio_up() {
           return 1
         fi
       fi
-      wifi_log "wondertap enabled: $(cat "$PARAMS/wonder_probe" 2>/dev/null) ast_override=$(cat "$PARAMS/wonder_ast_override" 2>/dev/null || echo n/a)"
+      wifi_log "wondertap enabled: fw=${_fw_prof:-unknown} $(cat "$PARAMS/wonder_probe" 2>/dev/null) ast_override=$(cat "$PARAMS/wonder_ast_override" 2>/dev/null || echo n/a) mcc=$(cat "$PARAMS/wonder_allow_mcc" 2>/dev/null || echo n/a)"
     fi
     if grep -q 'bw=80' "$PARAMS/wonder_probe" 2>/dev/null; then
       _vht80=1
@@ -1200,6 +1227,17 @@ cmd_send() {
       return 1
     }
     sleep 1
+  fi
+
+  # Pre-register target peer before launching owly send so ephemeral sends get
+  # peer-AST A-MPDU throughput from the very first packet (without waiting for airdropd).
+  if [ -n "$target_mac" ] && is_wonder_driver && wonder_peer_sync_enabled && [ -w "$PARAMS/wonder_peer" ]; then
+    _norm_mac="$(printf '%s' "$target_mac" | tr 'A-Z' 'a-z' | grep -oE '([0-9a-f]{2}:){5}[0-9a-f]{2}' | head -n1)"
+    if [ -n "$_norm_mac" ]; then
+      if echo "add $_norm_mac" > "$PARAMS/wonder_peer" 2>/dev/null; then
+        wifi_log "send: pre-registered wonder_peer $_norm_mac"
+      fi
+    fi
   fi
 
   out_file="$RUN_DIR/send.out.$$"

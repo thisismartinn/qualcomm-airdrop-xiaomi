@@ -121,7 +121,8 @@ apply_stage_knobs() {
   STAGE_NEEDS_PEER=0
   clear_all_knobs
   case "$stage" in
-    baseline) ;;
+    baseline)
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 0 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs && echo 0 > $CFG_DIR/wonder_gi" ;;
     upload_store)
       dev ": > $CFG_DIR/upload_store" ;;
     bbr_cwnd)
@@ -140,19 +141,19 @@ apply_stage_knobs() {
       dev "echo 255 > $CFG_DIR/wonder_mcs" ;;
     peer_ast_mcs7)
       STAGE_NEEDS_PEER=1
-      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 1 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
     peer_ast_mcs9)
       STAGE_NEEDS_PEER=1
-      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs" ;;
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs" ;;
     peer_ast_mcs9_sgi)
       STAGE_NEEDS_PEER=1
-      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs && echo 1 > $CFG_DIR/wonder_gi" ;;
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 1 > $CFG_DIR/wonder_ast_override && echo 9 > $CFG_DIR/wonder_mcs && echo 1 > $CFG_DIR/wonder_gi" ;;
     peer_ast_ra)
       STAGE_NEEDS_PEER=1
-      dev "echo 1 > $CFG_DIR/wonder_ast_override && echo 255 > $CFG_DIR/wonder_mcs" ;;
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 1 > $CFG_DIR/wonder_ast_override && echo 255 > $CFG_DIR/wonder_mcs" ;;
     peer_ast_off)
       STAGE_NEEDS_PEER=1
-      dev "echo 0 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
+      dev "echo 0 > $CFG_DIR/wonder_peer_sync && echo 0 > $CFG_DIR/wonder_ast_override && echo 7 > $CFG_DIR/wonder_mcs" ;;
     *)
       echo "ERROR: unknown stage '$stage'" >&2; return 1 ;;
   esac
