@@ -67,8 +67,17 @@ fi
 # 4b. Phase 3C (Dual Mode): publish com.domestic.xoscomm.IDomesticXOsComm/default for
 #     native HyperOS 4 Xiaomi Share ("Share with Apple devices") unless stock already owns it
 #     or user opted out via /data/adb/razr-airdrop/xos_disable.
-if [ -x "$MODDIR/bin/xos_bridge" ] && [ ! -f "$CFG_DIR/xos_disable" ] &&
+if [ -f "$MODDIR/bin/xos_bridge" ] && [ ! -f "$CFG_DIR/xos_disable" ] &&
    [ -e /sys/module/qca_cld3_peach_v2/parameters/wonder_probe ]; then
+  chmod 0755 "$MODDIR/bin/xos_bridge" 2>/dev/null || true
+  # Bug #2 fix: Android 16 netpolicy APP_BACKGROUND drops incoming TCP on xos0 when
+  # com.miui.mishare.connectivity receives in the background (ReceiveWindow).
+  dumpsys deviceidle whitelist +com.miui.mishare.connectivity >/dev/null 2>&1 || true
+  _ms_uid="$(pm list packages -U com.miui.mishare.connectivity 2>/dev/null | sed -n 's/.*uid:\([0-9][0-9]*\).*/\1/p' | head -n1)"
+  if [ -n "$_ms_uid" ]; then
+    cmd netpolicy add restrict-background-whitelist "$_ms_uid" >/dev/null 2>&1 || true
+    log "Whitelisted com.miui.mishare.connectivity (uid=$_ms_uid) for background xos0 receive"
+  fi
   if /system/bin/service check com.domestic.xoscomm.IDomesticXOsComm/default 2>&1 | grep -q ': found'; then
     log "IDomesticXOsComm/default already published; skipping xos_bridge"
   else
@@ -84,6 +93,8 @@ if [ -x "$MODDIR/bin/xos_bridge" ] && [ ! -f "$CFG_DIR/xos_disable" ] &&
     ) </dev/null >/dev/null 2>&1 &
     echo $! > "$RUN_DIR/xos_bridge.sup.pid"
   fi
+  # Ensure HyperOS Share Sheet entry is enabled once xos_bridge + wonder_enable are up.
+  ( sleep 2; pm enable com.miui.mishare.connectivity/com.xiaomi.sharop.AirDropShareTrampolineActivity >/dev/null 2>&1 || true ) </dev/null >/dev/null 2>&1 &
 fi
 
 # 5. Optionally auto-start AWDL + receiver if user enabled auto-start in config

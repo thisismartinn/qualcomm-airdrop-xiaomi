@@ -48,6 +48,7 @@ public final class CoexModule extends XposedModule {
         }
         if (PACKAGE.equals(processName)) {
             installStaHook(param);
+            installWonderAvailabilityHook(param);
             try {
                 new ReceiveWindow().install(this, param.getApplicationInfo().sourceDir,
                         param.getClassLoader());
@@ -55,12 +56,27 @@ public final class CoexModule extends XposedModule {
                 Log.e(TAG, "receive window install failed", error);
             }
         } else if (UI_PROCESS.equals(processName)) {
+            installWonderAvailabilityHook(param);
             try {
                 new ReceivePage().install(this, param.getApplicationInfo().sourceDir,
                         param.getClassLoader());
             } catch (Throwable error) {
                 Log.e(TAG, "receive page install failed; stock receive page stays", error);
             }
+        }
+    }
+
+    private void installWonderAvailabilityHook(XposedModuleInterface.PackageReadyParam param) {
+        try {
+            Method isWonderEnabled = WonderAvailabilityResolver.resolve(
+                    param.getApplicationInfo().sourceDir, param.getClassLoader());
+            hook(isWonderEnabled)
+                    .setId("wonder_availability")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> Boolean.TRUE);
+            Log.i(TAG, "installed wonder availability hook=" + isWonderEnabled);
+        } catch (Throwable error) {
+            Log.w(TAG, "wonder availability hook skipped (relying on kernel sysctl)", error);
         }
     }
 

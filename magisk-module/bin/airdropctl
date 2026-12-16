@@ -193,6 +193,11 @@ radio_disable() {
   else
     echo 0 > "$PARAMS/awdl_enable" 2>/dev/null || true
   fi
+  if [ -f "$RUN_DIR/tcp_mtu_probing.orig" ]; then
+    _orig_mtu_p="$(tr -cd '0-9' < "$RUN_DIR/tcp_mtu_probing.orig" 2>/dev/null | head -c 2)"
+    rm -f "$RUN_DIR/tcp_mtu_probing.orig"
+    [ -n "$_orig_mtu_p" ] && sysctl -w "net.ipv4.tcp_mtu_probing=$_orig_mtu_p" 2>/dev/null || true
+  fi
 }
 
 is_softap_active() {
@@ -804,24 +809,29 @@ radio_up() {
         wifi_log "$_tap txqueuelen=$_txq"
       fi
     fi
+    # Lock TAP IPv6 link-local route MTU to 1450 and disable TCP MTU blackhole probing
+    # (stock tcp_mtu_probing=1 collapses MSS 1378->64 on brief 5 GHz MCC retransmit bursts).
+    if [ ! -f "$RUN_DIR/tcp_mtu_probing.orig" ] && [ -r /proc/sys/net/ipv4/tcp_mtu_probing ]; then
+      cat /proc/sys/net/ipv4/tcp_mtu_probing > "$RUN_DIR/tcp_mtu_probing.orig" 2>/dev/null || true
+    fi
+    sysctl -w net.ipv4.tcp_mtu_probing=0 2>/dev/null || true
     # Optional per-route TCP congestion control / initcwnd strictly on TAP (table 250).
     # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched.
     _tcp_cc=""; _icwnd=""; _irwnd=""
     [ -f "$CFG_DIR/tcp_cong" ]     && _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
     [ -f "$CFG_DIR/tcp_initcwnd" ] && _icwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initcwnd" 2>/dev/null | head -c 4)"
     [ -f "$CFG_DIR/tcp_initrwnd" ] && _irwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initrwnd" 2>/dev/null | head -c 4)"
-    if [ -n "$_tcp_cc" ] || [ -n "$_icwnd" ] || [ -n "$_irwnd" ]; then
-      sleep 0.3 2>/dev/null || true
-      _rargs=""
-      [ -n "$_tcp_cc" ] && _rargs="$_rargs congctl $_tcp_cc"
-      [ -n "$_icwnd" ]  && _rargs="$_rargs initcwnd $_icwnd"
-      [ -n "$_irwnd" ]  && _rargs="$_rargs initrwnd $_irwnd"
-      # shellcheck disable=SC2086
-      if ip -6 route replace fe80::/64 dev "$_tap" table 250 $_rargs 2>/dev/null; then
-        wifi_log "$_tap route tuned (table 250):$_rargs"
-      else
-        wifi_log "WARN: $_tap route tune failed:$_rargs"
-      fi
+    sleep 0.2 2>/dev/null || true
+    _rargs="mtu lock 1450"
+    [ -n "$_tcp_cc" ] && _rargs="$_rargs congctl $_tcp_cc"
+    [ -n "$_icwnd" ]  && _rargs="$_rargs initcwnd $_icwnd"
+    [ -n "$_irwnd" ]  && _rargs="$_rargs initrwnd $_irwnd"
+    # shellcheck disable=SC2086
+    if ip -6 route replace fe80::/64 dev "$_tap" table 250 $_rargs 2>/dev/null; then
+      ip -6 route replace fe80::/64 dev "$_tap" $_rargs 2>/dev/null || true
+      wifi_log "$_tap route tuned (table 250): $_rargs"
+    else
+      wifi_log "WARN: $_tap route tune failed: $_rargs"
     fi
     sysctl -w net.core.wmem_max=4194304     2>/dev/null || true
     sysctl -w net.core.rmem_max=4194304     2>/dev/null || true
@@ -920,6 +930,22 @@ awdl_health_check() {
 xos_yield_if_active() {
   if [ -f "$XOS_ACTIVE_FILE" ] || [ -d /sys/class/net/xos0 ]; then
     wifi_log "Dual Mode: yielding active xos0 session to companion app"
+    # Notify Xiaomi Share so AirDropService/AwdlManager clears its cached xos0 state;
+    # otherwise a subsequent mishare_switch_status=2 transition sees stale "already up".
+    _msw="$(settings get system mishare_switch_status 2>/dev/null | tr -cd '0-9')"
+    if [ "$_msw" = "2" ]; then
+      settings put system mishare_switch_status 1 >/dev/null 2>&1 || true
+    fi
+    am startservice -n com.miui.mishare.connectivity/.MiShareService \
+      -a com.miui.mishare.action.AIRDROP_FORCE_STOP_RECEIVE >/dev/null 2>&1 || true
+    _yi=0
+    while [ "$_yi" -lt 13 ]; do
+      if [ ! -f "$XOS_ACTIVE_FILE" ] && [ ! -d /sys/class/net/xos0 ]; then
+        return 0
+      fi
+      sleep 0.2 2>/dev/null || sleep 1
+      _yi=$((_yi + 1))
+    done
     cmd_xos_stop >/dev/null 2>&1 || true
   fi
 }

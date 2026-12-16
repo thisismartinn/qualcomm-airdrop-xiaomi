@@ -22,6 +22,7 @@ set_perm "$MODPATH/uninstall.sh" 0 0 0755
 set_perm "$MODPATH/bin/owly" 0 0 0755
 set_perm "$MODPATH/bin/airdropctl" 0 0 0755
 set_perm "$MODPATH/bin/airdropd" 0 0 0755
+[ -f "$MODPATH/bin/xos_bridge" ] && set_perm "$MODPATH/bin/xos_bridge" 0 0 0755
 
 mkdir -p /data/adb/razr-airdrop
 chmod 0755 /data/adb/razr-airdrop

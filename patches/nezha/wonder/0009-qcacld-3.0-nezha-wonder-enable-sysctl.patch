@@ -1,0 +1,96 @@
+diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+index 9913ab2..c0eff05 100644
+--- a/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
++++ b/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+@@ -18,6 +18,9 @@
+ #include "cds_api.h"
+ #include "cdp_txrx_ctrl.h"
+ #include "wlan_cm_roam_ucfg_api.h"
++#include <linux/cred.h>
++#include <linux/sysctl.h>
++#include <net/net_namespace.h>
+ 
+ static struct hdd_wondertap_context *g_wt_ctx;
+ static DEFINE_MUTEX(g_wt_ctx_mutex);
+@@ -1030,8 +1033,73 @@ static const qdf_wondertap_priv_t wlan_drv_wondertap_priv = {
+ 	.wonder_ops = &wlan_drv_wondertap_ops,
+ };
+ 
++static DEFINE_MUTEX(wonder_enable_sysctl_lock);
++static struct ctl_table_header *wonder_enable_sysctl_hdr;
++static int wonder_enable_val = 1;
++static int wonder_enable_min;
++static int wonder_enable_max = 1;
++
++static int wonder_enable_proc_handler(const struct ctl_table *table, int write,
++				      void *buffer, size_t *lenp, loff_t *ppos)
++{
++	struct ctl_table local = *table;
++	int value;
++	int ret;
++
++	mutex_lock(&wonder_enable_sysctl_lock);
++	value = wonder_enable_val;
++	local.data = &value;
++	ret = proc_dointvec_minmax(&local, write, buffer, lenp, ppos);
++	if (!ret && write) {
++		if (!value && __kuid_val(current_euid()) == 1000)
++			pr_info("WONDERTAP: ignored wonder_enable=0 from system_server\n");
++		else
++			wonder_enable_val = value;
++	}
++	mutex_unlock(&wonder_enable_sysctl_lock);
++	return ret;
++}
++
++static struct ctl_table wonder_enable_sysctl_table[] = {
++	{
++		.procname = "wonder_enable",
++		.data = &wonder_enable_val,
++		.maxlen = sizeof(wonder_enable_val),
++		.mode = 0644,
++		.proc_handler = wonder_enable_proc_handler,
++		.extra1 = &wonder_enable_min,
++		.extra2 = &wonder_enable_max,
++	},
++};
++
++static void wonder_enable_sysctl_register(void)
++{
++	mutex_lock(&wonder_enable_sysctl_lock);
++	if (!wonder_enable_sysctl_hdr) {
++		wonder_enable_sysctl_hdr = register_net_sysctl(
++			&init_net, "net/wonder", wonder_enable_sysctl_table);
++		if (wonder_enable_sysctl_hdr)
++			pr_info("WONDERTAP: registered /proc/sys/net/wonder/wonder_enable=%d\n",
++				wonder_enable_val);
++		else
++			pr_warn("WONDERTAP: failed to register /proc/sys/net/wonder/wonder_enable\n");
++	}
++	mutex_unlock(&wonder_enable_sysctl_lock);
++}
++
++static void wonder_enable_sysctl_unregister(void)
++{
++	mutex_lock(&wonder_enable_sysctl_lock);
++	if (wonder_enable_sysctl_hdr) {
++		unregister_net_sysctl_table(wonder_enable_sysctl_hdr);
++		wonder_enable_sysctl_hdr = NULL;
++	}
++	mutex_unlock(&wonder_enable_sysctl_lock);
++}
++
+ int wlan_hdd_wondertap_register_ops(struct device *dev)
+ {
++	wonder_enable_sysctl_register();
+ 	return pld_set_vendor_wonder_priv_data(dev, &wlan_drv_wondertap_priv);
+ }
+ 
+@@ -1043,6 +1111,7 @@ void wlan_hdd_wondertap_unregister_ops(struct device *dev, bool force_cleanup)
+ 	QDF_STATUS status;
+ 
+ 	hdd_enter();
++	wonder_enable_sysctl_unregister();
+ 	pld_set_vendor_wonder_priv_data(dev, NULL);
+ 	hdd_debug("g_wt_ctx_valid %d force %d",
+ 		  g_wt_ctx ? 1 : 0, force_cleanup);
