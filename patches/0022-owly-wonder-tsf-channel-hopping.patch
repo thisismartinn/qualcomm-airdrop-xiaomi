@@ -1,0 +1,349 @@
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -299,6 +299,8 @@
+     /// The sync master and its channel, while its sequence has no slot on
+     /// ours (a shared radio).
+     no_overlap: Option<(MacAddr, u8)>,
++    /// Optional Wonder TSF channel-hopping slot mask (bit i = slot i on home ch).
++    hop_mask: Option<u16>,
+     stats: Stats,
+ }
+ 
+@@ -323,6 +325,7 @@
+             echo_seq: 0,
+             resume: None,
+             no_overlap: None,
++            hop_mask: None,
+             stats: Stats::default(),
+         }
+     }
+@@ -392,6 +395,56 @@
+         &self.clock
+     }
+ 
++    /// Compute the idle 16-slot AWDL mask for Wonder TSF channel hopping:
++    /// slots 0-2 and 8-10 (matching macOS idle) plus at least one overlapping
++    /// slot per half-period for every valid peer.
++    pub fn hop_peer_slots(&self) -> (usize, u16) {
++        const BASE_MASK: u16 = 0x0707;
++        let home = self.cfg.radio.channel.0;
++        let mut valid = 0usize;
++        let mut extra = 0u16;
++        for p in self.peers.values() {
++            if !p.valid {
++                continue;
++            }
++            valid += 1;
++            let Some(seq) = p.sequence else { continue };
++            let mut m = 0u16;
++            for i in 0..crate::channel::SLOTS {
++                if seq.channel(i) == home {
++                    m |= 1u16 << i;
++                }
++            }
++            for half in 0..2 {
++                let hm = m & if half == 0 { 0x00ff } else { 0xff00 };
++                if hm & BASE_MASK != 0 {
++                    continue;
++                }
++                for i in 0..crate::channel::SLOTS {
++                    if hm & (1u16 << i) != 0 {
++                        extra |= 1u16 << i;
++                        break;
++                    }
++                }
++            }
++        }
++        (valid, BASE_MASK | extra)
++    }
++
++    /// Override the advertised/active channel sequence with a 16-bit slot mask
++    /// for Wonder TSF channel hopping (`None` restores normal behaviour).
++    pub fn set_hop_mask(&mut self, mask: Option<u16>) {
++        if self.hop_mask == mask {
++            return;
++        }
++        self.hop_mask = mask;
++        let before = self.sequence;
++        self.adopt_sequence();
++        if self.sequence != before {
++            self.stats.sequence_changes += 1;
++        }
++    }
++
+     pub fn stats(&self) -> &Stats {
+         &self.stats
+     }
+@@ -430,7 +483,7 @@
+     }
+ 
+     fn fixed(&self) -> bool {
+-        self.cfg.radio.presence == Presence::Fixed
++        self.cfg.radio.presence == Presence::Fixed && self.hop_mask.is_none()
+     }
+ 
+     fn receive(&mut self, now: Time, rssi: Option<i8>, bytes: &[u8], out: &mut Vec<Action>) {
+@@ -755,6 +808,17 @@
+     /// radio's presence allows.
+     fn adopt_sequence(&mut self) {
+         let home = self.cfg.radio.channel;
++        if let Some(mask) = self.hop_mask {
++            let mut seq = Sequence::empty(crate::channel::Encoding::OpClass);
++            for i in 0..crate::channel::SLOTS {
++                if mask & (1u16 << i) != 0 {
++                    seq.slots[i] = home.slot();
++                }
++            }
++            self.no_overlap = None;
++            self.sequence = seq;
++            return;
++        }
+         let master = if self.election.is_master() {
+             None
+         } else {
+--- a/crates/owly-awdl/src/driver.rs
++++ b/crates/owly-awdl/src/driver.rs
+@@ -36,6 +36,94 @@
+ /// How soon to try again once the radio's queue was full.
+ const RETRY_PAUSE: Duration = Duration::from_micros(500);
+ const STATS_EVERY: Duration = Duration::from_secs(10);
++const HOP_TICK_EVERY: Duration = Duration::from_millis(200);
++const HOP_RESEND_US: u64 = 1_000_000;
++const HOP_BUSY_US: u64 = 1_500_000;
++const HOP_DISCOVER_US: u64 = 6_000_000;
++const HOP_MIN_LEAD_US: u64 = 15_000;
++const WONDER_TSF_PATH: &str = "/sys/module/qca_cld3_peach_v2/parameters/wonder_tsf";
++const WONDER_SCHED_PATH: &str = "/sys/module/qca_cld3_peach_v2/parameters/wonder_schedule";
++
++fn read_wonder_tsf() -> Option<u32> {
++    let raw = std::fs::read_to_string(WONDER_TSF_PATH).ok()?;
++    for tok in raw.split_whitespace() {
++        if let Some(v) = tok.strip_prefix("tsf_us=") {
++            return v.parse().ok();
++        }
++    }
++    None
++}
++
++fn write_wonder_schedule(
++    switch_tsf: u32,
++    dwell_tu: u64,
++    next_idx: usize,
++    awdl_freq: u32,
++    sta_freq: u32,
++    mask: u16,
++) -> io::Result<()> {
++    let mut line = alloc::format!("{switch_tsf} {dwell_tu} {next_idx} ");
++    for i in 0..crate::channel::SLOTS {
++        if i > 0 {
++            line.push(',');
++        }
++        if mask & (1u16 << i) != 0 {
++            // role 0 = WNL_ROLE_RAW, bw 2 = 80 MHz
++            line.push_str(&alloc::format!("{awdl_freq}:2:0"));
++        } else {
++            // role 1 = WNL_ROLE_STA, bw 0 = 20 MHz (firmware uses STA's active bw)
++            line.push_str(&alloc::format!("{sta_freq}:0:1"));
++        }
++    }
++    line.push('\n');
++    std::fs::write(WONDER_SCHED_PATH, line.as_bytes())
++}
++
++struct WonderHop {
++    enabled: bool,
++    awdl_freq: u32,
++    sta_freq: u32,
++    mask: u16,
++    why: &'static str,
++    last_send: Time,
++    busy_until: Time,
++    last_traffic: u64,
++    last_discover: Time,
++    send_errs: u32,
++}
++
++impl WonderHop {
++    fn from_env(awdl_freq: u32) -> Self {
++        let sta_freq = std::env::var("OWLY_WONDER_HOP_STA_FREQ")
++            .ok()
++            .and_then(|v| v.trim().parse::<u32>().ok())
++            .unwrap_or(0);
++        let conflicts = sta_freq >= 4900 && !(5735..=5815).contains(&sta_freq);
++        let enabled = awdl_freq >= 5000
++            && conflicts
++            && std::path::Path::new(WONDER_TSF_PATH).exists()
++            && std::path::Path::new(WONDER_SCHED_PATH).exists();
++        if enabled {
++            tracing::info!(
++                "wonder channel hopping enabled: AWDL {} MHz sharing radio with STA {} MHz",
++                awdl_freq,
++                sta_freq
++            );
++        }
++        Self {
++            enabled,
++            awdl_freq,
++            sta_freq,
++            mask: 0,
++            why: "",
++            last_send: Time(0),
++            busy_until: Time(0),
++            last_traffic: 0,
++            last_discover: Time(0),
++            send_errs: 0,
++        }
++    }
++}
+ 
+ /// A frame heard on the air.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -135,8 +223,10 @@
+                     return;
+                 }
+             };
++            let awdl_freq = cfg.radio.channel.freq_mhz().unwrap_or(5745);
+             let result = rt.block_on(run(Driver {
+                 node: Node::new(cfg, Time(1)),
++                hop: WonderHop::from_env(awdl_freq),
+                 epoch: Instant::now(),
+                 air,
+                 netif,
+@@ -225,6 +315,7 @@
+     tx: TxStats,
+     timer: Time,
+     lateness: Lateness,
++    hop: WonderHop,
+ }
+ 
+ impl<A: Air, N: Netif> Driver<A, N> {
+@@ -410,6 +501,90 @@
+         });
+     }
+ 
++    fn hop_tick(&mut self, force_on_traffic: bool) {
++        if !self.hop.enabled {
++            return;
++        }
++        let now = self.now();
++        let st = self.node.stats();
++        let traffic = st.tx_unicast + st.rx_data;
++        if traffic != self.hop.last_traffic {
++            self.hop.last_traffic = traffic;
++            self.hop.busy_until = now.plus(HOP_BUSY_US);
++        } else if force_on_traffic {
++            return;
++        }
++        let (valid, mut mask) = self.node.hop_peer_slots();
++        let mut why = "";
++        if now < self.hop.busy_until {
++            why = "transfer";
++        } else if valid == 0 {
++            why = "no peer";
++        } else if self.hop.last_discover.0 == 0 || now.since(self.hop.last_discover) >= HOP_DISCOVER_US {
++            self.hop.last_discover = now;
++        }
++        if why.is_empty() && now.since(self.hop.last_discover) < (crate::channel::SLOTS as u64 / 2) * crate::sync::SLOT_US {
++            why = "discovery";
++        }
++        if !why.is_empty() {
++            mask = 0xffff;
++        }
++        let changed = mask != self.hop.mask || self.hop.last_send.0 == 0;
++        if changed {
++            self.hop.mask = mask;
++            self.node.set_hop_mask(Some(mask));
++            let was_disc = self.hop.why == "discovery";
++            let is_disc = why == "discovery";
++            if why != self.hop.why && !(was_disc && is_disc) {
++                tracing::info!(
++                    "wonder hopping: mask={:#06x} ({})",
++                    mask,
++                    if why.is_empty() { "idle" } else { why }
++                );
++            }
++        }
++        self.hop.why = why;
++        if !changed && now.since(self.hop.last_send) < HOP_RESEND_US {
++            return;
++        }
++        let t0 = self.now();
++        let Some(tsf_us) = read_wonder_tsf() else {
++            self.hop.send_errs = self.hop.send_errs.saturating_add(1);
++            if self.hop.send_errs <= 3 {
++                tracing::warn!("wonder hopping: failed to read {}", WONDER_TSF_PATH);
++            }
++            return;
++        };
++        let t1 = self.now();
++        let sample_now = Time(t0.0 + t1.since(t0) / 2);
++        let mut lead = self.node.clock().next_slot_us(sample_now);
++        let mut next_idx = (self.node.clock().slot(sample_now) + 1) % crate::channel::SLOTS;
++        if lead < HOP_MIN_LEAD_US {
++            lead += crate::sync::SLOT_US;
++            next_idx = (next_idx + 1) % crate::channel::SLOTS;
++        }
++        let switch_tsf = tsf_us.wrapping_add(lead as u32);
++        match write_wonder_schedule(
++            switch_tsf,
++            crate::sync::SLOT_TU,
++            next_idx,
++            self.hop.awdl_freq,
++            self.hop.sta_freq,
++            mask,
++        ) {
++            Ok(()) => {
++                self.hop.last_send = t1;
++                self.hop.send_errs = 0;
++            }
++            Err(e) => {
++                self.hop.send_errs = self.hop.send_errs.saturating_add(1);
++                if self.hop.send_errs <= 3 {
++                    tracing::warn!("wonder hopping: schedule write failed: {e}");
++                }
++            }
++        }
++    }
++
+     fn log_stats(&mut self) {
+         let s = self.node.stats();
+         let l = &self.lateness;
+@@ -452,8 +627,10 @@
+ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+     let mut stats = tokio::time::interval(STATS_EVERY);
+     let mut peers = tokio::time::interval(Duration::from_secs(1));
++    let mut hop_iv = tokio::time::interval(HOP_TICK_EVERY);
+     let now = d.now();
+     d.handle(Input::Timer(now));
++    d.hop_tick(false);
+     loop {
+         let wake = match d.retry_at() {
+             Some(retry) => d.instant(d.timer).min(retry),
+@@ -466,6 +643,9 @@
+                 Ok(rx) => {
+                     let now = d.now();
+                     d.handle(Input::Frame { rx_time: now, rssi: rx.rssi, bytes: &rx.bytes });
++                    if d.hop.mask != 0xffff {
++                        d.hop_tick(true);
++                    }
+                 }
+                 Err(e) => return Err(e.to_string()),
+             },
+@@ -486,6 +666,9 @@
+                     } else {
+                         d.handle(Input::Outbound { now, packet });
+                     }
++                    if d.hop.mask != 0xffff {
++                        d.hop_tick(true);
++                    }
+                 }
+                 Err(e) => return Err(e.to_string()),
+             },
+@@ -502,6 +685,7 @@
+             }
+             _ = stats.tick() => d.log_stats(),
+             _ = peers.tick() => d.publish_peers(),
++            _ = hop_iv.tick() => d.hop_tick(false),
+         }
+         d.flush_retries();
+     }

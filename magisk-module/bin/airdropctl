@@ -722,8 +722,18 @@ radio_up() {
     [ -f "$CFG_DIR/burst_pause_us" ]   && _owly_bpause="$(tr -cd '0-9' < "$CFG_DIR/burst_pause_us" 2>/dev/null | head -c 5)"
     [ -f "$CFG_DIR/tap_batch" ]        && _owly_tbatch="$(tr -cd '0-9' < "$CFG_DIR/tap_batch" 2>/dev/null | head -c 3)"
     [ -f "$CFG_DIR/unicast_guard_us" ] && _owly_guard="$(tr -cd '0-9' < "$CFG_DIR/unicast_guard_us" 2>/dev/null | head -c 5)"
+    # Phase 3B Stage 2: TSF-synced Wonder channel hopping when wlan0 stays on a conflicting 5 GHz channel.
+    _owly_hop_sta=""
+    if is_wonder_driver && [ ! -f "$CFG_DIR/wonder_hop_off" ] && [ -r "$PARAMS/wonder_tsf" ] && [ -w "$PARAMS/wonder_schedule" ]; then
+      _cur_wf="$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)"
+      if [ -n "$_cur_wf" ] && [ "$_cur_wf" -ge 4900 ] 2>/dev/null && [ "$AWDL_FREQ" -ge 5000 ] 2>/dev/null; then
+        if [ "$_cur_wf" -lt 5735 ] || [ "$_cur_wf" -gt 5815 ]; then
+          _owly_hop_sta="$_cur_wf"
+        fi
+      fi
+    fi
     # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
-    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us"
+    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us hop_sta=${_owly_hop_sta:-off}"
     # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
     # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
     _presence=share
@@ -733,6 +743,7 @@ radio_up() {
     # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
     RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" OWLY_AMSDU_MAX="${_owly_amsdu_max:-0}" \
       OWLY_UNICAST_QUEUE="${_owly_uq}" OWLY_BURST="${_owly_burst}" OWLY_BURST_PAUSE_US="${_owly_bpause}" OWLY_TAP_BATCH="${_owly_tbatch}" OWLY_UNICAST_GUARD_US="${_owly_guard}" \
+      OWLY_WONDER_HOP_STA_FREQ="${_owly_hop_sta}" \
       HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --presence "$_presence" \

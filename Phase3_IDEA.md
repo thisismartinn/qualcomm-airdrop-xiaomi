@@ -167,4 +167,17 @@ Validated on `nezha` (`OS4.0.9.0.XPACNXM`, `fw_active=s26u`, zero manual knob fi
   - **Decision:** Keep `wonder_allow_mcc` **opt-in** (default off) when promoting to `nezha-wonder-perf`; evaluate `enable_sbs=1` INI A/B or Stage 2 TSF channel-hopping (`WT_CMD_SCHEDULE`, `wmi_service 496`) next on `nezha-wonder-exp` before making 5 GHz MCC default.
 - **Reboot Fix:** Hardened `airdropd`, `service.sh`, and `airdropctl` (`read_pid`) to verify `/proc/<pid>/cmdline` and clean stale runtime PID files on boot so a recycled PID cannot silently block `airdropd` startup.
 
+---
+
+## 9. Phase 3B INI A/B (`7dc88b3`) & Stage 2 TSF Channel Hopping (`0008` + `0022`)
+
+- **SBS / MCC-Adaptive INI A/B (`7dc88b3` on `nezha` `5180 MHz` + `5745 MHz`):**
+  - `enable_sbs=1`: WCN7851 FW/BDF reports `hw_mode_id 5, supported_modes_bitmap 0x0` — **no 5G-Low + 5G-High SBS mode** is available in hardware/BDF, and enabling it degraded AWDL MCC stability.
+  - `gEnableMCCAdaptiveScheduler=1`: boosted 5 GHz MCC TX median from `4.44` → **`26.90 MB/s`** (`2.67, 26.90, 27.37 MB/s`, `97/97` 0% `wlan0` loss, `0` SSR), but Run 1 still stalled (`2.67 MB/s`) because autonomous MCC drifts out of phase with AWDL Ch 149 windows.
+  - Reboot PID fix (`d5af60a`) verified cleanly across both reboots (`daemon_running: true` immediately on boot).
+- **Stage 2 Implementation — TSF-Synced Wonder Channel Hopping (`wmi_service 496`):**
+  - **Kernel [`0008-qcacld-3.0-nezha-wonder-ch-hopping.patch`](patches/nezha/wonder/0008-qcacld-3.0-nezha-wonder-ch-hopping.patch):** observes `WMI_SERVICE_AVAILABLE` word 7 (`svc496`/`svc506`), exposes read-only `wonder_tsf` (`WT_CMD_TSF` `0x31005` / `WT_EVENT_TSF` `0x31002`, converting 960 kHz `tsf_low * 1024 / 960` paired with `ktime_get_ns()/1000`), and writable `wonder_schedule` (`WT_CMD_SCHEDULE` `0x5042`, up to 16 slots with `role 0 = RAW`, `role 1 = STA`).
+  - **Userspace [`0022-owly-wonder-tsf-channel-hopping.patch`](patches/0022-owly-wonder-tsf-channel-hopping.patch):** when `OWLY_WONDER_HOP_STA_FREQ` is passed by `airdropctl` during conflicting 5 GHz MCC, `owly` aligns both its advertised AWDL channel sequence and S26U FW's hardware schedule to `0x0707 | peer_slots` when idle (giving 62.5% of the radio to `wlan0`) and expands immediately to `0xffff` (100% Ch 149) on TX/RX traffic (with 1.5 s hold + periodic 6 s discovery).
+
+
 

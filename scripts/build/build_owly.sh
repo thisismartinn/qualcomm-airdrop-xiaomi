@@ -49,6 +49,7 @@ PATCH_FILES=(
   0019-owly-send-jp2-icon.patch
   0020-owly-tx-tuning-and-stats.patch
   0021-owly-concurrent-knock-and-phase-timing.patch
+  0022-owly-wonder-tsf-channel-hopping.patch
 )
 for pf in "${PATCH_FILES[@]}"; do
   git -C "$SRC_DIR" apply --check "$REPO_ROOT/patches/$pf" \
