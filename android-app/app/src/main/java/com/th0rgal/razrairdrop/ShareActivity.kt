@@ -364,16 +364,13 @@ private fun ShareSheetScreen(
                 scanning = false
                 return@launch
             }
-            // Discovery is bursty (AWDL availability windows): scan up to three times, stop at the
-            // first sendable device, and never drop a device found in an earlier round.
+            // owly browse now probes all AWDL peers concurrently and returns ~350 ms after
+            // the first Apple receiver answers, so a 4 s initial window finishes in < 1 s
+            // for an awake Mac while catching a waking iPhone without mid-window restarts.
             val merged = linkedMapOf<String, AirDropPeer>()
             var lastErr: String? = null
-            for (round in 1..3) {
-                val secs = when (round) {
-                    1 -> 2
-                    2 -> 4
-                    else -> 6
-                }
+            for (round in 1..2) {
+                val secs = if (round == 1) 4 else 6
                 val (found, err) = AirDropController.browse(secs)
                 lastErr = err
                 found.forEach { merged[it.id] = it }

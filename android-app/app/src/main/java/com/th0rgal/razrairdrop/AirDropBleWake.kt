@@ -82,16 +82,36 @@ object AirDropBleWake {
         }
     }
 
+    private val boostHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private const val DISCOVERABLE_BOOST_MS = 5_000L
+    private val stepDownRunnable = Runnable {
+        val ctx = boostContext ?: return@Runnable
+        synchronized(lock) {
+            if (discoverableActive && !shareActive) {
+                AirDropWakeService.sync(ctx, active = true, lowPower = true)
+            }
+        }
+    }
+    @Volatile
+    private var boostContext: Context? = null
+
     private fun syncLocked(appContext: Context): Boolean = when {
         shareActive -> {
+            boostHandler.removeCallbacks(stepDownRunnable)
             AirDropWakeService.sync(appContext, active = true, lowPower = false)
             startLocked(appContext, lowPower = false)
         }
         discoverableActive -> {
-            AirDropWakeService.sync(appContext, active = true, lowPower = true)
+            // Kick off with a 5 s LOW_LATENCY / HIGH TX burst so nearby Macs/iPhones
+            // wake AWDL immediately, then step down to BALANCED to save battery.
+            boostContext = appContext
+            boostHandler.removeCallbacks(stepDownRunnable)
+            AirDropWakeService.sync(appContext, active = true, lowPower = false)
+            boostHandler.postDelayed(stepDownRunnable, DISCOVERABLE_BOOST_MS)
             true
         }
         else -> {
+            boostHandler.removeCallbacks(stepDownRunnable)
             AirDropWakeService.sync(appContext, active = false, lowPower = true)
             false
         }

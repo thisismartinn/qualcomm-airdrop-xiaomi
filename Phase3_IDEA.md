@@ -175,9 +175,13 @@ Validated on `nezha` (`OS4.0.9.0.XPACNXM`, `fw_active=s26u`, zero manual knob fi
   - `enable_sbs=1`: WCN7851 FW/BDF reports `hw_mode_id 5, supported_modes_bitmap 0x0` — **no 5G-Low + 5G-High SBS mode** is available in hardware/BDF, and enabling it degraded AWDL MCC stability.
   - `gEnableMCCAdaptiveScheduler=1`: boosted 5 GHz MCC TX median from `4.44` → **`26.90 MB/s`** (`2.67, 26.90, 27.37 MB/s`, `97/97` 0% `wlan0` loss, `0` SSR), but Run 1 still stalled (`2.67 MB/s`) because autonomous MCC drifts out of phase with AWDL Ch 149 windows.
   - Reboot PID fix (`d5af60a`) verified cleanly across both reboots (`daemon_running: true` immediately on boot).
-- **Stage 2 Implementation — TSF-Synced Wonder Channel Hopping (`wmi_service 496`):**
-  - **Kernel [`0008-qcacld-3.0-nezha-wonder-ch-hopping.patch`](patches/nezha/wonder/0008-qcacld-3.0-nezha-wonder-ch-hopping.patch):** observes `WMI_SERVICE_AVAILABLE` word 7 (`svc496`/`svc506`), exposes read-only `wonder_tsf` (`WT_CMD_TSF` `0x31005` / `WT_EVENT_TSF` `0x31002`, converting 960 kHz `tsf_low * 1024 / 960` paired with `ktime_get_ns()/1000`), and writable `wonder_schedule` (`WT_CMD_SCHEDULE` `0x5042`, up to 16 slots with `role 0 = RAW`, `role 1 = STA`).
-  - **Userspace [`0022-owly-wonder-tsf-channel-hopping.patch`](patches/0022-owly-wonder-tsf-channel-hopping.patch):** when `OWLY_WONDER_HOP_STA_FREQ` is passed by `airdropctl` during conflicting 5 GHz MCC, `owly` aligns both its advertised AWDL channel sequence and S26U FW's hardware schedule to `0x0707 | peer_slots` when idle (giving 62.5% of the radio to `wlan0`) and expands immediately to `0xffff` (100% Ch 149) on TX/RX traffic (with 1.5 s hold + periodic 6 s discovery).
-
-
-
+- **Stage 2 Implementation & Hardware Validation (`8053411`, `2026-12-16` on `nezha` `5180 MHz` + `5745 MHz`):**
+  - **Kernel [`0008-qcacld-3.0-nezha-wonder-ch-hopping.patch`](patches/nezha/wonder/0008-qcacld-3.0-nezha-wonder-ch-hopping.patch):** observes `WMI_SERVICE_AVAILABLE` word 7 (`WONDER_CAPS: word7=0x24010000 svc496(ch_hop)=1 svc506(ra_ampdu)=1`), exposes `wonder_tsf` (`WT_CMD_TSF` `0x31005` / `WT_EVENT_TSF` `0x31002`), and `wonder_schedule` (`WT_CMD_SCHEDULE` `0x5042`, 222/222 `last_rc=0`, **0 FW asserts / 0 SSR**).
+  - **5 GHz MCC TX (`64 MiB ×3`):** **`11.00, 36.10, 37.18 MB/s`** (**`28.09` mean / `36.10` median / `37.18` peak**) — **2.6× mean / 8.1× median** vs Stage 1 MCC (`10.98 / 4.44 MB/s`), cold Run-1 stall eliminated.
+  - **5 GHz MCC RX (`64 MiB ×3`):** **`17.95, 19.69, 42.80 MB/s`** (**`42.80` payload / `45.57` wire peak** — new all-time RX record on `nezha`, `0 rx_malformed`, `0 SSR`).
+  - **Idle `awdl0` `ping6`:** `5/5` (0% loss, `33.6–118.2 ms` vs `428 ms` in Stage 1); 2.4 GHz DBS control stayed `hop_sta=off` (`0` schedules); teardown recovered `wlan0` to `6.16 ms` (`5/5` 0% loss).
+  - **Everyday Coexistence Tuning (`0022` + `0023` + `0024` + `airdropctl`):**
+    - Tuned active transfer & periodic discovery masks to symmetric **`0x7f7f`** (`14/16` AWDL = 87.5%, reserving slots 7 & 15 for `wlan0` every `524 ms` while preserving Apple anchor slots `0–2` & `8–10`; overridable via `$CFG_DIR/wonder_hop_tx_mask`) and widened idle discovery interval `6 s → 15 s` when synced to keep `wlan0` RTT `< 500 ms` with 0% loss.
+    - Promoted 5 GHz MCC + TSF hopping to **default-on for `fw_active == s26u`** (opt-out via `echo 0 > $CFG_DIR/wonder_allow_mcc`).
+    - Added fast outbound Share Sheet discovery (`0024`: `250 ms` `peers.txt` publish + parallel `JoinSet` `/Discover` across all peers/ports + `OWLY_BROWSE_GRACE_MS=350` early return) and faster inbound BLE Share Sheet detection (early-exit `~250 ms` Stage-2 burst, direct `ScanCallback` with screen-off pause, and `5 s` `LOW_LATENCY` wake boost).
+    - Added `OWLY_MODEL_NAME` (`0023`, defaults to `ro.product.marketname` = `"Xiaomi 17 Ultra"`) and Xiaomi 17 Ultra circular hardware badge in `MainActivity`.

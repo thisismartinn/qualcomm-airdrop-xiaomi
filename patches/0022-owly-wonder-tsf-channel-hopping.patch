@@ -1,117 +1,29 @@
---- a/crates/owly-awdl/src/node.rs
-+++ b/crates/owly-awdl/src/node.rs
-@@ -299,6 +299,8 @@
-     /// The sync master and its channel, while its sequence has no slot on
-     /// ours (a shared radio).
-     no_overlap: Option<(MacAddr, u8)>,
-+    /// Optional Wonder TSF channel-hopping slot mask (bit i = slot i on home ch).
-+    hop_mask: Option<u16>,
-     stats: Stats,
- }
- 
-@@ -323,6 +325,7 @@
-             echo_seq: 0,
-             resume: None,
-             no_overlap: None,
-+            hop_mask: None,
-             stats: Stats::default(),
-         }
-     }
-@@ -392,6 +395,56 @@
-         &self.clock
-     }
- 
-+    /// Compute the idle 16-slot AWDL mask for Wonder TSF channel hopping:
-+    /// slots 0-2 and 8-10 (matching macOS idle) plus at least one overlapping
-+    /// slot per half-period for every valid peer.
-+    pub fn hop_peer_slots(&self) -> (usize, u16) {
-+        const BASE_MASK: u16 = 0x0707;
-+        let home = self.cfg.radio.channel.0;
-+        let mut valid = 0usize;
-+        let mut extra = 0u16;
-+        for p in self.peers.values() {
-+            if !p.valid {
-+                continue;
-+            }
-+            valid += 1;
-+            let Some(seq) = p.sequence else { continue };
-+            let mut m = 0u16;
-+            for i in 0..crate::channel::SLOTS {
-+                if seq.channel(i) == home {
-+                    m |= 1u16 << i;
-+                }
-+            }
-+            for half in 0..2 {
-+                let hm = m & if half == 0 { 0x00ff } else { 0xff00 };
-+                if hm & BASE_MASK != 0 {
-+                    continue;
-+                }
-+                for i in 0..crate::channel::SLOTS {
-+                    if hm & (1u16 << i) != 0 {
-+                        extra |= 1u16 << i;
-+                        break;
-+                    }
-+                }
-+            }
-+        }
-+        (valid, BASE_MASK | extra)
-+    }
-+
-+    /// Override the advertised/active channel sequence with a 16-bit slot mask
-+    /// for Wonder TSF channel hopping (`None` restores normal behaviour).
-+    pub fn set_hop_mask(&mut self, mask: Option<u16>) {
-+        if self.hop_mask == mask {
-+            return;
-+        }
-+        self.hop_mask = mask;
-+        let before = self.sequence;
-+        self.adopt_sequence();
-+        if self.sequence != before {
-+            self.stats.sequence_changes += 1;
-+        }
-+    }
-+
-     pub fn stats(&self) -> &Stats {
-         &self.stats
-     }
-@@ -430,7 +483,7 @@
-     }
- 
-     fn fixed(&self) -> bool {
--        self.cfg.radio.presence == Presence::Fixed
-+        self.cfg.radio.presence == Presence::Fixed && self.hop_mask.is_none()
-     }
- 
-     fn receive(&mut self, now: Time, rssi: Option<i8>, bytes: &[u8], out: &mut Vec<Action>) {
-@@ -755,6 +808,17 @@
-     /// radio's presence allows.
-     fn adopt_sequence(&mut self) {
-         let home = self.cfg.radio.channel;
-+        if let Some(mask) = self.hop_mask {
-+            let mut seq = Sequence::empty(crate::channel::Encoding::OpClass);
-+            for i in 0..crate::channel::SLOTS {
-+                if mask & (1u16 << i) != 0 {
-+                    seq.slots[i] = home.slot();
-+                }
-+            }
-+            self.no_overlap = None;
-+            self.sequence = seq;
-+            return;
-+        }
-         let master = if self.election.is_master() {
-             None
-         } else {
+diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
+index 4fee5b2..583cd0f 100644
 --- a/crates/owly-awdl/src/driver.rs
 +++ b/crates/owly-awdl/src/driver.rs
-@@ -36,6 +36,94 @@
+@@ -36,6 +36,111 @@ const RETRY_US: u64 = 100_000;
  /// How soon to try again once the radio's queue was full.
  const RETRY_PAUSE: Duration = Duration::from_micros(500);
  const STATS_EVERY: Duration = Duration::from_secs(10);
 +const HOP_TICK_EVERY: Duration = Duration::from_millis(200);
 +const HOP_RESEND_US: u64 = 1_000_000;
 +const HOP_BUSY_US: u64 = 1_500_000;
-+const HOP_DISCOVER_US: u64 = 6_000_000;
++const HOP_DISCOVER_US: u64 = 15_000_000;
 +const HOP_MIN_LEAD_US: u64 = 15_000;
++const HOP_TX_MASK_DEFAULT: u16 = 0x7f7f;
++const HOP_DISCOVER_MASK: u16 = 0x7f7f;
++
++fn parse_hop_mask_env(name: &str, default: u16) -> u16 {
++    let Ok(raw) = std::env::var(name) else { return default };
++    let s = raw.trim();
++    let parsed = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
++        u16::from_str_radix(hex, 16).ok()
++    } else {
++        u16::from_str_radix(s, 16).ok()
++    };
++    parsed.filter(|&m| m != 0).unwrap_or(default)
++}
 +const WONDER_TSF_PATH: &str = "/sys/module/qca_cld3_peach_v2/parameters/wonder_tsf";
 +const WONDER_SCHED_PATH: &str = "/sys/module/qca_cld3_peach_v2/parameters/wonder_schedule";
 +
@@ -154,6 +66,7 @@
 +    enabled: bool,
 +    awdl_freq: u32,
 +    sta_freq: u32,
++    tx_mask: u16,
 +    mask: u16,
 +    why: &'static str,
 +    last_send: Time,
@@ -170,21 +83,24 @@
 +            .and_then(|v| v.trim().parse::<u32>().ok())
 +            .unwrap_or(0);
 +        let conflicts = sta_freq >= 4900 && !(5735..=5815).contains(&sta_freq);
++        let tx_mask = parse_hop_mask_env("OWLY_WONDER_HOP_TX_MASK", HOP_TX_MASK_DEFAULT);
 +        let enabled = awdl_freq >= 5000
 +            && conflicts
 +            && std::path::Path::new(WONDER_TSF_PATH).exists()
 +            && std::path::Path::new(WONDER_SCHED_PATH).exists();
 +        if enabled {
 +            tracing::info!(
-+                "wonder channel hopping enabled: AWDL {} MHz sharing radio with STA {} MHz",
++                "wonder channel hopping enabled: AWDL {} MHz sharing radio with STA {} MHz (tx_mask={:#06x})",
 +                awdl_freq,
-+                sta_freq
++                sta_freq,
++                tx_mask
 +            );
 +        }
 +        Self {
 +            enabled,
 +            awdl_freq,
 +            sta_freq,
++            tx_mask,
 +            mask: 0,
 +            why: "",
 +            last_send: Time(0),
@@ -198,7 +114,7 @@
  
  /// A frame heard on the air.
  #[derive(Debug, Clone, PartialEq, Eq)]
-@@ -135,8 +223,10 @@
+@@ -135,8 +240,10 @@ where
                      return;
                  }
              };
@@ -209,7 +125,7 @@
                  epoch: Instant::now(),
                  air,
                  netif,
-@@ -225,6 +315,7 @@
+@@ -225,6 +332,7 @@ struct Driver<A, N> {
      tx: TxStats,
      timer: Time,
      lateness: Lateness,
@@ -217,7 +133,7 @@
  }
  
  impl<A: Air, N: Netif> Driver<A, N> {
-@@ -410,6 +501,90 @@
+@@ -410,6 +518,92 @@ impl<A: Air, N: Netif> Driver<A, N> {
          });
      }
  
@@ -238,16 +154,18 @@
 +        let mut why = "";
 +        if now < self.hop.busy_until {
 +            why = "transfer";
++            mask = self.hop.tx_mask;
 +        } else if valid == 0 {
 +            why = "no peer";
-+        } else if self.hop.last_discover.0 == 0 || now.since(self.hop.last_discover) >= HOP_DISCOVER_US {
-+            self.hop.last_discover = now;
-+        }
-+        if why.is_empty() && now.since(self.hop.last_discover) < (crate::channel::SLOTS as u64 / 2) * crate::sync::SLOT_US {
-+            why = "discovery";
-+        }
-+        if !why.is_empty() {
 +            mask = 0xffff;
++        } else {
++            if self.hop.last_discover.0 == 0 || now.since(self.hop.last_discover) >= HOP_DISCOVER_US {
++                self.hop.last_discover = now;
++            }
++            if now.since(self.hop.last_discover) < (crate::channel::SLOTS as u64 / 2) * crate::sync::SLOT_US {
++                why = "discovery";
++                mask = HOP_DISCOVER_MASK;
++            }
 +        }
 +        let changed = mask != self.hop.mask || self.hop.last_send.0 == 0;
 +        if changed {
@@ -308,7 +226,7 @@
      fn log_stats(&mut self) {
          let s = self.node.stats();
          let l = &self.lateness;
-@@ -452,8 +627,10 @@
+@@ -452,8 +646,10 @@ impl<A: Air, N: Netif> Driver<A, N> {
  async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
      let mut stats = tokio::time::interval(STATS_EVERY);
      let mut peers = tokio::time::interval(Duration::from_secs(1));
@@ -319,27 +237,27 @@
      loop {
          let wake = match d.retry_at() {
              Some(retry) => d.instant(d.timer).min(retry),
-@@ -466,6 +643,9 @@
+@@ -466,6 +662,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
                  Ok(rx) => {
                      let now = d.now();
                      d.handle(Input::Frame { rx_time: now, rssi: rx.rssi, bytes: &rx.bytes });
-+                    if d.hop.mask != 0xffff {
++                    if d.hop.enabled && d.hop.mask != d.hop.tx_mask {
 +                        d.hop_tick(true);
 +                    }
                  }
                  Err(e) => return Err(e.to_string()),
              },
-@@ -486,6 +666,9 @@
+@@ -486,6 +685,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
                      } else {
                          d.handle(Input::Outbound { now, packet });
                      }
-+                    if d.hop.mask != 0xffff {
++                    if d.hop.enabled && d.hop.mask != d.hop.tx_mask {
 +                        d.hop_tick(true);
 +                    }
                  }
                  Err(e) => return Err(e.to_string()),
              },
-@@ -502,6 +685,7 @@
+@@ -502,6 +704,7 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
              }
              _ = stats.tick() => d.log_stats(),
              _ = peers.tick() => d.publish_peers(),
@@ -347,3 +265,108 @@
          }
          d.flush_retries();
      }
+diff --git a/crates/owly-awdl/src/node.rs b/crates/owly-awdl/src/node.rs
+index 2135253..df4bf7e 100644
+--- a/crates/owly-awdl/src/node.rs
++++ b/crates/owly-awdl/src/node.rs
+@@ -299,6 +299,8 @@ pub struct Node {
+     /// The sync master and its channel, while its sequence has no slot on
+     /// ours (a shared radio).
+     no_overlap: Option<(MacAddr, u8)>,
++    /// Optional Wonder TSF channel-hopping slot mask (bit i = slot i on home ch).
++    hop_mask: Option<u16>,
+     stats: Stats,
+ }
+ 
+@@ -323,6 +325,7 @@ impl Node {
+             echo_seq: 0,
+             resume: None,
+             no_overlap: None,
++            hop_mask: None,
+             stats: Stats::default(),
+         }
+     }
+@@ -392,6 +395,56 @@ impl Node {
+         &self.clock
+     }
+ 
++    /// Compute the idle 16-slot AWDL mask for Wonder TSF channel hopping:
++    /// slots 0-2 and 8-10 (matching macOS idle) plus at least one overlapping
++    /// slot per half-period for every valid peer.
++    pub fn hop_peer_slots(&self) -> (usize, u16) {
++        const BASE_MASK: u16 = 0x0707;
++        let home = self.cfg.radio.channel.0;
++        let mut valid = 0usize;
++        let mut extra = 0u16;
++        for p in self.peers.values() {
++            if !p.valid {
++                continue;
++            }
++            valid += 1;
++            let Some(seq) = p.sequence else { continue };
++            let mut m = 0u16;
++            for i in 0..crate::channel::SLOTS {
++                if seq.channel(i) == home {
++                    m |= 1u16 << i;
++                }
++            }
++            for half in 0..2 {
++                let hm = m & if half == 0 { 0x00ff } else { 0xff00 };
++                if hm & BASE_MASK != 0 {
++                    continue;
++                }
++                for i in 0..crate::channel::SLOTS {
++                    if hm & (1u16 << i) != 0 {
++                        extra |= 1u16 << i;
++                        break;
++                    }
++                }
++            }
++        }
++        (valid, BASE_MASK | extra)
++    }
++
++    /// Override the advertised/active channel sequence with a 16-bit slot mask
++    /// for Wonder TSF channel hopping (`None` restores normal behaviour).
++    pub fn set_hop_mask(&mut self, mask: Option<u16>) {
++        if self.hop_mask == mask {
++            return;
++        }
++        self.hop_mask = mask;
++        let before = self.sequence;
++        self.adopt_sequence();
++        if self.sequence != before {
++            self.stats.sequence_changes += 1;
++        }
++    }
++
+     pub fn stats(&self) -> &Stats {
+         &self.stats
+     }
+@@ -430,7 +483,7 @@ impl Node {
+     }
+ 
+     fn fixed(&self) -> bool {
+-        self.cfg.radio.presence == Presence::Fixed
++        self.cfg.radio.presence == Presence::Fixed && self.hop_mask.is_none()
+     }
+ 
+     fn receive(&mut self, now: Time, rssi: Option<i8>, bytes: &[u8], out: &mut Vec<Action>) {
+@@ -755,6 +808,17 @@ impl Node {
+     /// radio's presence allows.
+     fn adopt_sequence(&mut self) {
+         let home = self.cfg.radio.channel;
++        if let Some(mask) = self.hop_mask {
++            let mut seq = Sequence::empty(crate::channel::Encoding::OpClass);
++            for i in 0..crate::channel::SLOTS {
++                if mask & (1u16 << i) != 0 {
++                    seq.slots[i] = home.slot();
++                }
++            }
++            self.no_overlap = None;
++            self.sequence = seq;
++            return;
++        }
+         let master = if self.election.is_master() {
+             None
+         } else {
