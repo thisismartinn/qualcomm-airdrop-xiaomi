@@ -814,16 +814,30 @@ class AirDropBleMonitorService : Service() {
     private val screenOffPauseRunnable = Runnable {
         AirDropBleScanner.pauseScanForScreenOff(applicationContext)
     }
+    private val screenOnResumeRunnable = Runnable {
+        AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+    }
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
                     retryHandler.removeCallbacks(screenOffPauseRunnable)
                     retryHandler.postDelayed(screenOffPauseRunnable, 4_000L)
                 }
-                Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> {
+                Intent.ACTION_USER_PRESENT -> {
+                    retryHandler.removeCallbacks(screenOffPauseRunnable)
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
+                    AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+                }
+                Intent.ACTION_SCREEN_ON -> {
                     retryHandler.removeCallbacks(screenOffPauseRunnable)
                     AirDropBleScanner.resumeScanIfUnlocked(applicationContext)
+                    // HyperOS fast/biometric unlock can fire ACTION_SCREEN_ON briefly before
+                    // KeyguardManager clears isKeyguardLocked (and skip ACTION_USER_PRESENT).
+                    retryHandler.removeCallbacks(screenOnResumeRunnable)
+                    retryHandler.postDelayed(screenOnResumeRunnable, 600L)
+                    retryHandler.postDelayed(screenOnResumeRunnable, 1_500L)
                 }
             }
         }

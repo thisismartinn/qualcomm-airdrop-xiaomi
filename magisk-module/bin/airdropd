@@ -1140,12 +1140,21 @@ check_xiaomi_share_sync() {
 # Phase 3A remote peer registration for Wondertap HW A-MPDU / Block-Ack TX & RX.
 # Auto-enabled when /data/adb/razr-airdrop/fw_active == s26u (Wonder Gen-2 FW);
 # explicit /data/adb/razr-airdrop/wonder_peer_sync ('1' or '0') always overrides.
+#
+# Firmware holds at most 7 wonder_peer slots until wonder_probe=0, so never let
+# distant neighbors (-85..-95 dBm) or alphabetical order crowd out the actual peer:
+#   - During ephemeral ShareActivity sends (ephemeral_radio / send.active), skip
+#     background sync completely so cmd_send() gets slot #1 for the target MAC.
+#   - When discoverable, rank peers from peers.jsonl by strongest RSSI first,
+#     ignore weak peers (< -72 dBm), and cap background sync at 4 slots (leaving
+#     3 firmware slots always reserved for explicit outgoing sends).
 _wp_synced=""
 sync_wonder_peers() {
   _wp_param="/sys/module/qca_cld3_peach_v2/parameters/wonder_peer"
   _wp_probe="/sys/module/qca_cld3_peach_v2/parameters/wonder_probe"
   _wp_flag="/data/adb/razr-airdrop/wonder_peer_sync"
   _wp_fw="/data/adb/razr-airdrop/fw_active"
+  _wp_jsonl="$RUN_DIR/peers.jsonl"
   [ -w "$_wp_param" ] || { _wp_synced=""; return 0; }
   _wp_en=0
   if [ -f "$_wp_flag" ]; then
@@ -1164,27 +1173,43 @@ sync_wonder_peers() {
     _wp_synced=""
     return 0
   fi
+  # Never fill firmware slots with background peers during ephemeral ShareActivity sends.
+  if [ -f "$RUN_DIR/ephemeral_radio" ] || [ -f "$RUN_DIR/send.active" ]; then
+    return 0
+  fi
   _want=""
-  if [ -f "$PEERS_FILE" ]; then
-    _cnt=0
+  _cnt=0
+  if [ -s "$_wp_jsonl" ]; then
+    # Extract "<abs_rssi> <mac>" and sort ascending (strongest RSSI first), keeping rssi >= -72 dBm.
+    _sorted="$(sed -n 's/.*"mac":"\([0-9a-fA-F:]*\)".*"rssi":-\([0-9][0-9]*\).*/\2 \1/p' "$_wp_jsonl" 2>/dev/null | sort -n)"
+    while IFS=' ' read -r _abs _m; do
+      [ -n "$_abs" ] && [ -n "$_m" ] || continue
+      [ "$_abs" -le 72 ] 2>/dev/null || continue
+      _m="$(printf '%s' "$_m" | tr 'A-Z' 'a-z')"
+      case " $_want " in *" $_m "*) continue ;; esac
+      _want="${_want:+$_want }$_m"
+      _cnt=$((_cnt + 1))
+      [ "$_cnt" -ge 4 ] && break
+    done <<EOF
+$_sorted
+EOF
+  elif [ -f "$PEERS_FILE" ]; then
     while IFS= read -r _line; do
       _m="$(printf '%s' "$_line" | tr 'A-Z' 'a-z' | grep -oE '([0-9a-f]{2}:){5}[0-9a-f]{2}' | head -n1)"
       [ -n "$_m" ] || continue
       case " $_want " in *" $_m "*) continue ;; esac
       _want="${_want:+$_want }$_m"
       _cnt=$((_cnt + 1))
-      [ "$_cnt" -ge 7 ] && break
+      [ "$_cnt" -ge 4 ] && break
     done < "$PEERS_FILE"
   fi
   [ "$_want" = "$_wp_synced" ] && return 0
-  if [ ! -f "$RUN_DIR/send.active" ]; then
-    for _old in $_wp_synced; do
-      case " $_want " in
-        *" $_old "*) ;;
-        *) echo "del $_old" > "$_wp_param" 2>/dev/null || true ;;
-      esac
-    done
-  fi
+  for _old in $_wp_synced; do
+    case " $_want " in
+      *" $_old "*) ;;
+      *) echo "del $_old" > "$_wp_param" 2>/dev/null || true ;;
+    esac
+  done
   for _new in $_want; do
     case " $_wp_synced " in
       *" $_new "*) ;;
