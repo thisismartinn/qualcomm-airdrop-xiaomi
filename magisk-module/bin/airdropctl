@@ -1168,9 +1168,9 @@ cmd_browse() {
   fi
 
   out_file="$RUN_DIR/browse.out.$$"
-  # Return ~350 ms after the first Apple receiver answers (still catches a second nearby device)
-  # instead of blocking for the entire --seconds budget.
-  _grace_ms="${OWLY_BROWSE_GRACE_MS:-350}"
+  # Return ~700 ms after the first Apple receiver answers (gives multiple nearby Apple devices
+  # time to show up together) instead of blocking for the entire --seconds budget.
+  _grace_ms="${OWLY_BROWSE_GRACE_MS:-700}"
   OWLY_BROWSE_GRACE_MS="$_grace_ms" HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
     "$OWLY_BIN" browse --iface awdl0 --name "$DEVICE_NAME" --no-ble --seconds "$secs" \
     > "$out_file" 2>&1 || true

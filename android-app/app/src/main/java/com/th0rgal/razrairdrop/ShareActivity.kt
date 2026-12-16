@@ -364,9 +364,8 @@ private fun ShareSheetScreen(
                 scanning = false
                 return@launch
             }
-            // owly browse now probes all AWDL peers concurrently and returns ~350 ms after
-            // the first Apple receiver answers, so a 4 s initial window finishes in < 1 s
-            // for an awake Mac while catching a waking iPhone without mid-window restarts.
+            // owly browse now probes all AWDL peers concurrently and returns ~700 ms after
+            // the first Apple receiver answers, catching multiple nearby devices quickly.
             val merged = linkedMapOf<String, AirDropPeer>()
             var lastErr: String? = null
             for (round in 1..2) {
