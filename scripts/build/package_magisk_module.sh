@@ -9,6 +9,7 @@ BUILD_OUT="${BUILD_OUT:-$REPO_ROOT/build-out}"
 
 KO_PATH="${KO_PATH:-$BUILD_OUT/qca_cld3_peach_v2-awdl.ko}"
 OWLY_PATH="${OWLY_PATH:-$BUILD_OUT/owly-aarch64-musl}"
+XOS_BRIDGE_PATH="${XOS_BRIDGE_PATH:-}"
 
 VERSION="$(grep -E '^version=' "$MOD_SRC/module.prop" | head -n1 | cut -d= -f2)"
 OUT_ZIP="${OUT_ZIP:-$BUILD_OUT/razr-airdrop-magisk-v${VERSION}.zip}"
@@ -30,6 +31,9 @@ cp -a "$MOD_SRC/." "$STAGE_DIR/"
 mkdir -p "$STAGE_DIR/bin"
 cp "$KO_PATH" "$STAGE_DIR/$KO_BASENAME"
 cp "$OWLY_PATH" "$STAGE_DIR/bin/owly"
+if [[ -n "$XOS_BRIDGE_PATH" && -f "$XOS_BRIDGE_PATH" ]]; then
+  cp "$XOS_BRIDGE_PATH" "$STAGE_DIR/bin/xos_bridge"
+fi
 
 # Compatibility gate data: airdropctl refuses to insmod unless the running kernel and the
 # stock module's vermagic match what this .ko was built against.
@@ -53,6 +57,7 @@ chmod 0755 \
   "$STAGE_DIR/bin/owly" \
   "$STAGE_DIR/bin/airdropctl" \
   "$STAGE_DIR/bin/airdropd"
+[[ -f "$STAGE_DIR/bin/xos_bridge" ]] && chmod 0755 "$STAGE_DIR/bin/xos_bridge"
 [[ -f "$STAGE_DIR/post-fs-data.sh" ]] && chmod 0755 "$STAGE_DIR/post-fs-data.sh"
 chmod 0644 \
   "$STAGE_DIR/META-INF/com/google/android/updater-script" \
@@ -64,6 +69,7 @@ chmod 0644 \
 (
   cd "$STAGE_DIR"
   SUM_FILES=(compat.env "$KO_BASENAME" bin/owly bin/airdropctl bin/airdropd service.sh sepolicy.rule)
+  [[ -f bin/xos_bridge ]] && SUM_FILES+=(bin/xos_bridge)
   [[ -f post-fs-data.sh ]] && SUM_FILES+=(post-fs-data.sh)
   sha256sum "${SUM_FILES[@]}" > SHA256SUMS.txt
 )

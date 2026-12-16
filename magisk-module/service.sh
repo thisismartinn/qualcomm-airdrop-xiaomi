@@ -64,6 +64,28 @@ if [ -x "$MODDIR/bin/airdropd" ]; then
   nohup "$MODDIR/bin/airdropd" >> "$RUN_DIR/airdropd.log" 2>&1 &
 fi
 
+# 4b. Phase 3C (Dual Mode): publish com.domestic.xoscomm.IDomesticXOsComm/default for
+#     native HyperOS 4 Xiaomi Share ("Share with Apple devices") unless stock already owns it
+#     or user opted out via /data/adb/razr-airdrop/xos_disable.
+if [ -x "$MODDIR/bin/xos_bridge" ] && [ ! -f "$CFG_DIR/xos_disable" ] &&
+   [ -e /sys/module/qca_cld3_peach_v2/parameters/wonder_probe ]; then
+  if /system/bin/service check com.domestic.xoscomm.IDomesticXOsComm/default 2>&1 | grep -q ': found'; then
+    log "IDomesticXOsComm/default already published; skipping xos_bridge"
+  else
+    log "Starting supervised xos_bridge (IDomesticXOsComm/default)"
+    (
+      export AIRDROPCTL_BIN="$MODDIR/bin/airdropctl"
+      while [ ! -f "$CFG_DIR/xos_disable" ]; do
+        "$MODDIR/bin/xos_bridge" --serve >> "$RUN_DIR/xos_bridge.log" 2>&1
+        rc=$?
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [xos_bridge] exited rc=$rc; restarting in 3s" >> "$RUN_DIR/xos_bridge.log"
+        sleep 3
+      done
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! > "$RUN_DIR/xos_bridge.sup.pid"
+  fi
+fi
+
 # 5. Optionally auto-start AWDL + receiver if user enabled auto-start in config
 if [ -f "$CFG_DIR/config.env" ]; then
   # shellcheck disable=SC1090

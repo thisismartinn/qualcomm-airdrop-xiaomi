@@ -53,6 +53,7 @@ PATCH_FILES=(
   0023-owly-model-name-env.patch
   0024-owly-fast-browse-discovery.patch
   0025-owly-store-compressed-media.patch
+  0026-owly-service-response-mdns-bridge.patch
 )
 for pf in "${PATCH_FILES[@]}"; do
   git -C "$SRC_DIR" apply --check "$REPO_ROOT/patches/$pf" \

@@ -242,6 +242,12 @@ object AirDropController {
         return parseCommandState(res)
     }
 
+    /** Arm HyperOS native Xiaomi Share ("Everyone for 10 min") via Settings.System mishare_switch_status=2. */
+    suspend fun armNativeXiaomiShare(context: Context? = null): AirDropState {
+        val res = runCtl("arm-xiaomi-share", timeoutMs = 15_000L)
+        return parseCommandState(res)
+    }
+
     suspend fun toggle(context: Context? = null): AirDropState {
         val res = runCtl("toggle", timeoutMs = 60_000L)
         return parseCommandState(res)

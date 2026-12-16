@@ -26,6 +26,7 @@ LAST_ERR_FILE="$RUN_DIR/last_error.txt"
 EPHEMERAL_FLAG="$RUN_DIR/ephemeral_radio"
 EVERYONE_FILE="$RUN_DIR/everyone_until"
 PEER_NAMES_FILE="$RUN_DIR/peer_names.tsv"
+XOS_ACTIVE_FILE="$RUN_DIR/xos.active"
 
 if [ -z "${KO_PATH:-}" ]; then
   if [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ] && [ ! -f "$CFG_DIR/fw_bad_sha" ] && [ -f "$MODDIR/qca_cld3_peach_v2-wonder.ko" ]; then
@@ -143,10 +144,11 @@ read_pid() {
 
 stop_pidfile() {
   pf="$1"
+  _max_wait="${2:-20}"
   if p="$(read_pid "$pf")"; then
     kill "$p" 2>/dev/null || true
     i=0
-    while kill -0 "$p" 2>/dev/null && [ "$i" -lt 20 ]; do
+    while kill -0 "$p" 2>/dev/null && [ "$i" -lt "$_max_wait" ]; do
       sleep 0.1 2>/dev/null || sleep 1
       i=$((i + 1))
     done
@@ -752,7 +754,9 @@ radio_up() {
       fi
     fi
     # Advertise VHT80 to peers only when the driver really came up at 80 MHz.
-    wifi_log "owly standalone: iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us hop_sta=${_owly_hop_sta:-off} hop_tx=${_owly_hop_tx_mask:-0x7f7f} model=${OWLY_MODEL_NAME:-def}"
+    _tap="${TAP_IFACE:-awdl0}"
+    _mdns_bridge="${OWLY_MDNS_BRIDGE:-0}"
+    wifi_log "owly standalone: tap=$_tap iface=$_mon_iface OWLY_VHT80=$_vht80 OWLY_AMSDU=$_owly_amsdu OWLY_ADDBA=$_owly_addba OWLY_AMSDU_MAX=${_owly_amsdu_max:-0} uq=${_owly_uq:-def} burst=${_owly_burst:-def}/${_owly_bpause:-def}us batch=${_owly_tbatch:-def} guard=${_owly_guard:-def}us hop_sta=${_owly_hop_sta:-off} hop_tx=${_owly_hop_tx_mask:-0x7f7f} mdns_bridge=$_mdns_bridge model=${OWLY_MODEL_NAME:-def}"
     # Presence mode: `share` (default) follows the sync master's slots; `fixed` announces our channel in all
     # 16 slots. Opt-in test: echo fixed > $CFG_DIR/presence
     _presence=share
@@ -762,12 +766,12 @@ radio_up() {
     # RUST_LOG: owly prints its 10 s STATS line and peer add/remove at info level (default is warn).
     RUST_LOG="warn,owly_awdl=info" OWLY_VHT80="$_vht80" OWLY_AMSDU="$_owly_amsdu" OWLY_ADDBA="$_owly_addba" OWLY_AMSDU_MAX="${_owly_amsdu_max:-0}" \
       OWLY_UNICAST_QUEUE="${_owly_uq}" OWLY_BURST="${_owly_burst}" OWLY_BURST_PAUSE_US="${_owly_bpause}" OWLY_TAP_BATCH="${_owly_tbatch}" OWLY_UNICAST_GUARD_US="${_owly_guard}" \
-      OWLY_WONDER_HOP_STA_FREQ="${_owly_hop_sta}" OWLY_WONDER_HOP_TX_MASK="${_owly_hop_tx_mask}" \
+      OWLY_WONDER_HOP_STA_FREQ="${_owly_hop_sta}" OWLY_WONDER_HOP_TX_MASK="${_owly_hop_tx_mask}" OWLY_MDNS_BRIDGE="$_mdns_bridge" \
       HOME="$CFG_DIR/home" XDG_STATE_HOME="$CFG_DIR/state" \
       nohup "$OWLY_BIN" standalone \
         --presence "$_presence" \
         --monitor "$_mon_iface" \
-        --tap awdl0 \
+        --tap "$_tap" \
         --channel "$AWDL_CHANNEL" \
         --mac "$AWDL_MAC" \
         --name "$DEVICE_NAME" \
@@ -775,33 +779,32 @@ radio_up() {
         >> "$RUN_DIR/standalone.log" 2>&1 &
     echo $! > "$RUN_DIR/standalone.pid"
 
-    # Wait up to 5s for awdl0 TAP interface
+    # Wait up to 5s for TAP interface (awdl0 or xos0)
     i=0
-    while [ ! -d /sys/class/net/awdl0 ] && [ "$i" -lt 25 ]; do
+    while [ ! -d "/sys/class/net/$_tap" ] && [ "$i" -lt 25 ]; do
       sleep 0.2 2>/dev/null || sleep 1
       i=$((i + 1))
     done
-    if [ ! -d /sys/class/net/awdl0 ]; then
-      set_error "owly standalone failed to bring up awdl0"
+    if [ ! -d "/sys/class/net/$_tap" ]; then
+      set_error "owly standalone failed to bring up $_tap"
       return 1
     fi
 
-    # awdl0 TAP interface tuning (best-effort — not fatal if unsupported).
-    # Disable IPv6 DAD on awdl0 (learned from MiAirDrop): our MAC is locally
-    # administered, so DAD only stalls the link-local fe80:: address in tentative
-    # state for 1-2 s and drops peers' first SYN packets.
-    sysctl -w net.ipv6.conf.awdl0.accept_dad=0     2>/dev/null || true
-    sysctl -w net.ipv6.conf.awdl0.dad_transmits=0  2>/dev/null || true
-    # Keep awdl0 MTU at 1450 (Apple/Broadcom AWDL standard); tune 4 MB TCP buffers.
-    ip link set awdl0 mtu 1450 2>/dev/null || true
+    # TAP interface tuning (best-effort — not fatal if unsupported).
+    # Disable IPv6 DAD (learned from MiAirDrop): our MAC is locally administered, so
+    # DAD only stalls the link-local fe80:: address in tentative state for 1-2 s.
+    sysctl -w "net.ipv6.conf.${_tap}.accept_dad=0"     2>/dev/null || true
+    sysctl -w "net.ipv6.conf.${_tap}.dad_transmits=0"  2>/dev/null || true
+    # Keep TAP MTU at 1450 (Apple/Broadcom AWDL standard); tune 4 MB TCP buffers.
+    ip link set "$_tap" mtu 1450 2>/dev/null || true
     if [ -f "$CFG_DIR/awdl_txqlen" ]; then
       _txq="$(tr -cd '0-9' < "$CFG_DIR/awdl_txqlen" 2>/dev/null | head -c 5)"
       if [ -n "$_txq" ] && [ "$_txq" -ge 100 ] && [ "$_txq" -le 10000 ] 2>/dev/null; then
-        ip link set awdl0 txqueuelen "$_txq" 2>/dev/null || true
-        wifi_log "awdl0 txqueuelen=$_txq"
+        ip link set "$_tap" txqueuelen "$_txq" 2>/dev/null || true
+        wifi_log "$_tap txqueuelen=$_txq"
       fi
     fi
-    # Optional per-route TCP congestion control / initcwnd strictly on awdl0 (table 250).
+    # Optional per-route TCP congestion control / initcwnd strictly on TAP (table 250).
     # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched.
     _tcp_cc=""; _icwnd=""; _irwnd=""
     [ -f "$CFG_DIR/tcp_cong" ]     && _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
@@ -814,10 +817,10 @@ radio_up() {
       [ -n "$_icwnd" ]  && _rargs="$_rargs initcwnd $_icwnd"
       [ -n "$_irwnd" ]  && _rargs="$_rargs initrwnd $_irwnd"
       # shellcheck disable=SC2086
-      if ip -6 route replace fe80::/64 dev awdl0 table 250 $_rargs 2>/dev/null; then
-        wifi_log "awdl0 route tuned (table 250):$_rargs"
+      if ip -6 route replace fe80::/64 dev "$_tap" table 250 $_rargs 2>/dev/null; then
+        wifi_log "$_tap route tuned (table 250):$_rargs"
       else
-        wifi_log "WARN: awdl0 route tune failed:$_rargs"
+        wifi_log "WARN: $_tap route tune failed:$_rargs"
       fi
     fi
     sysctl -w net.core.wmem_max=4194304     2>/dev/null || true
@@ -876,20 +879,25 @@ awdl_record_ifindex() {
   cat /sys/class/net/awdl0/ifindex > "$RUN_DIR/awdl0.ifindex" 2>/dev/null || true
 }
 
-awdl_wait_ll_addr() {
-  # The receiver binds to awdl0's link-local address; starting it while the address is still
-  # tentative (DAD) or missing leaves it deaf. Wait (max ~3 s) for a usable fe80:: address.
+wait_ll_addr() {
+  _iface="${1:-awdl0}"
+  # The receiver / Xiaomi Share binds to the TAP link-local address; starting it while the
+  # address is still tentative (DAD) or missing leaves it deaf. Wait (max ~3 s) for fe80::.
   i=0
   while [ "$i" -lt 15 ]; do
-    if ip -6 addr show dev awdl0 2>/dev/null | grep -q 'inet6 fe80' &&
-       ! ip -6 addr show dev awdl0 2>/dev/null | grep 'inet6 fe80' | grep -q tentative; then
+    if ip -6 addr show dev "$_iface" 2>/dev/null | grep -q 'inet6 fe80' &&
+       ! ip -6 addr show dev "$_iface" 2>/dev/null | grep 'inet6 fe80' | grep -q tentative; then
       return 0
     fi
     sleep 0.2 2>/dev/null || sleep 1
     i=$((i + 1))
   done
-  wifi_log "start: awdl0 link-local address not ready after 3s (continuing)"
+  wifi_log "wait_ll_addr: $_iface link-local address not ready after 3s (continuing)"
   return 0
+}
+
+awdl_wait_ll_addr() {
+  wait_ll_addr awdl0
 }
 
 awdl_health_check() {
@@ -908,9 +916,111 @@ awdl_health_check() {
   return 1
 }
 
+# ── Phase 3C: Native HyperOS Xiaomi Share (xos0) Dual Mode lifecycle ──────────
+xos_yield_if_active() {
+  if [ -f "$XOS_ACTIVE_FILE" ] || [ -d /sys/class/net/xos0 ]; then
+    wifi_log "Dual Mode: yielding active xos0 session to companion app"
+    cmd_xos_stop >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_xos_start() {
+  _t0="$(date +%s)"
+  _req_ch="${1:-149}"
+  case "$_req_ch" in
+    6|149) ;;
+    *)
+      echo "ERROR: xos-start only supports channel 6 or 149 (got '$_req_ch')" >&2
+      return 1
+      ;;
+  esac
+  wifi_log "xos-start: begin (channel=$_req_ch)"
+
+  # Already active in XOS mode on the requested channel with a live xos0?
+  if [ -f "$XOS_ACTIVE_FILE" ] && [ "$(cat "$XOS_ACTIVE_FILE" 2>/dev/null | tr -cd '0-9')" = "$_req_ch" ] && \
+     [ -d /sys/class/net/xos0 ] && read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
+    wait_ll_addr xos0
+    write_state
+    return 0
+  fi
+
+  # Dual Mode: cleanly yield any companion app awdl0 session (or a different xos0 channel).
+  if read_pid "$RUN_DIR/receive.pid" >/dev/null || read_pid "$RUN_DIR/standalone.pid" >/dev/null || [ -f "$XOS_ACTIVE_FILE" ]; then
+    wifi_log "xos-start: yielding previous session before starting xos0 on ch=$_req_ch"
+    rm -f "$EVERYONE_FILE" "$EPHEMERAL_FLAG" "$XOS_ACTIVE_FILE"
+    cleanup_port8770_redirect
+    stop_receiver
+    stop_pidfile "$RUN_DIR/standalone.pid" 30
+    if is_driver_loaded && is_awdl_enabled; then
+      radio_disable
+    fi
+    if [ "$RECEIVE_MODE" != "off" ]; then
+      RECEIVE_MODE="off"
+      save_config
+    fi
+  fi
+
+  AWDL_CHANNEL="$_req_ch"
+  normalize_channel
+
+  if ! TAP_IFACE=xos0 OWLY_MDNS_BRIDGE=1 radio_up; then
+    wifi_log "xos-start: radio_up failed after $(( $(date +%s) - _t0 ))s, retrying once"
+    stop_pidfile "$RUN_DIR/standalone.pid" 20
+    radio_disable
+    sleep 2
+    TAP_IFACE=xos0 OWLY_MDNS_BRIDGE=1 radio_up || {
+      wifi_log "xos-start: radio_up failed again after $(( $(date +%s) - _t0 ))s"
+      write_state
+      return 1
+    }
+  fi
+
+  wait_ll_addr xos0
+  printf '%s\n' "$AWDL_CHANNEL" > "$XOS_ACTIVE_FILE"
+  chmod 0644 "$XOS_ACTIVE_FILE" 2>/dev/null || true
+  write_state
+  notify_app_state
+  wifi_log "xos-start: xos0 ready on ch=$AWDL_CHANNEL (${AWDL_FREQ} MHz) after $(( $(date +%s) - _t0 ))s"
+}
+
+cmd_xos_stop() {
+  if [ ! -f "$XOS_ACTIVE_FILE" ] && [ ! -d /sys/class/net/xos0 ]; then
+    return 0
+  fi
+  wifi_log "xos-stop: stopping native Xiaomi Share xos0 session"
+  rm -f "$XOS_ACTIVE_FILE"
+  # 3 s grace lets owly emit its 1.5 s mDNS goodbye TLVs before exiting on SIGTERM.
+  stop_pidfile "$RUN_DIR/standalone.pid" 30
+  if is_driver_loaded && is_awdl_enabled; then
+    radio_disable
+  fi
+  wifi_restore
+  rm -f "$PEERS_FILE"
+  write_state
+  notify_app_state
+  wifi_log "xos-stop: done"
+}
+
+cmd_xos_status() {
+  _xa=false
+  _xch=""
+  if [ -f "$XOS_ACTIVE_FILE" ] && [ -d /sys/class/net/xos0 ] && read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
+    _xa=true
+    _xch="$(cat "$XOS_ACTIVE_FILE" 2>/dev/null | tr -cd '0-9')"
+  fi
+  _ll=false
+  if ip -6 addr show dev xos0 2>/dev/null | grep -q 'inet6 fe80' && \
+     ! ip -6 addr show dev xos0 2>/dev/null | grep 'inet6 fe80' | grep -q tentative; then
+    _ll=true
+  fi
+  printf '{"xos_active":%s,"channel":%s,"iface":"xos0","ll_ready":%s}\n' \
+    "$_xa" "${_xch:-0}" "$_ll"
+}
+
 cmd_start() {
   _t0="$(date +%s)"
   wifi_log "start: begin (mode=${1:-$PREFERRED_MODE})"
+  xos_yield_if_active
   target_mode="${1:-$PREFERRED_MODE}"
   [ "$target_mode" = "off" ] && target_mode="ask"
   case "$target_mode" in
@@ -981,9 +1091,10 @@ cmd_everyone() {
 cmd_stop() {
   rm -f "$EVERYONE_FILE"
   rm -f "$EPHEMERAL_FLAG"
+  rm -f "$XOS_ACTIVE_FILE"
   cleanup_port8770_redirect
   stop_receiver
-  stop_pidfile "$RUN_DIR/standalone.pid"
+  stop_pidfile "$RUN_DIR/standalone.pid" 30
   if is_driver_loaded && is_awdl_enabled; then
     radio_disable
   fi
@@ -1025,6 +1136,7 @@ watchdog_reason() {
   # Prints why AirDrop is "on" but deaf, or nothing when healthy (or intentionally off/busy).
   [ "$RECEIVE_MODE" = "off" ] && return 0
   [ -f "$RUN_DIR/send.active" ] && return 0
+  [ -f "$XOS_ACTIVE_FILE" ] && return 0
   read_pid "$RUN_DIR/standalone.pid" >/dev/null || { echo "owly standalone not running"; return 0; }
   read_pid "$RUN_DIR/receive.pid" >/dev/null || { echo "receiver not running"; return 0; }
   [ -d /sys/class/net/awdl0 ] || { echo "awdl0 missing"; return 0; }
@@ -1132,6 +1244,7 @@ cmd_set_config() {
 }
 
 cmd_ensure_radio() {
+  xos_yield_if_active
   if ! read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
     touch "$EPHEMERAL_FLAG"
     radio_up || { write_state; return 1; }
@@ -1154,6 +1267,7 @@ cmd_release_radio() {
 
 cmd_browse() {
   secs="${1:-5}"
+  xos_yield_if_active
   ephemeral=0
   if ! read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
     ephemeral=1
@@ -1256,6 +1370,7 @@ cmd_send() {
   rm -f "$RUN_DIR/send.cleanup.pid"
   : > "$RUN_DIR/send.begin" 2>/dev/null || true
 
+  xos_yield_if_active
   ephemeral=0
   if ! read_pid "$RUN_DIR/standalone.pid" >/dev/null; then
     ephemeral=1
@@ -1540,6 +1655,7 @@ emit_state_json() {
   printf '"wifi_off_mode":"%s",' "$WIFI_OFF_MODE"
   printf '"wifi_suspended":%s,' "$([ -f "$WIFI_FLAG" ] && echo true || echo false)"
   printf '"xiaomi_share_sync":%s,' "$([ "$XIAOMI_SHARE_SYNC" = "1" ] && echo true || echo false)"
+  printf '"xos_active":%s,' "$([ -f "$XOS_ACTIVE_FILE" ] && [ -d /sys/class/net/xos0 ] && echo true || echo false)"
   printf '"pending_request":"%s",' "$(json_escape "$pending")"
   printf '"last_error":"%s",' "$(json_escape "$last_err")"
   printf '"peers":'
@@ -1613,6 +1729,21 @@ case "$cmd" in
     cmd_restart "${1:-}"
     cat "$STATE_FILE"
     ;;
+  xos-start)
+    cmd_xos_start "${1:-149}"
+    ;;
+  xos-stop)
+    cmd_xos_stop
+    ;;
+  xos-status)
+    cmd_xos_status
+    ;;
+  arm-xiaomi-share)
+    wifi_log "arm-xiaomi-share: setting mishare_switch_status=2 (Everyone 10 min)"
+    settings put system mishare_switch_status 2 >/dev/null 2>&1 || true
+    write_state
+    cat "$STATE_FILE"
+    ;;
   watchdog-probe)
     cmd_watchdog_probe
     ;;
@@ -1639,7 +1770,7 @@ case "$cmd" in
     case "$_since" in ''|*[!0-9]*) _since=30 ;; esac
     _cut="$(date -d "@$(( $(date +%s) - _since * 60 ))" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)"
     echo "(showing the last ${_since} minutes)"
-    for f in service.log airdropd.log; do
+    for f in service.log airdropd.log xos_bridge.log; do
       if [ -f "$RUN_DIR/$f" ]; then
         echo "=== $f ==="
         awk -v cut="$_cut" '
@@ -1665,7 +1796,7 @@ case "$cmd" in
     iw dev wlan0 link 2>/dev/null | head -n 6
     ;;
   *)
-    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|accept|decline|watchdog|logs [--since MIN]}" >&2
+    echo "Usage: $0 {status|compat|everyone [minutes|off]|restart|load|start [ask|auto|send-only]|stop|toggle|set-mode <off|ask|auto>|set-config [--name .. --dir .. --channel .. --mac .. --auto-start 0|1]|ensure-radio|release-radio|browse [secs]|send [--mac ..|--to ..] [--url ..] [files...]|xos-start [6|149]|xos-stop|xos-status|accept|decline|watchdog|logs [--since MIN]}" >&2
     exit 1
     ;;
 esac

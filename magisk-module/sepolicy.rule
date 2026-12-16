@@ -29,3 +29,12 @@ allow { su ksu magisk shell } self capability { net_admin net_raw }
 # 8. Allow companion Android app (Android 15-17 untrusted_app_*) to read state.json and use /data/local/tmp/awdl/ipc/
 allow untrusted_app_all shell_data_file dir { search read write open getattr add_name remove_name }
 allow untrusted_app_all shell_data_file file { create read write open getattr rename unlink setattr }
+
+# 9. Phase 3C: Native HyperOS 4 Xiaomi Share (com.miui.mishare.connectivity -> IDomesticXOsComm/default)
+allow platform_app_36 default_android_service service_manager find
+allow platform_app default_android_service service_manager find
+allow { su ksu magisk } default_android_service service_manager add
+allow platform_app_36 { su ksu magisk } binder { call transfer }
+allow { su ksu magisk } platform_app_36 binder { call transfer }
+allow platform_app { su ksu magisk } binder { call transfer }
+allow { su ksu magisk } platform_app binder { call transfer }

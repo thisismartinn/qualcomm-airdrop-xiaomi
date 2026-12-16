@@ -119,10 +119,16 @@ jobs:
           WORK_DIR: ${{ github.workspace }}/work-owly
           OUT_DIR: ${{ github.workspace }}/out-owly
         run: bash scripts/build/build_owly.sh
+      - name: Build native ARM64 xos_bridge (IDomesticXOsComm Binder HAL)
+        env:
+          OUT_DIR: ${{ github.workspace }}/out-owly
+        run: bash scripts/build/build_xos_bridge.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nezha-owly
-          path: out-owly/owly-aarch64-musl
+          path: |
+            out-owly/owly-aarch64-musl
+            out-owly/xos_bridge-aarch64-android
           retention-days: 7
 
   apk:
@@ -143,6 +149,11 @@ jobs:
           GRADLE_BIN: ${{ runner.temp }}/gradle-8.9/bin/gradle
           BUILD_OUT: ${{ github.workspace }}/out-apk
         run: bash scripts/build/build_android_apk.sh
+      - name: Build HyperOS Xiaomi Share 5GHz Coex LSPosed APK
+        env:
+          GRADLE_BIN: ${{ runner.temp }}/gradle-8.9/bin/gradle
+          BUILD_OUT: ${{ github.workspace }}/out-apk
+        run: bash scripts/build/build_lsposed_coex.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nezha-apk
@@ -157,7 +168,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dl }
-      - name: Publish Wondertap draft release (ko + owly + apk)
+      - name: Publish Wondertap draft release (ko + owly + xos_bridge + apk + lsposed)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -165,9 +176,11 @@ jobs:
           mkdir rel
           cp dl/nezha-ko/out/*.ko dl/nezha-ko/out/*.json dl/nezha-ko/out/*.txt rel/ 2>/dev/null || cp dl/nezha-ko/*.ko dl/nezha-ko/*.json dl/nezha-ko/*.txt rel/
           cp dl/nezha-owly/owly-aarch64-musl rel/
+          cp dl/nezha-owly/xos_bridge-aarch64-android rel/
           cp dl/nezha-apk/*.apk rel/
           KO_PATH="$PWD/rel/qca_cld3_peach_v2-wonder.ko" \
             OWLY_PATH="$PWD/rel/owly-aarch64-musl" \
+            XOS_BRIDGE_PATH="$PWD/rel/xos_bridge-aarch64-android" \
             KERNELRELEASE_FILE="$PWD/rel/kernelrelease.txt" \
             OUT_ZIP="$PWD/rel/nezha-airdrop-wonder-${GITHUB_SHA::7}.zip" \
             bash scripts/build/package_magisk_module.sh
@@ -175,9 +188,10 @@ jobs:
           tag="nezha-wonder-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           cat > notes.md <<NOTES
           Wondertap AirDrop release for Xiaomi 17 Ultra (nezha):
-          - \`nezha-airdrop-wonder-${GITHUB_SHA::7}.zip\` (flashable KernelSU/Magisk module; drop OnePlus 15 \`amss20.bin\` into \`/data/adb/modules/razr-airdrop/firmware/peach/amss20.bin\` for Wondertap firmware bind-mount)
-          - \`airdrop.apk\` (companion Android app — fixed \`Download/AirDrop\` save location, aligned notification icon)
-          - \`qca_cld3_peach_v2-wonder.ko\` & \`owly-aarch64-musl\` (with \`OWLY_VHT80=1\`, \`OWLY_AMSDU=1\`, \`OWLY_ADDBA=1\`)
+          - \`nezha-airdrop-wonder-${GITHUB_SHA::7}.zip\` (flashable KernelSU/Magisk module with S26U Wondertap Gen-2 + \`0x7f7f\` TSF hopping + Dual Mode \`xos_bridge\` Binder HAL)
+          - \`airdrop.apk\` (companion Android app — BLE proximity wake, fast Share Sheet discovery, Xiaomi 17 Ultra badge, optional BLE-to-Xiaomi-Share fusion)
+          - \`airdrop-coex-lsposed.apk\` (LSPosed module for \`com.miui.mishare.connectivity\` — keeps 5 GHz Wi-Fi connected during native Xiaomi Share AirDrop + ties receiving to Everyone 10 min)
+          - \`qca_cld3_peach_v2-wonder.ko\`, \`owly-aarch64-musl\` (with \`OWLY_MDNS_BRIDGE=1\` Service Response TLV bridge), & \`xos_bridge-aarch64-android\`
           Load in RAM only; never modify /vendor, /vendor_dlkm, or /boot.
           NOTES
           gh release create "$tag" rel/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \

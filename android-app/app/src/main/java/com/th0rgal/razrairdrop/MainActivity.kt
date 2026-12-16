@@ -916,6 +916,7 @@ private fun AirDropSettingsScreen(
                         var requireShareHash by remember { mutableStateOf(AirDropBleScanner.isRequireShareSheetHash(context)) }
                         var onlyWhenUnlocked by remember { mutableStateOf(AirDropBleScanner.isOnlyWhenUnlocked(context)) }
                         var ultraCloseAuto by remember { mutableStateOf(AirDropBleScanner.isUltraCloseAutoEnabled(context)) }
+                        var useNativeXiaomiShare by remember { mutableStateOf(AirDropBleScanner.isUseNativeXiaomiShare(context)) }
                         var calibrating by remember { mutableStateOf(false) }
                         var calReading by remember { mutableStateOf<AirDropBleScanner.CalibrationReading?>(null) }
 
@@ -1138,6 +1139,32 @@ private fun AirDropSettingsScreen(
                                         onCheckedChange = {
                                             ultraCloseAuto = it
                                             AirDropBleScanner.setUltraCloseAutoEnabled(context, it)
+                                        },
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Use Native Xiaomi Share on BLE wake",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.fgStrong,
+                                        )
+                                        Text(
+                                            text = "Arms HyperOS Xiaomi Share (Everyone 10 min) instead of the companion receiver when a close Apple device is detected.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.fgMuted,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = useNativeXiaomiShare,
+                                        onCheckedChange = {
+                                            useNativeXiaomiShare = it
+                                            AirDropBleScanner.setUseNativeXiaomiShare(context, it)
                                         },
                                     )
                                 }
