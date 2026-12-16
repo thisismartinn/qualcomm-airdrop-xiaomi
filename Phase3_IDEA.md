@@ -148,3 +148,23 @@ Validated on real `nezha` (`OS4.0.9.0.XPACNXM`) with Samsung Galaxy S26 Ultra `a
   - `fw_active == op15` → automatically keeps `wonder_peer_sync=0`, `wonder_ast_override=0`, `wonder_mcs=7`, `wonder_gi=0`.
   - Explicit `/data/adb/razr-airdrop/*` override files always take precedence.
 
+---
+
+## 8. Phase 3B Stage 1 Hardware Validation (`2840eff`, `2026-12-16`)
+
+Validated on `nezha` (`OS4.0.9.0.XPACNXM`, `fw_active=s26u`, zero manual knob files for Test A; `wonder_allow_mcc=1` for Test B):
+
+- **Test A — Zero-Knob S26U Auto-Defaults (2.4 GHz DBS Control): PASS (Production-Ready)**
+  - `airdropctl` + `airdropd` auto-configured `mcs=9`, `gi=0`, `ast_override=Y`, and auto-registered the discovered MacBook Pro (`7e:27:f7:52:c9:e9`) in `< 1 s` with zero manual files.
+  - Zero-knob Mac → Phone 64 MiB RX (`×2`): **`23.39 MB/s` avg payload** (`25.24 MB/s` wire), `0 rx_malformed`, `0 dropped`, `0 SSR`.
+  - Cold ephemeral send (`airdropctl send`): pre-registered `wonder_peer` automatically, delivered at **`37.14 MB/s` pure TX** (`1,807 ms`), clean teardown (`0` FW asserts / `0` SSR).
+- **Test B — Opt-In 5 GHz MCC Coexistence (`5180 MHz` `wlan0` + `5745 MHz` `wondertap0`, `0007`):**
+  - `WONDER_MCC: bypassing policy_mgr_allow_concurrency for freq=5745 bw=2` succeeded cleanly with **`0` FW asserts / `0` WLAN SSR**.
+  - Hardware ran single-MAC MCC (`WCNSS_qcom_cfg.ini` has `enable_sbs=0`).
+  - **`wlan0` stayed 100% connected across all phases: `246/246` gateway pings (0.0% loss)** (`20/20` idle, `149/149` during TX, `77/77` during RX; regular ~2–70 ms MCC sawtooth).
+  - **5 GHz MCC RX (`×3`):** **`26.50 MB/s` avg payload** (`33.12 MB/s` payload / `35.89 MB/s` wire peak), `0 rx_malformed`, `0 SSR`.
+  - **5 GHz MCC TX (`×3`):** **`10.98 MB/s` avg**, **`25.62 MB/s` peak** (`4.44, 2.87, 25.62 MB/s`, `0 SSR`) — phase-dependent because uncoordinated firmware MCC dwell drifts against AWDL Ch 149 windows.
+  - **Decision:** Keep `wonder_allow_mcc` **opt-in** (default off) when promoting to `nezha-wonder-perf`; evaluate `enable_sbs=1` INI A/B or Stage 2 TSF channel-hopping (`WT_CMD_SCHEDULE`, `wmi_service 496`) next on `nezha-wonder-exp` before making 5 GHz MCC default.
+- **Reboot Fix:** Hardened `airdropd`, `service.sh`, and `airdropctl` (`read_pid`) to verify `/proc/<pid>/cmdline` and clean stale runtime PID files on boot so a recycled PID cannot silently block `airdropd` startup.
+
+

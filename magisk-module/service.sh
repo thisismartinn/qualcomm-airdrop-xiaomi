@@ -50,7 +50,15 @@ if [ -f "$CFG_DIR/wifi_was_on" ]; then
   svc wifi enable >> "$LOG" 2>&1 || true
 fi
 
-# 4. Launch lightweight control & supervision daemon
+# 4. Clear stale runtime PID files from prior boot and launch supervisor daemon
+rm -f "$RUN_DIR/standalone.pid" "$RUN_DIR/receive.pid" "$RUN_DIR/send.active" 2>/dev/null || true
+if [ -f "$RUN_DIR/airdropd.pid" ]; then
+  _old_dpid="$(cat "$RUN_DIR/airdropd.pid" 2>/dev/null | tr -cd '0-9')"
+  if [ -z "$_old_dpid" ] || ! kill -0 "$_old_dpid" 2>/dev/null ||
+     ! tr '\0' ' ' < "/proc/$_old_dpid/cmdline" 2>/dev/null | grep -q 'airdropd'; then
+    rm -f "$RUN_DIR/airdropd.pid" 2>/dev/null || true
+  fi
+fi
 if [ -x "$MODDIR/bin/airdropd" ]; then
   log "Starting airdropd"
   nohup "$MODDIR/bin/airdropd" >> "$RUN_DIR/airdropd.log" 2>&1 &

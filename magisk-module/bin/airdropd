@@ -37,11 +37,13 @@ mkdir -p "$RUN_DIR" "$IPC_DIR"
 chmod 0755 "$RUN_DIR" 2>/dev/null || true
 chmod 0777 "$IPC_DIR" 2>/dev/null || true
 
-# Ensure single instance
+# Ensure single instance (verify cmdline so a recycled PID after reboot cannot block startup)
 if [ -f "$PID_FILE" ]; then
   old_pid="$(cat "$PID_FILE" 2>/dev/null | tr -cd '0-9')"
   if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && kill -0 "$old_pid" 2>/dev/null; then
-    exit 0
+    if [ ! -r "/proc/$old_pid/cmdline" ] || tr '\0' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null | grep -q 'airdropd'; then
+      exit 0
+    fi
   fi
 fi
 echo "$$" > "$PID_FILE"
