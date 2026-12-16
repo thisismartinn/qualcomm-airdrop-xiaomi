@@ -123,3 +123,48 @@ Implemented in [`patches/nezha/wonder/0005-qcacld-3.0-nezha-wonder-peer-ast-ampd
   - Booted cleanly (`0` WLAN FW errors); `baseline` **9.99 MB/s** (`+1.1%`), `peer_ast_mcs7` **5.61 MB/s** (`-2.3%`) — confirms the `peer_ast` limit is in MAC firmware (`amss20.bin`), not PHY/AUX microcode.
 - **BLE AirDrop `v3` (`0x05 0x12`, `version=0x03`) + Cooldown — 100% PASS (backported to `nezha-wonder-perf`):**
   - Live Calibration, Stage-2 confirmation (`median=-26 dBm pkts=50`), exact **45.36 s** cooldown (`0` repeated scans, `0` `isScanningTooFrequently` errors), and clean auto-dismiss on Share Sheet close all verified on hardware.
+
+---
+
+## 7. Phase 3A Hardware Validation Results on S26 Ultra Wonder Gen-2 FW (`3bcdcd3`, `2026-12-16`)
+
+Validated on real `nezha` (`OS4.0.9.0.XPACNXM`) with Samsung Galaxy S26 Ultra `amss20.bin` (`WLAN.GNG.2.0.c1-00044`, `71fc5c2e…48860`) + Xiaomi 18 Pro Max (`madrid`) `regdb_xiaomi.bin` (`f3806be1…e80bb`) + `dp_rx_buffer_size=4096`:
+
+- **`0006` Wonder Gen-2 REO `MSDU_BUF` RX fix (`patches/nezha/wonder/0006-qcacld-3.0-nezha-wonder-gen2-reo-msdu-buf.patch`) — PASS (0 SSR):**
+  - S26U Wonder Gen-2 delivers raw passthru RX frames on the REO exception ring as `HAL_RX_REO_MSDU_BUF_ADDR_TYPE` (`buf_type=0`, `peer_meta=0x40000000`) rather than OP15 Gen-1's `MSDU_LINK` (`buf_type=1`).
+  - Claiming owned `HAL_RX_REO_MSDU_BUF_ADDR_TYPE` frames in `dp_rx_err_process()` before `dp_rx_err_exception()` eliminated the packet-21 `QDF_RX_REG_PKT_ROUTE_ERR` (reason 25) recovery completely (`0` `dp_rx_err_exception`, `0` SSR, `0` `rx_malformed`, `ping6` 5/5 0% loss).
+- **Phone → Mac TX (`64 MiB × 3`) — New Record: `57.45 MB/s` avg (`60.62` peak; `60.84` SGI), `0` SSR:**
+  - `baseline` (self-AST, `mcs=7`): `15.20 MB/s` avg (`15.55` median).
+  - `peer_ast_mcs7` (`ast=13`, `mcs=7`): `33.33 MB/s` avg (`47.09` peak, **2.19×**).
+  - **`peer_ast_mcs9` (`ast=13`, `mcs=9`, `gi=0`): `57.45 MB/s` avg (`60.62, 55.01, 56.73 MB/s`, **3.78×** vs S26U baseline / **5.8×** vs OP15 — 64 MiB in 1.10 s, 0 SSR).**
+  - `peer_ast_mcs9_sgi` (`mcs=9`, `gi=1`): `42.84 MB/s` avg (`60.84` peak, higher variance).
+  - `peer_ast_ra` (`mcs=255`): stalled mid-upload (`0` SSR even on teardown) — do not enable.
+- **Mac → Phone RX (`64 MiB × 3`) — New Record: `39.55 MB/s` payload / `42.38 MB/s` wire peak (`25.52 MB/s` avg), `0` malformed:**
+  - Unregistered S26U baseline (`wonder_peer` empty): `3.27 MB/s` avg (`1.00×` seg/frame).
+  - Registered **`peer_ast_mcs9`** (`wonder_peer` active, `override=1`, `mcs=9`): **`25.52 MB/s` avg (`39.55` payload / `42.38` wire peak, `1.93×` A-MSDU aggregation, **7.8×–12.1×** vs unregistered S26U)**.
+- **Live teardown & normal Wi-Fi:** `wonder_peer clear` → re-`add` → `airdropctl stop` passed with `0` FW asserts, `0` `Invalid state shift`, and normal `wlan0` 0% ping loss.
+- **Profile-aware auto-defaults wired into `airdropctl` + `airdropd`:**
+  - `fw_active == s26u` → automatically enables `wonder_peer_sync=1` (1 s sync + immediate `wonder_peer add` in `cmd_send`), `wonder_ast_override=1`, `wonder_mcs=9`, `wonder_gi=0`.
+  - `fw_active == op15` → automatically keeps `wonder_peer_sync=0`, `wonder_ast_override=0`, `wonder_mcs=7`, `wonder_gi=0`.
+  - Explicit `/data/adb/razr-airdrop/*` override files always take precedence.
+
+---
+
+## 8. Phase 3B Stage 1 Hardware Validation (`2840eff`, `2026-12-16`)
+
+Validated on `nezha` (`OS4.0.9.0.XPACNXM`, `fw_active=s26u`, zero manual knob files for Test A; `wonder_allow_mcc=1` for Test B):
+
+- **Test A — Zero-Knob S26U Auto-Defaults (2.4 GHz DBS Control): PASS (Production-Ready)**
+  - `airdropctl` + `airdropd` auto-configured `mcs=9`, `gi=0`, `ast_override=Y`, and auto-registered the discovered MacBook Pro (`7e:27:f7:52:c9:e9`) in `< 1 s` with zero manual files.
+  - Zero-knob Mac → Phone 64 MiB RX (`×2`): **`23.39 MB/s` avg payload** (`25.24 MB/s` wire), `0 rx_malformed`, `0 dropped`, `0 SSR`.
+  - Cold ephemeral send (`airdropctl send`): pre-registered `wonder_peer` automatically, delivered at **`37.14 MB/s` pure TX** (`1,807 ms`), clean teardown (`0` FW asserts / `0` SSR).
+- **Test B — Opt-In 5 GHz MCC Coexistence (`5180 MHz` `wlan0` + `5745 MHz` `wondertap0`, `0007`):**
+  - `WONDER_MCC: bypassing policy_mgr_allow_concurrency for freq=5745 bw=2` succeeded cleanly with **`0` FW asserts / `0` WLAN SSR**.
+  - Hardware ran single-MAC MCC (`WCNSS_qcom_cfg.ini` has `enable_sbs=0`).
+  - **`wlan0` stayed 100% connected across all phases: `246/246` gateway pings (0.0% loss)** (`20/20` idle, `149/149` during TX, `77/77` during RX; regular ~2–70 ms MCC sawtooth).
+  - **5 GHz MCC RX (`×3`):** **`26.50 MB/s` avg payload** (`33.12 MB/s` payload / `35.89 MB/s` wire peak), `0 rx_malformed`, `0 SSR`.
+  - **5 GHz MCC TX (`×3`):** **`10.98 MB/s` avg**, **`25.62 MB/s` peak** (`4.44, 2.87, 25.62 MB/s`, `0 SSR`) — phase-dependent because uncoordinated firmware MCC dwell drifts against AWDL Ch 149 windows.
+  - **Decision:** Keep `wonder_allow_mcc` **opt-in** (default off) when promoting to `nezha-wonder-perf`; evaluate `enable_sbs=1` INI A/B or Stage 2 TSF channel-hopping (`WT_CMD_SCHEDULE`, `wmi_service 496`) next on `nezha-wonder-exp` before making 5 GHz MCC default.
+- **Reboot Fix:** Hardened `airdropd`, `service.sh`, and `airdropctl` (`read_pid`) to verify `/proc/<pid>/cmdline` and clean stale runtime PID files on boot so a recycled PID cannot silently block `airdropd` startup.
+
+

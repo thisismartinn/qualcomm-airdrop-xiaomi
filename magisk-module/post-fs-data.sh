@@ -22,27 +22,45 @@ fw_log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') [post-fs-data] $*" >> "$FW_LOG" 2>/dev/null || true
 }
 
-# Firmware SHA-256 gate: verified OnePlus 15 WLAN.GNG.2.0-01536 amss20.bin.
-# Override expected hash via $CFG_DIR/fw_sha256 if testing a different FW build.
-FW_EXPECTED_SHA256="7060066b715573d01ae258198105976221c87df07eeccd3c5ddad0c26614c117"
-FW_EXPECTED_SIZE="7475264"
-if [ -f "$CFG_DIR/fw_sha256" ]; then
-  _ov="$(tr -cd '0-9a-fA-F' < "$CFG_DIR/fw_sha256" 2>/dev/null | head -c 64)"
-  case "$_ov" in
-    ????????????????????????????????????????????????????????????????) FW_EXPECTED_SHA256="$_ov"; FW_EXPECTED_SIZE="" ;;
-  esac
-fi
+# Built-in verified amss20.bin profiles:
+#   s26u: Samsung Galaxy S26 Ultra (WLAN.GNG.2.0.c1-00044, Wonder Gen-2 w/ WMI svc 496/506)
+#   op15: OnePlus 15 (WLAN.GNG.2.0-01536, Wonder Gen-1)
+# Override expected hash via $CFG_DIR/fw_sha256 if testing another FW build.
+S26U_AMSS_SHA256="71fc5c2eb2df048b6c4b494564cfbef730db879a3d8b4426c31ad23b5d448860"
+S26U_AMSS_SIZE="7364672"
+S26U_REGDB_SHA256="f3806be1cf67999b4ed4ecf19b4adfb5d53d8a8f1091d349e86b0952f65e80bb"
+OP15_AMSS_SHA256="7060066b715573d01ae258198105976221c87df07eeccd3c5ddad0c26614c117"
+OP15_AMSS_SIZE="7475264"
+
 _fw_size="$(stat -c %s "$FW_SRC" 2>/dev/null || echo 0)"
 _fw_actual="$(sha256sum "$FW_SRC" 2>/dev/null | cut -d' ' -f1)"
-if [ -n "$FW_EXPECTED_SIZE" ] && [ "$_fw_size" != "$FW_EXPECTED_SIZE" ]; then
-  fw_log "size mismatch: got $_fw_size want $FW_EXPECTED_SIZE (sha256=$_fw_actual); not mounting"
-  : > "$CFG_DIR/fw_bad_sha" 2>/dev/null || true
-  exit 0
+FW_PROFILE=""
+
+if [ -f "$CFG_DIR/fw_sha256" ]; then
+  _ov="$(tr -cd '0-9a-fA-F' < "$CFG_DIR/fw_sha256" 2>/dev/null | tr 'A-F' 'a-f' | head -c 64)"
+  case "$_ov" in
+    ????????????????????????????????????????????????????????????????)
+      if [ "$_fw_actual" = "$_ov" ]; then
+        FW_PROFILE="custom"
+      else
+        fw_log "custom fw_sha256 mismatch: got $_fw_actual want $_ov; not mounting"
+        : > "$CFG_DIR/fw_bad_sha" 2>/dev/null || true
+        exit 0
+      fi
+      ;;
+  esac
 fi
-if [ "$_fw_actual" != "$FW_EXPECTED_SHA256" ]; then
-  fw_log "sha256 mismatch: got $_fw_actual want $FW_EXPECTED_SHA256; not mounting"
-  : > "$CFG_DIR/fw_bad_sha" 2>/dev/null || true
-  exit 0
+
+if [ -z "$FW_PROFILE" ]; then
+  if [ "$_fw_actual" = "$S26U_AMSS_SHA256" ] && [ "$_fw_size" = "$S26U_AMSS_SIZE" ]; then
+    FW_PROFILE="s26u"
+  elif [ "$_fw_actual" = "$OP15_AMSS_SHA256" ] && [ "$_fw_size" = "$OP15_AMSS_SIZE" ]; then
+    FW_PROFILE="op15"
+  else
+    fw_log "unrecognized amss20.bin (size=$_fw_size sha256=$_fw_actual); not mounting"
+    : > "$CFG_DIR/fw_bad_sha" 2>/dev/null || true
+    exit 0
+  fi
 fi
 rm -f "$CFG_DIR/fw_bad_sha" 2>/dev/null || true
 
@@ -67,8 +85,8 @@ chmod 0440 "$FW_SRC" 2>/dev/null || true
 chown system:system "$FW_SRC" 2>/dev/null || true
 chcon --reference="$FW_DST" "$FW_SRC" 2>/dev/null || true
 if mount --bind "$FW_SRC" "$FW_DST" 2>/dev/null; then
-  : > "$CFG_DIR/fw_active" 2>/dev/null || true
-  fw_log "bind-mounted $FW_SRC (sha256 ok) at $FW_DST"
+  printf '%s\n' "$FW_PROFILE" > "$CFG_DIR/fw_active" 2>/dev/null || true
+  fw_log "bind-mounted $FW_SRC (profile=$FW_PROFILE sha256 ok) at $FW_DST"
 else
   rm -f "$PENDING"
   fw_log "ERROR: bind mount failed; booting stock FW"
@@ -87,25 +105,53 @@ fw_bind_checked() {
   chown system:system "$_src" 2>/dev/null || true
   chcon --reference="$_dst" "$_src" 2>/dev/null || true
   if mount --bind "$_src" "$_dst" 2>/dev/null; then
-    fw_log "bind-mounted matched $_name (sha256 ok)"
+    fw_log "bind-mounted matched $_name (sha256 ok) at $_dst"
   else
     fw_log "WARN: $_name bind mount failed; keeping stock"
   fi
 }
 
-# Matched Data20.msc debug string table for OP15 01536 (harmless if absent).
-fw_bind_checked "$MODDIR/firmware/peach/Data20.msc" \
-  "/vendor/firmware_mnt/image/peach/Data20.msc" \
-  "a5885dd2f1fbc11fc89417dd9aee7bb5dbaf73786cc3731a847e32d41810d65b" "Data20.msc"
+if [ "$FW_PROFILE" = "s26u" ] || [ "$FW_PROFILE" = "custom" ]; then
+  # Matched Xiaomi 18 Pro Max (madrid) regulatory database for S26U WLAN.GNG.2.0.c1-00044.
+  # Override expected hash via $CFG_DIR/regdb_sha256 if testing a newer madrid build.
+  REGDB_SRC="$MODDIR/firmware/peach/regdb_xiaomi.bin"
+  REGDB_WANT="$S26U_REGDB_SHA256"
+  if [ -f "$CFG_DIR/regdb_sha256" ]; then
+    _rov="$(tr -cd '0-9a-fA-F' < "$CFG_DIR/regdb_sha256" 2>/dev/null | tr 'A-F' 'a-f' | head -c 64)"
+    case "$_rov" in
+      ????????????????????????????????????????????????????????????????) REGDB_WANT="$_rov" ;;
+    esac
+  fi
+  REGDB_DST=""
+  if [ -f "/vendor/firmware_mnt/image/peach/regdb_xiaomi.bin" ]; then
+    REGDB_DST="/vendor/firmware_mnt/image/peach/regdb_xiaomi.bin"
+  elif [ -f "/vendor/firmware_mnt/image/peach/regdb.bin" ]; then
+    REGDB_DST="/vendor/firmware_mnt/image/peach/regdb.bin"
+  fi
+  if [ -f "$REGDB_SRC" ]; then
+    if [ -n "$REGDB_DST" ]; then
+      fw_bind_checked "$REGDB_SRC" "$REGDB_DST" "$REGDB_WANT" "regdb_xiaomi.bin"
+    else
+      fw_log "WARN: regdb_xiaomi.bin present but no stock regdb target found under /vendor/firmware_mnt/image/peach/"
+    fi
+  elif [ "$FW_PROFILE" = "s26u" ]; then
+    fw_log "WARN: s26u amss20.bin mounted without regdb_xiaomi.bin (18PM madrid regdb recommended)"
+  fi
+elif [ "$FW_PROFILE" = "op15" ]; then
+  # Matched Data20.msc debug string table for OP15 01536 (harmless if absent).
+  fw_bind_checked "$MODDIR/firmware/peach/Data20.msc" \
+    "/vendor/firmware_mnt/image/peach/Data20.msc" \
+    "a5885dd2f1fbc11fc89417dd9aee7bb5dbaf73786cc3731a847e32d41810d65b" "Data20.msc"
 
-# Optional matched OP15 phy/aux ucode set for A/B testing (opt-in: touch $CFG_DIR/fw_fullset).
-if [ -f "$CFG_DIR/fw_fullset" ]; then
-  fw_bind_checked "$MODDIR/firmware/peach/phy_ucode20.elf" \
-    "/vendor/firmware_mnt/image/peach/phy_ucode20.elf" \
-    "8198f008c4d7b8f268d32ddf03e9fc7194f679f1c0da65da141935bd889c8878" "phy_ucode20.elf"
-  fw_bind_checked "$MODDIR/firmware/peach/aux_ucode20.elf" \
-    "/vendor/firmware_mnt/image/peach/aux_ucode20.elf" \
-    "5193d4ac8f57c7d79e060a33c481d7a9d072c918e29c793accfcbea8d312913d" "aux_ucode20.elf"
+  # Optional matched OP15 phy/aux ucode set for A/B testing (opt-in: touch $CFG_DIR/fw_fullset).
+  if [ -f "$CFG_DIR/fw_fullset" ]; then
+    fw_bind_checked "$MODDIR/firmware/peach/phy_ucode20.elf" \
+      "/vendor/firmware_mnt/image/peach/phy_ucode20.elf" \
+      "8198f008c4d7b8f268d32ddf03e9fc7194f679f1c0da65da141935bd889c8878" "phy_ucode20.elf"
+    fw_bind_checked "$MODDIR/firmware/peach/aux_ucode20.elf" \
+      "/vendor/firmware_mnt/image/peach/aux_ucode20.elf" \
+      "5193d4ac8f57c7d79e060a33c481d7a9d072c918e29c793accfcbea8d312913d" "aux_ucode20.elf"
+  fi
 fi
 
 # Hardware-verified +58.8% RX winner (30.59 MB/s vs 19.26 MB/s, 0 malformed):

@@ -1,0 +1,189 @@
+--- a/qca-wifi-host-cmn/dp/wifi3.0/dp_rx_err.c
++++ b/qca-wifi-host-cmn/dp/wifi3.0/dp_rx_err.c
+@@ -1885,6 +1885,169 @@
+ }
+ #endif
+ 
++#ifdef DRIVER_PASSTHRU_MODE
++/*
++ * Wonder Gen-2 firmware (e.g. Samsung S26 Ultra WLAN.GNG.2.0.c1-00044) delivers
++ * raw passthru RX frames on the REO exception ring as single MSDU buffer
++ * descriptors (HAL_RX_REO_MSDU_BUF_ADDR_TYPE) with bit 30 set in peer_meta_data
++ * (for peerless frames) or the registered passthru peer_id. Claim and deliver
++ * them before dp_rx_err_exception() counts them toward QDF_RX_REG_PKT_ROUTE_ERR.
++ */
++#define DP_WONDER_PEER_META_RAW (1U << 30)
++
++static void dp_wonder_rx_reo_trace(unsigned int buffer_type,
++				   struct hal_rx_mpdu_desc_info *info)
++{
++	static qdf_atomic_t seen;
++
++	if (qdf_atomic_inc_return(&seen) <= 12)
++		pr_info("WONDER_REO: input type=%u count=%u flags=%#x peer_meta=%#x\n",
++			buffer_type, info->msdu_count, info->mpdu_flags,
++			info->peer_meta_data);
++}
++
++static struct dp_vdev *
++dp_wonder_rx_reo_vdev_get(struct dp_soc *soc,
++			  struct hal_rx_mpdu_desc_info *info)
++{
++	struct dp_txrx_peer *peer;
++	dp_txrx_ref_handle handle = NULL;
++	struct dp_vdev *vdev = NULL;
++	uint16_t peer_id;
++	uint32_t id;
++
++	if (!(info->peer_meta_data & DP_WONDER_PEER_META_RAW)) {
++		peer_id = dp_rx_peer_metadata_peer_id_get(soc,
++							  info->peer_meta_data);
++		peer = dp_tgt_txrx_peer_get_ref_by_id(soc, peer_id, &handle,
++						      DP_MOD_ID_RX_ERR);
++		if (peer) {
++			if (peer->vdev &&
++			    peer->vdev->opmode == wlan_op_mode_passthru)
++				vdev = dp_vdev_get_ref_by_id(soc,
++							     peer->vdev->vdev_id,
++							     DP_MOD_ID_RX_ERR);
++			dp_txrx_peer_unref_delete(handle, DP_MOD_ID_RX_ERR);
++		}
++		return vdev;
++	}
++
++	for (id = 0; id < MAX_VDEV_CNT; id++) {
++		struct dp_vdev *candidate;
++
++		candidate = dp_vdev_get_ref_by_id(soc, id, DP_MOD_ID_RX_ERR);
++		if (!candidate)
++			continue;
++		if (candidate->opmode != wlan_op_mode_passthru) {
++			dp_vdev_unref_delete(soc, candidate, DP_MOD_ID_RX_ERR);
++			continue;
++		}
++		if (vdev) {
++			dp_vdev_unref_delete(soc, candidate, DP_MOD_ID_RX_ERR);
++			dp_vdev_unref_delete(soc, vdev, DP_MOD_ID_RX_ERR);
++			return NULL;
++		}
++		vdev = candidate;
++	}
++	return vdev;
++}
++
++static bool
++dp_wonder_rx_reo_msdu(struct dp_soc *soc, hal_ring_desc_t ring_desc,
++		      struct hal_rx_mpdu_desc_info *info, int *lmac_id)
++{
++	struct dp_vdev *vdev;
++	struct dp_rx_desc *desc;
++	struct hal_buf_info hbi;
++	struct dp_pdev *pdev;
++	qdf_nbuf_t nbuf;
++	uint8_t *tlvs;
++	uint32_t length, offset, total;
++	uint32_t trace_count;
++	bool consumed = false;
++	static qdf_atomic_t seen;
++	static qdf_atomic_t rejected;
++	unsigned int reason = 1;
++
++	*lmac_id = DP_INVALID_LMAC_ID;
++	vdev = dp_wonder_rx_reo_vdev_get(soc, info);
++	if (!vdev) {
++		if (qdf_atomic_inc_return(&rejected) <= 12)
++			pr_info("WONDER_REO: reject no passthru owner flags=%#x peer_meta=%#x\n",
++				info->mpdu_flags, info->peer_meta_data);
++		return false;
++	}
++	if (vdev->rx_decap_type != htt_cmn_pkt_type_raw || !vdev->osif_rx)
++		goto out;
++
++	hal_rx_reo_buf_paddr_get(soc->hal_soc, ring_desc, &hbi);
++	desc = soc->arch_ops.dp_rx_desc_cookie_2_va(soc, hbi.sw_cookie);
++	reason = 2;
++	if (!desc || !desc->in_use || !desc->nbuf || desc->unmapped ||
++	    desc->pool_id >= ARRAY_SIZE(soc->rx_desc_buf))
++		goto out;
++
++	nbuf = desc->nbuf;
++	reason = 3;
++	if (hbi.paddr != qdf_nbuf_get_frag_paddr(nbuf, 0))
++		goto out;
++
++	pdev = dp_get_pdev_for_lmac_id(soc, desc->pool_id);
++	reason = 4;
++	if (!pdev || pdev != vdev->pdev)
++		goto out;
++
++	dp_rx_buf_smmu_mapping_lock(soc);
++	dp_rx_nbuf_unmap_pool(soc, &soc->rx_desc_buf[desc->pool_id], nbuf);
++	desc->unmapped = 1;
++	dp_rx_buf_smmu_mapping_unlock(soc);
++
++	*lmac_id = desc->pool_id;
++	dp_rx_add_to_free_desc_list(&pdev->free_list_head,
++				    &pdev->free_list_tail, desc);
++	consumed = true;
++
++	tlvs = qdf_nbuf_data(nbuf);
++	if (!hal_rx_attn_msdu_done_get(soc->hal_soc, tlvs))
++		goto drop;
++	if (hal_rx_tlv_mpdu_fcs_err_get(soc->hal_soc, tlvs) ||
++	    hal_rx_tlv_mpdu_len_err_get(soc->hal_soc, tlvs))
++		goto drop;
++
++	offset = hal_rx_msdu_end_l3_hdr_padding_get(soc->hal_soc, tlvs);
++	length = hal_rx_msdu_start_msdu_len_get(soc->hal_soc, tlvs);
++	total = length + offset + soc->rx_pkt_tlv_size;
++	if (length < 24 || total < length || dp_rx_check_pkt_len(soc, total))
++		goto drop;
++
++	QDF_NBUF_CB_RX_PACKET_L3_HDR_PAD(nbuf) = offset;
++	qdf_nbuf_set_pktlen(nbuf, total);
++	qdf_nbuf_set_next(nbuf, NULL);
++	qdf_nbuf_set_rx_chfrag_start(nbuf, 1);
++	qdf_nbuf_set_rx_chfrag_end(nbuf, 1);
++	dp_rx_skip_tlvs(soc, nbuf, offset);
++	qdf_nbuf_set_raw_frame(nbuf, 1);
++
++	trace_count = qdf_atomic_inc_return(&seen);
++	dp_rx_deliver_raw_passthru(soc, vdev, nbuf);
++	if (trace_count <= 12)
++		pr_info("WONDER_REO: delivered raw RX vdev=%u lmac=%d len=%u freq=%u\n",
++			vdev->vdev_id, *lmac_id, length, vdev->passthru_freq);
++	goto out;
++
++drop:
++	dp_rx_nbuf_free(nbuf);
++	DP_STATS_INC(soc, rx.err.raw_frm_drop, 1);
++out:
++	if (!consumed && qdf_atomic_inc_return(&rejected) <= 12)
++		pr_info("WONDER_REO: reject reason=%u vdev=%u flags=%#x peer_meta=%#x\n",
++			reason, vdev->vdev_id, info->mpdu_flags,
++			info->peer_meta_data);
++	dp_vdev_unref_delete(soc, vdev, DP_MOD_ID_RX_ERR);
++	return consumed;
++}
++#endif
++
+ #if defined(HANDLE_RX_REROUTE_ERR) || defined(REO_EXCEPTION_MSDU_WAR)
+ static int dp_rx_err_handle_msdu_buf(struct dp_soc *soc,
+ 				     hal_ring_desc_t ring_desc)
+@@ -2241,6 +2404,16 @@
+ 		if (qdf_unlikely(buf_type != HAL_RX_REO_MSDU_LINK_DESC_TYPE)) {
+ 			int lmac_id;
+ 
++#ifdef DRIVER_PASSTHRU_MODE
++			dp_wonder_rx_reo_trace(buf_type, &mpdu_desc_info);
++			if (buf_type == HAL_RX_REO_MSDU_BUF_ADDR_TYPE &&
++			    dp_wonder_rx_reo_msdu(soc, ring_desc,
++						  &mpdu_desc_info, &lmac_id)) {
++				if (lmac_id >= 0)
++					rx_bufs_reaped[lmac_id] += 1;
++				goto next_entry;
++			}
++#endif
+ 			lmac_id = dp_rx_err_exception(soc, ring_desc);
+ 			if (lmac_id >= 0)
+ 				rx_bufs_reaped[lmac_id] += 1;

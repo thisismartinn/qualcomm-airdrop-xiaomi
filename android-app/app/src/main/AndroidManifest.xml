@@ -27,7 +27,7 @@
         android:theme="@style/Theme.AirDrop">
 
 
-        <!-- Main Settings & Status Activity (also opened by long-pressing QS Tile) -->
+        <!-- Main Settings & Status Activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

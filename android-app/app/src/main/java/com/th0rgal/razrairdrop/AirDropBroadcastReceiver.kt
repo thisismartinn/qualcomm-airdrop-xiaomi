@@ -95,7 +95,6 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                         }
                     }
                 }
-                AirDropController.requestTileSync(appCtx)
             }
             ACTION_INCOMING_REQUEST -> {
                 val summary = intent.getStringExtra("summary")
@@ -106,7 +105,6 @@ class AirDropBroadcastReceiver : BroadcastReceiver() {
                 val count = intent.getIntExtra("count", 0)
                 val totalBytes = intent.getLongExtra("total_bytes", 0L)
                 showIncomingNotification(appCtx, summary, thumb, count, totalBytes)
-                AirDropController.requestTileSync(appCtx)
             }
             ACTION_TRANSFER_PROGRESS -> {
                 // Fired by airdropd for auto-mode/ask-accept receiving.
