@@ -1,8 +1,8 @@
 diff --git a/crates/owly-awdl/src/driver.rs b/crates/owly-awdl/src/driver.rs
-index 4fee5b2..583cd0f 100644
+index 4fee5b2..b052521 100644
 --- a/crates/owly-awdl/src/driver.rs
 +++ b/crates/owly-awdl/src/driver.rs
-@@ -36,6 +36,111 @@ const RETRY_US: u64 = 100_000;
+@@ -36,6 +36,113 @@ const RETRY_US: u64 = 100_000;
  /// How soon to try again once the radio's queue was full.
  const RETRY_PAUSE: Duration = Duration::from_micros(500);
  const STATS_EVERY: Duration = Duration::from_secs(10);
@@ -72,6 +72,7 @@ index 4fee5b2..583cd0f 100644
 +    last_send: Time,
 +    busy_until: Time,
 +    last_traffic: u64,
++    last_clock_steps: u64,
 +    last_discover: Time,
 +    send_errs: u32,
 +}
@@ -106,6 +107,7 @@ index 4fee5b2..583cd0f 100644
 +            last_send: Time(0),
 +            busy_until: Time(0),
 +            last_traffic: 0,
++            last_clock_steps: 0,
 +            last_discover: Time(0),
 +            send_errs: 0,
 +        }
@@ -114,7 +116,7 @@ index 4fee5b2..583cd0f 100644
  
  /// A frame heard on the air.
  #[derive(Debug, Clone, PartialEq, Eq)]
-@@ -135,8 +240,10 @@ where
+@@ -135,8 +242,10 @@ where
                      return;
                  }
              };
@@ -125,7 +127,7 @@ index 4fee5b2..583cd0f 100644
                  epoch: Instant::now(),
                  air,
                  netif,
-@@ -225,6 +332,7 @@ struct Driver<A, N> {
+@@ -225,6 +334,7 @@ struct Driver<A, N> {
      tx: TxStats,
      timer: Time,
      lateness: Lateness,
@@ -133,7 +135,7 @@ index 4fee5b2..583cd0f 100644
  }
  
  impl<A: Air, N: Netif> Driver<A, N> {
-@@ -410,6 +518,92 @@ impl<A: Air, N: Netif> Driver<A, N> {
+@@ -410,6 +520,95 @@ impl<A: Air, N: Netif> Driver<A, N> {
          });
      }
  
@@ -167,6 +169,8 @@ index 4fee5b2..583cd0f 100644
 +                mask = HOP_DISCOVER_MASK;
 +            }
 +        }
++        let clock_steps = self.node.stats().clock_steps;
++        let clock_stepped = clock_steps != self.hop.last_clock_steps;
 +        let changed = mask != self.hop.mask || self.hop.last_send.0 == 0;
 +        if changed {
 +            self.hop.mask = mask;
@@ -182,9 +186,10 @@ index 4fee5b2..583cd0f 100644
 +            }
 +        }
 +        self.hop.why = why;
-+        if !changed && now.since(self.hop.last_send) < HOP_RESEND_US {
++        if !changed && !clock_stepped && now.since(self.hop.last_send) < HOP_RESEND_US {
 +            return;
 +        }
++        self.hop.last_clock_steps = clock_steps;
 +        let t0 = self.now();
 +        let Some(tsf_us) = read_wonder_tsf() else {
 +            self.hop.send_errs = self.hop.send_errs.saturating_add(1);
@@ -226,7 +231,7 @@ index 4fee5b2..583cd0f 100644
      fn log_stats(&mut self) {
          let s = self.node.stats();
          let l = &self.lateness;
-@@ -452,8 +646,10 @@ impl<A: Air, N: Netif> Driver<A, N> {
+@@ -452,8 +651,10 @@ impl<A: Air, N: Netif> Driver<A, N> {
  async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
      let mut stats = tokio::time::interval(STATS_EVERY);
      let mut peers = tokio::time::interval(Duration::from_secs(1));
@@ -237,7 +242,7 @@ index 4fee5b2..583cd0f 100644
      loop {
          let wake = match d.retry_at() {
              Some(retry) => d.instant(d.timer).min(retry),
-@@ -466,6 +662,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+@@ -466,6 +667,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
                  Ok(rx) => {
                      let now = d.now();
                      d.handle(Input::Frame { rx_time: now, rssi: rx.rssi, bytes: &rx.bytes });
@@ -247,7 +252,7 @@ index 4fee5b2..583cd0f 100644
                  }
                  Err(e) => return Err(e.to_string()),
              },
-@@ -486,6 +685,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+@@ -486,6 +690,9 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
                      } else {
                          d.handle(Input::Outbound { now, packet });
                      }
@@ -257,7 +262,7 @@ index 4fee5b2..583cd0f 100644
                  }
                  Err(e) => return Err(e.to_string()),
              },
-@@ -502,6 +704,7 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
+@@ -502,6 +709,7 @@ async fn run<A: Air, N: Netif>(mut d: Driver<A, N>) -> Result<(), String> {
              }
              _ = stats.tick() => d.log_stats(),
              _ = peers.tick() => d.publish_peers(),
