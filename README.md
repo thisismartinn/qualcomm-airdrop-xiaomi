@@ -13,7 +13,7 @@
 | **OS / Kernel** | HyperOS 4 (Android 16 / SDK 36, kernel `6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k`) |
 | **Firmware** | Samsung Galaxy S26 Ultra WCN7851 Wonder Gen-2 bundle (`amss20.bin`, `phy_ucode20.elf`, `aux_ucode20.elf`, `Data20.msc`) bind-mounted in RAM; stock `nezha` `bd_p1.elf` & `regdb_xiaomi.bin` untouched *(OnePlus 15 `amss20.bin` also supported)* |
 | **Root / Hooks** | KernelSU / Magisk (RAM-only `.ko` + `post-fs-data.sh` bind-mount with `fw_pending`/`fw_skipped` boot-loop guard); optional LSPosed / Vector for Native HyperOS Xiaomi Share 5 GHz Coex |
-| **Status** | **`nezha-wonder-perf`** — Phase 3C Unified Dual Mode & security-hardened daily driver |
+| **Status** | **`nezha-wonder`** (default branch) — Phase 3D security-hardened Unified Dual Mode daily driver |
 
 ---
 

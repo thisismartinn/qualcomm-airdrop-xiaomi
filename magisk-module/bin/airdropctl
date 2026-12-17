@@ -1759,11 +1759,25 @@ cmd_cancel() {
 cmd_answer() {
   ans="$1"
   if [ -p "$RUN_DIR/receive.in" ] && read_pid "$RUN_DIR/receive.pid" >/dev/null; then
-    printf '%s\n' "$ans" > "$RUN_DIR/receive.in"
-    rm -f "$PENDING_FILE"
-    write_state
-    notify_app_state
-    printf '{"ok":true,"answer":"%s"}\n' "$ans"
+    # Only write to receive.in while a prompt is genuinely pending (both $PENDING_FILE
+    # present and receive.log still ending on `accept? [y/N]`), so a late Accept tap
+    # after owly's 15 s /Ask timeout never leaves a stale `y\n` in the FIFO that would
+    # silently auto-accept the next incoming AirDrop.
+    _tail_line="$(tail -c 256 "$RUN_DIR/receive.log" 2>/dev/null | tr '\r' '\n' | awk 'NF { line=$0 } END { print line }')"
+    if [ -f "$PENDING_FILE" ] && printf '%s\n' "$_tail_line" | grep -qiE 'accept\?[[:space:]]*\[[yn]/[yn]\][[:space:]]*$'; then
+      printf '%s\n' "$ans" > "$RUN_DIR/receive.in"
+      rm -f "$PENDING_FILE"
+      write_state
+      notify_app_state
+      printf '{"ok":true,"answer":"%s"}\n' "$ans"
+    else
+      wifi_log "answer($ans): ignored stale/expired prompt (no active accept? prompt)"
+      rm -f "$PENDING_FILE"
+      write_state
+      notify_app_state
+      printf '{"ok":false,"error":"Prompt already expired"}\n'
+      return 1
+    fi
   else
     printf '{"ok":false,"error":"Receiver not waiting for input"}\n'
     return 1
