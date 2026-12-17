@@ -277,8 +277,14 @@ is_softap_active() {
 }
 
 notify_app_state() {
-  ( cmd activity broadcast -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED -p com.th0rgal.razrairdrop >/dev/null 2>&1 \
-    || am broadcast -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED -p com.th0rgal.razrairdrop >/dev/null 2>&1 ) </dev/null &
+  ( cmd activity broadcast \
+      -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
+      -f 0x01000020 >/dev/null 2>&1 \
+    || am broadcast \
+      -a com.th0rgal.razrairdrop.ACTION_STATE_CHANGED \
+      -n com.th0rgal.razrairdrop/.AirDropBroadcastReceiver \
+      -f 0x01000020 >/dev/null 2>&1 ) </dev/null &
 }
 
 # ── Compatibility gate ──────────────────────────────────────────────────────
