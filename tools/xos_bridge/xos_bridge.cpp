@@ -190,7 +190,8 @@ private:
 
 class BinderService {
 public:
-    explicit BinderService(XosSession &session) : session_(session)
+    explicit BinderService(XosSession &session, bool enforce_uid = true)
+        : session_(session), enforce_uid_(enforce_uid)
     {
         recipient_ = AIBinder_DeathRecipient_new(on_death);
         if (recipient_)
@@ -213,10 +214,51 @@ public:
     }
 
 private:
+    static constexpr uid_t kAidRoot = 0;
+    static constexpr uid_t kAidSystem = 1000;
+    static constexpr uid_t kUserOffset = 100000;
+    static constexpr const char *kMiSharePkg = "com.miui.mishare.connectivity";
+
     struct Cookie {
         BinderService *service;
         uint64_t generation;
     };
+
+    static uid_t lookup_mishare_app_id()
+    {
+        FILE *fp = std::fopen("/data/system/packages.list", "r");
+        if (!fp)
+            return static_cast<uid_t>(-1);
+        char line[512];
+        uid_t found = static_cast<uid_t>(-1);
+        while (std::fgets(line, sizeof(line), fp)) {
+            char pkg[256] = {};
+            unsigned long uid = 0;
+            if (std::sscanf(line, "%255s %lu", pkg, &uid) == 2 &&
+                std::strcmp(pkg, kMiSharePkg) == 0) {
+                found = static_cast<uid_t>(uid % kUserOffset);
+                break;
+            }
+        }
+        std::fclose(fp);
+        return found;
+    }
+
+    bool caller_allowed_locked(uid_t calling_uid)
+    {
+        if (!enforce_uid_)
+            return true;
+        if (calling_uid == kAidRoot)
+            return true;
+        uid_t app_id = calling_uid % kUserOffset;
+        if (app_id == kAidSystem)
+            return true;
+        if (mishare_app_id_ != static_cast<uid_t>(-1) && app_id == mishare_app_id_)
+            return true;
+        // Refresh once from packages.list in case MiShare was installed/updated after startup.
+        mishare_app_id_ = lookup_mishare_app_id();
+        return mishare_app_id_ != static_cast<uid_t>(-1) && app_id == mishare_app_id_;
+    }
 
     static void *on_create(void *args) { return args; }
     static void on_destroy(void *) {}
@@ -242,6 +284,7 @@ private:
         token_ = nullptr;
         cookie_ = nullptr;
         current_generation_ = 0;
+        owner_uid_ = static_cast<uid_t>(-1);
         if (tok) {
             if (unlink)
                 AIBinder_unlinkToDeath(tok, recipient_, c);
@@ -249,7 +292,7 @@ private:
         }
     }
 
-    Result handle_start(AIBinder *token, int channel)
+    Result handle_start(AIBinder *token, int channel, uid_t calling_uid)
     {
         if (!token)
             return {EINVAL, "client token must not be null"};
@@ -269,12 +312,14 @@ private:
         token_ = token;
         cookie_ = cookie;
         current_generation_ = gen;
+        owner_uid_ = calling_uid;
 
         binder_status_t linked = AIBinder_linkToDeath(token, recipient_, cookie);
         if (linked != STATUS_OK) {
             token_ = nullptr;
             cookie_ = nullptr;
             current_generation_ = 0;
+            owner_uid_ = static_cast<uid_t>(-1);
             AIBinder_decStrong(token);
             delete cookie;
             return {EPIPE, "linkToDeath failed"};
@@ -302,6 +347,16 @@ private:
         if (code < 1 || code > 3)
             return STATUS_UNKNOWN_TRANSACTION;
 
+        uid_t calling_uid = AIBinder_getCallingUid();
+        {
+            std::lock_guard<std::mutex> guard(svc->mutex_);
+            if (!svc->caller_allowed_locked(calling_uid)) {
+                std::fprintf(stderr, "[xos_bridge] denied transaction code=%u from uid=%u\n",
+                             static_cast<unsigned>(code), static_cast<unsigned>(calling_uid));
+                return STATUS_PERMISSION_DENIED;
+            }
+        }
+
         AIBinder *token = nullptr;
         int32_t channel = 0;
         if (code == 1) {
@@ -321,8 +376,14 @@ private:
 
         std::lock_guard<std::mutex> guard(svc->mutex_);
         if (code == 1)
-            return write_result(out, svc->handle_start(token, channel));
+            return write_result(out, svc->handle_start(token, channel, calling_uid));
         if (code == 2) {
+            if (svc->enforce_uid_ && svc->token_ && calling_uid != kAidRoot &&
+                calling_uid != svc->owner_uid_) {
+                std::fprintf(stderr, "[xos_bridge] denied stop from uid=%u (owner uid=%u)\n",
+                             static_cast<unsigned>(calling_uid), static_cast<unsigned>(svc->owner_uid_));
+                return write_result(out, {EPERM, "only the session owner or root may stop"});
+            }
             Result r = svc->session_.stop();
             if (r)
                 svc->clear_client(true);
@@ -336,12 +397,15 @@ private:
     }
 
     XosSession &session_;
+    bool enforce_uid_ = true;
     std::mutex mutex_;
     AIBinder_DeathRecipient *recipient_ = nullptr;
     AIBinder *token_ = nullptr;
     Cookie *cookie_ = nullptr;
     uint64_t next_generation_ = 0;
     uint64_t current_generation_ = 0;
+    uid_t owner_uid_ = static_cast<uid_t>(-1);
+    uid_t mishare_app_id_ = static_cast<uid_t>(-1);
 };
 
 bool read_string(void *storage, int32_t length, char **buffer)
@@ -356,7 +420,7 @@ bool read_string(void *storage, int32_t length, char **buffer)
 
 int wire_selftest(XosSession &session)
 {
-    BinderService svc(session);
+    BinderService svc(session, /*enforce_uid=*/false);
     std::unique_ptr<AIBinder, decltype(&AIBinder_decStrong)> binder(svc.create(), AIBinder_decStrong);
     if (!binder)
         return 1;

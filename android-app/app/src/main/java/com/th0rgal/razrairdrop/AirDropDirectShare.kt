@@ -22,8 +22,8 @@ object AirDropDirectShare {
     const val EXTRA_DIRECT_PEER_MAC = "com.th0rgal.razrairdrop.EXTRA_DIRECT_PEER_MAC"
     const val EXTRA_DIRECT_PEER_NAME = "com.th0rgal.razrairdrop.EXTRA_DIRECT_PEER_NAME"
 
-    private const val PEERS_JSONL_PATH = "/data/local/tmp/awdl/peers.jsonl"
-    private const val PEER_NAMES_TSV_PATH = "/data/local/tmp/awdl/peer_names.tsv"
+    private const val PEERS_JSONL_PATH = "/data/user/0/com.th0rgal.razrairdrop/no_backup/awdl/peers.jsonl"
+    private const val PEER_NAMES_TSV_PATH = "/data/user/0/com.th0rgal.razrairdrop/no_backup/awdl/peer_names.tsv"
 
     fun shortcutIdForMac(mac: String): String =
         SHORTCUT_PREFIX + mac.lowercase().replace(":", "")

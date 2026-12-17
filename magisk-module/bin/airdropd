@@ -18,24 +18,77 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CTL="${CTL:-$SCRIPT_DIR/airdropctl}"
 RUN_DIR="${RUN_DIR:-/data/local/tmp/awdl}"
-IPC_DIR="$RUN_DIR/ipc"
+APP_PKG="com.th0rgal.razrairdrop"
+APP_DATA_ROOT="/data/user/0/$APP_PKG"
+APP_SHARED_DIR="$APP_DATA_ROOT/no_backup/awdl"
+IPC_DIR="$APP_SHARED_DIR/ipc"
 PID_FILE="$RUN_DIR/airdropd.pid"
 STATE_FILE="$RUN_DIR/state.json"
 PENDING_FILE="$RUN_DIR/pending.txt"
 RX_LOG="$RUN_DIR/receive.log"
 EVERYONE_FILE="$RUN_DIR/everyone_until"
 RX_PID_FILE="$RUN_DIR/receive.pid"
-CMD_REQ="$RUN_DIR/cmd.req"
-CMD_RESP="$RUN_DIR/cmd.resp"
 # Peer list cache written by `airdropctl start` (owly --peers-file); default keeps
 # `set -u` happy when airdropd is started by service.sh without an exported env.
 PEERS_FILE="${PEERS_FILE:-$RUN_DIR/peers.txt}"
 DISCOVERABLE_TIMEOUT_SECS="${DISCOVERABLE_TIMEOUT_SECS:-600}"
 PEER_NAMES_FILE="$RUN_DIR/peer_names.tsv"
 
-mkdir -p "$RUN_DIR" "$IPC_DIR"
-chmod 0755 "$RUN_DIR" 2>/dev/null || true
-chmod 0777 "$IPC_DIR" 2>/dev/null || true
+mkdir -p "$RUN_DIR"
+chmod 0700 "$RUN_DIR" 2>/dev/null || true
+# Clean up legacy world-writable /data/local/tmp/awdl/ipc and cmd.req from older releases.
+rm -rf "$RUN_DIR/ipc" "$RUN_DIR/cmd.req" "$RUN_DIR/cmd.resp" 2>/dev/null || true
+
+_app_uid_cached=""
+_app_ctx_cached=""
+
+refresh_app_identity() {
+  [ -d "$APP_DATA_ROOT" ] && [ ! -L "$APP_DATA_ROOT" ] || { _app_uid_cached=""; _app_ctx_cached=""; return 1; }
+  _u="$(stat -c %u "$APP_DATA_ROOT" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_u" ] && [ "$_u" -ge 10000 ] 2>/dev/null || { _app_uid_cached=""; _app_ctx_cached=""; return 1; }
+  if [ "$_u" != "$_app_uid_cached" ] || [ -z "$_app_ctx_cached" ]; then
+    _app_uid_cached="$_u"
+    _app_ctx_cached="$(stat -c %C "$APP_DATA_ROOT" 2>/dev/null || ls -Zd "$APP_DATA_ROOT" 2>/dev/null | awk '{print $1}')"
+  fi
+  return 0
+}
+
+ensure_app_ipc_dir() {
+  refresh_app_identity || return 1
+  if [ ! -d "$IPC_DIR" ]; then
+    mkdir -p "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" "$IPC_DIR" 2>/dev/null || return 1
+    chown "$_app_uid_cached:$_app_uid_cached" "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" "$IPC_DIR" 2>/dev/null || true
+    chmod 0700 "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" "$IPC_DIR" 2>/dev/null || true
+    [ -n "$_app_ctx_cached" ] && chcon "$_app_ctx_cached" "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" "$IPC_DIR" 2>/dev/null || true
+  fi
+  return 0
+}
+
+chown_app_file() {
+  _caf="$1"
+  [ -f "$_caf" ] && [ ! -L "$_caf" ] || return 0
+  refresh_app_identity || return 0
+  chown "$_app_uid_cached:$_app_uid_cached" "$_caf" 2>/dev/null || true
+  chmod 0600 "$_caf" 2>/dev/null || true
+  [ -n "$_app_ctx_cached" ] && chcon "$_app_ctx_cached" "$_caf" 2>/dev/null || true
+}
+
+publish_app_file() {
+  _paf_src="$1"
+  _paf_name="$2"
+  [ -f "$_paf_src" ] || return 0
+  ensure_app_ipc_dir || return 0
+  [ -d "$APP_SHARED_DIR" ] && [ ! -L "$APP_SHARED_DIR" ] || return 0
+  _paf_dst="$APP_SHARED_DIR/$_paf_name"
+  _paf_tmp="$APP_SHARED_DIR/.${_paf_name}.tmp.$$"
+  rm -f "$_paf_tmp"
+  cp -f "$_paf_src" "$_paf_tmp" 2>/dev/null || { rm -f "$_paf_tmp"; return 0; }
+  chown_app_file "$_paf_tmp"
+  [ -L "$_paf_dst" ] && rm -f "$_paf_dst"
+  mv -f "$_paf_tmp" "$_paf_dst" 2>/dev/null || rm -f "$_paf_tmp"
+}
+
+ensure_app_ipc_dir >/dev/null 2>&1 || true
 
 # Ensure single instance (verify cmdline so a recycled PID after reboot cannot block startup)
 if [ -f "$PID_FILE" ]; then
@@ -101,16 +154,17 @@ file_byte_size() {
   fi
 }
 
-# Publish the offer thumbnail (FileIcon) owly dumped to thumb_in.bin as a world-readable file the app
-# can open; prints its path (nothing if the offer carried none). Keeps only the latest one.
+# Publish the offer thumbnail (FileIcon) owly dumped to thumb_in.bin into the app's private dir
+# (0600, app UID, app SELinux context); prints its path (nothing if the offer carried none).
 prepare_thumb() {
   _src="$RUN_DIR/thumb_in.bin"
   [ -s "$_src" ] || return 0
-  _dst="$RUN_DIR/thumb_$(date +%s).img"
+  ensure_app_ipc_dir || return 0
+  _dst="$APP_SHARED_DIR/thumb_$(date +%s).img"
   cp -f "$_src" "$_dst" 2>/dev/null || return 0
-  chmod 0644 "$_dst" 2>/dev/null || true
+  chown_app_file "$_dst"
   rm -f "$_src"
-  for _old in "$RUN_DIR"/thumb_*.img; do
+  for _old in "$APP_SHARED_DIR"/thumb_*.img "$RUN_DIR"/thumb_*.img; do
     [ "$_old" = "$_dst" ] || rm -f "$_old"
   done
   echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] offer thumbnail: $(wc -c < "$_dst" | tr -cd '0-9') bytes, magic=$(head -c 12 "$_dst" | od -An -tx1 | tr -d ' \n')" >> "$RUN_DIR/airdropd.log" 2>/dev/null || true
@@ -345,7 +399,8 @@ record_received() {
   done
   if [ -f "$_tsv" ]; then
     tail -n 100 "$_tsv" > "$_tsv.tmp" 2>/dev/null && mv -f "$_tsv.tmp" "$_tsv"
-    chmod 0666 "$_tsv" 2>/dev/null || true
+    chmod 0600 "$_tsv" 2>/dev/null || true
+    publish_app_file "$_tsv" "received.tsv"
   fi
   rm -f "$RUN_DIR/route.list"
 }
@@ -615,7 +670,8 @@ record_peer_name() {
     printf '%s\t%s\n' "$peer_mac" "$sender_name" >> "$tmp_pn"
     mv -f "$tmp_pn" "$PEER_NAMES_FILE"
   fi
-  chmod 0644 "$PEER_NAMES_FILE" 2>/dev/null || true
+  chmod 0600 "$PEER_NAMES_FILE" 2>/dev/null || true
+  publish_app_file "$PEER_NAMES_FILE" "peer_names.tsv"
   echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] peer_names: $peer_mac => $sender_name"
 }
 
@@ -872,33 +928,96 @@ ipc_uid_allowed() {
   _uid="$(stat -c %u "$_f" 2>/dev/null | tr -cd '0-9')"
   [ -n "$_uid" ] || return 1
   [ "$_uid" = "0" ] && return 0
+  refresh_app_identity || true
+  [ -n "$_app_uid_cached" ] && [ "$_uid" = "$_app_uid_cached" ] && return 0
   _app_uid="$(awk '$1=="com.th0rgal.razrairdrop" {print $2; exit}' /data/system/packages.list 2>/dev/null | tr -cd '0-9')"
   [ -n "$_app_uid" ] && [ "$_uid" = "$_app_uid" ] && return 0
   echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] rejected IPC request from untrusted uid=$_uid"
   return 1
 }
 
-# Security: ensure quoted subcommands (send / set-config) contain no newlines or
-# unquoted shell metacharacters outside single-quoted tokens.
-ipc_args_safe() {
-  _s="$1"
-  [ "$(printf '%s\n' "$_s" | wc -l)" -eq 1 ] || return 1
-  [ "$(printf '%s' "$_s" | tr -d '\r')" = "$_s" ] || return 1
-  # Strip shellQuote()'s '\'' apostrophe escapes first, then single-quoted tokens
-  _unquoted="$(printf '%s' "$_s" | sed "s/'\\\\''//g; s/'[^']*'//g")"
-  case "$_unquoted" in
-    *";"*|*"|"*|*"&"*|*"\`"*|*"\$"*|*"("*|*")"*|*"<"*|*">"*|*"\\"*)
-      return 1
+# Post-command state/progress bookkeeping shared by argv and single-line dispatchers.
+ipc_post_dispatch() {
+  _verb="$1"
+  _arg1="${2:-}"
+  _out_file="$3"
+  _rc_file="$4"
+  _rc="$5"
+
+  # Ask-mode: the user accepted an offer -> start live progress tracking
+  if [ "$_verb" = "accept" ]; then
+    _xfer_active=1
+    : > "$RUN_DIR/xfer.start" 2>/dev/null || true
+    _xfer_rx0="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"; _xfer_cur_prev=0; _sp_t=""; _sp_rate=0; _xfer_last_bc=""
+    _xfer_last_bytes=-1
+    _xfer_last_move="$(date +%s)"
+    _xfer_sender="${_ask_last_sender:-Unknown}"
+    _xfer_file="${_ask_last_file:-file}"
+    _xfer_last_pct=-1
+    if [ "${_ask_last_total_bytes:-0}" -gt 0 ]; then
+      _xfer_total_bytes="$_ask_last_total_bytes"
+    else
+      _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
+    fi
+    _xfer_thumb="${_ask_last_thumb:-}"
+    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
+  fi
+  # Keep auto-off timer aligned with explicit user commands
+  case "$_verb:$_arg1" in
+    start:ask|start:auto|set-mode:ask|set-mode:auto|accept:*|decline:*)
+      update_now_secs
+      discoverable_since="$NOW_SECS"
+      auto_off_rx_bytes="$(file_byte_size "$RX_LOG")"
+      ;;
+    stop:*|set-mode:off)
+      discoverable_since=0
+      last_rx_pid=""
+      auto_off_rx_bytes=0
+      last_prompt_key=""
+      last_auto_offer_key=""
+      _xfer_active=0
+      _xfer_last_pct=-1
       ;;
   esac
-  return 0
+  if [ -n "$_rc_file" ]; then
+    rm -f "$_rc_file"
+    printf '%s\n' "$_rc" > "$_rc_file"
+    chown_app_file "$_rc_file"
+  fi
+  chown_app_file "$_out_file"
 }
 
+# Direct argv execution (zero sh -c / zero shell evaluation / zero globbing).
+dispatch_ctl_argv() {
+  out_file="$1"
+  rc_file="$2"
+  shift 2
+  verb="${1:-}"
+  arg1="${2:-}"
+  rc=0
+  rm -f "$out_file" "$rc_file"
+  case "$verb" in
+    status|toggle|stop|accept|decline|ensure-radio|release-radio|logs|cancel|send-progress|watchdog|watchdog-probe|compat|restart|everyone|arm-xiaomi-share|load|start|set-mode|set-xos|browse|set-config|send)
+      "$CTL" "$@" > "$out_file" 2>&1 || rc=$?
+      ;;
+    *)
+      printf '{"error":"unsupported ipc command"}\n' > "$out_file"
+      rc=2
+      ;;
+  esac
+  ipc_post_dispatch "$verb" "$arg1" "$out_file" "$rc_file" "$rc"
+}
+
+# Legacy single-line IPC support for simple fixed-verb commands (no sh -c).
 dispatch_ctl_line() {
   req="$1"
   out_file="$2"
   rc_file="$3"
   rc=0
+  _v="${req%% *}"
+  _a1=""
+  [ "$req" != "$_v" ] && _a1="${req#* }"
+  rm -f "$out_file" "$rc_file"
   case "$req" in
     logs\ --since\ [0-9]*)
       _mins="${req#logs --since }"
@@ -955,76 +1074,42 @@ dispatch_ctl_line() {
         *) "$CTL" browse "$_secs" > "$out_file" 2>&1 || rc=$? ;;
       esac
       ;;
-    set-config\ *|send\ *)
-      # Safe shell-quoted subcommands from AirDropController (validated against injection)
-      if ipc_args_safe "$req"; then
-        sh -c "exec \"$CTL\" $req" > "$out_file" 2>&1 || rc=$?
-      else
-        echo "$(date '+%Y-%m-%d %H:%M:%S') [airdropd] rejected unsafe IPC command"
-        printf '{"error":"unsafe ipc command"}\n' > "$out_file"
-        rc=2
-      fi
-      ;;
     *)
       printf '{"error":"unsupported ipc command"}\n' > "$out_file"
       rc=2
       ;;
   esac
-  # Ask-mode: the user accepted an offer -> start live progress tracking
-  if [ "$req" = "accept" ]; then
-    _xfer_active=1
-    : > "$RUN_DIR/xfer.start" 2>/dev/null || true
-    _xfer_rx0="$(cat /sys/class/net/awdl0/statistics/rx_bytes 2>/dev/null | tr -cd '0-9')"; _xfer_cur_prev=0; _sp_t=""; _sp_rate=0; _xfer_last_bc=""
-    _xfer_last_bytes=-1
-    _xfer_last_move="$(date +%s)"
-    _xfer_sender="${_ask_last_sender:-Unknown}"
-    _xfer_file="${_ask_last_file:-file}"
-    _xfer_last_pct=-1
-    if [ "${_ask_last_total_bytes:-0}" -gt 0 ]; then
-      _xfer_total_bytes="$_ask_last_total_bytes"
-    else
-      _xfer_total_bytes="$(parse_total_bytes_from_log "$RX_LOG")"
-    fi
-    _xfer_thumb="${_ask_last_thumb:-}"
-    broadcast_transfer_progress "$_xfer_sender" "$_xfer_file" "transfer" "-1" "" "" "" "$_xfer_thumb"
+  ipc_post_dispatch "$_v" "$_a1" "$out_file" "$rc_file" "$rc"
+}
+
+dispatch_claimed_req() {
+  _in_file="$1"
+  _base="$2"
+  _first=""
+  IFS= read -r _first < "$_in_file" || true
+  if [ "$_first" = "@argv" ]; then
+    set --
+    _skip=1
+    while IFS= read -r _arg || [ -n "$_arg" ]; do
+      if [ "$_skip" = "1" ]; then _skip=0; continue; fi
+      set -- "$@" "$_arg"
+    done < "$_in_file"
+    rm -f "$_in_file"
+    dispatch_ctl_argv "${_base}.resp.tmp" "${_base}.rc.tmp" "$@"
+  else
+    _req="$(cat "$_in_file" 2>/dev/null)"
+    rm -f "$_in_file"
+    dispatch_ctl_line "$_req" "${_base}.resp.tmp" "${_base}.rc.tmp"
   fi
-  # Keep auto-off timer aligned with explicit user commands
-  case "$req" in
-    start\ ask|start\ auto|set-mode\ ask|set-mode\ auto|accept|decline)
-      update_now_secs
-      discoverable_since="$NOW_SECS"
-      auto_off_rx_bytes="$(file_byte_size "$RX_LOG")"
-      ;;
-    stop|set-mode\ off)
-      discoverable_since=0
-      last_rx_pid=""
-      auto_off_rx_bytes=0
-      last_prompt_key=""
-      last_auto_offer_key=""
-      _xfer_active=0
-      _xfer_last_pct=-1
-      ;;
-  esac
-  if [ -n "$rc_file" ]; then
-    printf '%s\n' "$rc" > "$rc_file"
-    chmod 0644 "$rc_file" 2>/dev/null || true
-  fi
-  chmod 0644 "$out_file" 2>/dev/null || true
+  [ -L "${_base}.rc" ] && rm -f "${_base}.rc"
+  [ -L "${_base}.resp" ] && rm -f "${_base}.resp"
+  mv -f "${_base}.rc.tmp" "${_base}.rc"
+  mv -f "${_base}.resp.tmp" "${_base}.resp"
 }
 
 process_cmd_queue() {
-  # Legacy single-file IPC
-  if [ -e "$CMD_REQ" ]; then
-    if ipc_uid_allowed "$CMD_REQ"; then
-      req="$(cat "$CMD_REQ" 2>/dev/null)"
-      rm -f "$CMD_REQ"
-      dispatch_ctl_line "$req" "$CMD_RESP.tmp" ""
-      mv -f "$CMD_RESP.tmp" "$CMD_RESP"
-    else
-      rm -f "$CMD_REQ"
-    fi
-  fi
-  # Per-request rootless app IPC in $IPC_DIR/*.req
+  [ -d "$IPC_DIR" ] && [ ! -L "$IPC_DIR" ] || return 0
+  # Per-request rootless app IPC in private $IPC_DIR/*.req
   for req_file in "$IPC_DIR"/*.req; do
     [ -e "$req_file" ] || continue
     if ! ipc_uid_allowed "$req_file"; then
@@ -1032,32 +1117,32 @@ process_cmd_queue() {
       continue
     fi
     base="${req_file%.req}"
-    req="$(cat "$req_file" 2>/dev/null)"
-    rm -f "$req_file"
-    case "$req" in
-      send\ *)
+    in_file="${base}.in"
+    rm -f "$in_file"
+    mv -f "$req_file" "$in_file" 2>/dev/null || continue
+    # Peek verb (line 2 for @argv, line 1 for single-line) to decide sync vs async.
+    _l1=""
+    _l2=""
+    { IFS= read -r _l1 || true; IFS= read -r _l2 || true; } < "$in_file"
+    if [ "$_l1" = "@argv" ]; then
+      _peek_verb="$_l2"
+    else
+      _peek_verb="${_l1%% *}"
+    fi
+    case "$_peek_verb" in
+      send)
         # Sends can run for minutes: run in the background so the main loop
         # (progress, auto-off, cancel requests) is not blocked meanwhile.
         # Abort any in-flight `owly browse` so send starts immediately.
         pkill -f 'owly browse' 2>/dev/null || true
-        (
-          dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
-          mv -f "${base}.rc.tmp" "${base}.rc"
-          mv -f "${base}.resp.tmp" "${base}.resp"
-        ) &
+        ( dispatch_claimed_req "$in_file" "$base" ) &
         ;;
-      browse|browse\ *)
+      browse)
         # Browse takes 2-6 s: run in background so tapping Send or Cancel is instant.
-        (
-          dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
-          mv -f "${base}.rc.tmp" "${base}.rc"
-          mv -f "${base}.resp.tmp" "${base}.resp"
-        ) &
+        ( dispatch_claimed_req "$in_file" "$base" ) &
         ;;
       *)
-        dispatch_ctl_line "$req" "${base}.resp.tmp" "${base}.rc.tmp"
-        mv -f "${base}.rc.tmp" "${base}.rc"
-        mv -f "${base}.resp.tmp" "${base}.resp"
+        dispatch_claimed_req "$in_file" "$base"
         ;;
     esac
   done
@@ -1242,14 +1327,31 @@ tick=0
 wd_bad=0
 wd_restarts=0
 wd_window_start=0
+_last_peers_sig=""
+_app_mirror_uid=""
 while true; do
   process_cmd_queue
   # Prune stale IPC response/temp files every ~60s (300 * 0.2s)
-  if [ $((tick % 300)) -eq 0 ]; then
-    find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' \) -mmin +5 -delete 2>/dev/null || true
+  if [ $((tick % 300)) -eq 0 ] && [ -d "$IPC_DIR" ]; then
+    find "$IPC_DIR" -maxdepth 1 -type f \( -name '*.resp' -o -name '*.rc' -o -name '*.tmp' -o -name '*.in' \) -mmin +5 -delete 2>/dev/null || true
   fi
-  # Refresh state.json and Xiaomi Share toggle sync every ~2s (10 * 0.2s)
+  # Refresh state.json, private app mirrors, and Xiaomi Share toggle sync every ~2s (10 * 0.2s)
   if [ $((tick % 10)) -eq 0 ]; then
+    if ensure_app_ipc_dir >/dev/null 2>&1; then
+      if [ "$_app_mirror_uid" != "$_app_uid_cached" ]; then
+        _app_mirror_uid="$_app_uid_cached"
+        [ -f "$RUN_DIR/received.tsv" ] && publish_app_file "$RUN_DIR/received.tsv" "received.tsv"
+        [ -f "$PEER_NAMES_FILE" ] && publish_app_file "$PEER_NAMES_FILE" "peer_names.tsv"
+        _last_peers_sig=""
+      fi
+      if [ -f "$RUN_DIR/peers.jsonl" ]; then
+        _psig="$(stat -c '%Y:%s' "$RUN_DIR/peers.jsonl" 2>/dev/null || true)"
+        if [ "$_psig" != "$_last_peers_sig" ]; then
+          _last_peers_sig="$_psig"
+          publish_app_file "$RUN_DIR/peers.jsonl" "peers.jsonl"
+        fi
+      fi
+    fi
     "$CTL" status >/dev/null 2>&1 || true
     check_xiaomi_share_sync
   fi

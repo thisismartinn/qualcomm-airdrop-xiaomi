@@ -3,34 +3,31 @@
 # Audited live under SELinux Enforcing on the target device.
 # Note: TCP/8771 and UDP/5353 binds require no additional policy rules.
 
-# 1. AWDL kernel module sysfs parameters (awdl_enable, awdl_freq, awdl_mac, awdl_status)
-allow { su ksu magisk shell } sysfs file { read write open getattr }
+# 1. AWDL kernel module sysfs parameters (awdl_enable, awdl_freq, awdl_mac, awdl_status, wonder_*)
+allow { su ksu magisk } sysfs file { read write open getattr }
 
-# 2. TUN/TAP device (/dev/tun -> awdl0)
-allow { su ksu magisk shell } tun_device chr_file { read write open ioctl }
-allow { su ksu magisk shell } self tun_socket { create read write ioctl getattr setattr attach_queue }
+# 2. TUN/TAP device (/dev/tun -> awdl0 / xos0)
+allow { su ksu magisk } tun_device chr_file { read write open ioctl }
+allow { su ksu magisk } self tun_socket { create read write ioctl getattr setattr attach_queue }
 
 # 3. Netlink route sockets (Android IPv6 RPDB table 250 + link configuration)
-allow { su ksu magisk shell } self netlink_route_socket { create bind read write getattr nlmsg_read nlmsg_write }
+allow { su ksu magisk } self netlink_route_socket { create bind read write getattr nlmsg_read nlmsg_write }
 
 # 4. Interface-index lookup ioctl on UDP / Unix datagram sockets
-allow { su ksu magisk shell } self udp_socket { ioctl }
-allow { su ksu magisk shell } self unix_dgram_socket { ioctl }
+allow { su ksu magisk } self udp_socket { ioctl }
+allow { su ksu magisk } self unix_dgram_socket { ioctl }
 
-# 5. AF_PACKET monitor socket on awdlmon0
-allow { su ksu magisk shell } self packet_socket { create bind read write ioctl getopt setopt }
+# 5. AF_PACKET monitor socket on awdlmon0 / wondertap0
+allow { su ksu magisk } self packet_socket { create bind read write ioctl getopt setopt }
 
 # 6. Network config directory search
-allow { su ksu magisk shell } net_data_file dir { search }
+allow { su ksu magisk } net_data_file dir { search }
 
 # 7. Required network capabilities
-allow { su ksu magisk shell } self capability { net_admin net_raw }
+allow { su ksu magisk } self capability { net_admin net_raw }
 
-# 8. Allow companion Android app (Android 15-17 untrusted_app_*) to read state.json and use /data/local/tmp/awdl/ipc/
-allow untrusted_app_all shell_data_file dir { search read write open getattr add_name remove_name }
-allow untrusted_app_all shell_data_file file { create read write open getattr rename unlink setattr }
-
-# 9. Phase 3C: Native HyperOS 4 Xiaomi Share (com.miui.mishare.connectivity -> IDomesticXOsComm/default)
+# 8. Phase 3C: Native HyperOS 4 Xiaomi Share (com.miui.mishare.connectivity -> IDomesticXOsComm/default)
+#    xos_bridge additionally enforces AIBinder_getCallingUid() == root / AID_SYSTEM / mishare UID.
 allow platform_app_36 default_android_service service_manager find
 allow platform_app default_android_service service_manager find
 allow { su ksu magisk } default_android_service service_manager add
