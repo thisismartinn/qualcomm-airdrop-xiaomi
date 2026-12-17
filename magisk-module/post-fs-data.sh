@@ -24,17 +24,24 @@ fw_log() {
 
 # Built-in verified amss20.bin profiles:
 #   s26u: Samsung Galaxy S26 Ultra (WLAN.GNG.2.0.c1-00044, Wonder Gen-2 w/ WMI svc 496/506)
+#         - S948BXXS7BZL3 (149478.113.192070.3, Oct 22 2026)
+#         - Prior build   (143612.30.149478.113, Aug 24 2026)
 #   op15: OnePlus 15 (WLAN.GNG.2.0-01536, Wonder Gen-1)
 # Override expected hash via $CFG_DIR/fw_sha256 if testing another FW build.
+S26U_AMSS_BZL3_SHA256="4a34d82c8d0711a8732726bef44e4ad289ebdb78dc63cc2ebf8756b6a2a7bcd7"
 S26U_AMSS_SHA256="71fc5c2eb2df048b6c4b494564cfbef730db879a3d8b4426c31ad23b5d448860"
 S26U_AMSS_SIZE="7364672"
 S26U_REGDB_SHA256="f3806be1cf67999b4ed4ecf19b4adfb5d53d8a8f1091d349e86b0952f65e80bb"
+S26U_BZL3_DATA_SHA256="a25ebf9cff808a7455cc1709c98b6a99b9b14dad2070e5885ebb079c0c877581"
+S26U_BZL3_PHY_SHA256="4ffb7f69172b78d474fac7afc81608fd9da4f0b175f530a3b14296d436c57c77"
+S26U_BZL3_AUX_SHA256="ea58413c090897cc9e4a546bbe5c90f2d8e0db6dfac1dcdb0b97d177a850ab10"
 OP15_AMSS_SHA256="7060066b715573d01ae258198105976221c87df07eeccd3c5ddad0c26614c117"
 OP15_AMSS_SIZE="7475264"
 
 _fw_size="$(stat -c %s "$FW_SRC" 2>/dev/null || echo 0)"
 _fw_actual="$(sha256sum "$FW_SRC" 2>/dev/null | cut -d' ' -f1)"
 FW_PROFILE=""
+S26U_BUILD=""
 
 if [ -f "$CFG_DIR/fw_sha256" ]; then
   _ov="$(tr -cd '0-9a-fA-F' < "$CFG_DIR/fw_sha256" 2>/dev/null | tr 'A-F' 'a-f' | head -c 64)"
@@ -52,8 +59,12 @@ if [ -f "$CFG_DIR/fw_sha256" ]; then
 fi
 
 if [ -z "$FW_PROFILE" ]; then
-  if [ "$_fw_actual" = "$S26U_AMSS_SHA256" ] && [ "$_fw_size" = "$S26U_AMSS_SIZE" ]; then
+  if [ "$_fw_actual" = "$S26U_AMSS_BZL3_SHA256" ] && [ "$_fw_size" = "$S26U_AMSS_SIZE" ]; then
     FW_PROFILE="s26u"
+    S26U_BUILD="bzl3"
+  elif [ "$_fw_actual" = "$S26U_AMSS_SHA256" ] && [ "$_fw_size" = "$S26U_AMSS_SIZE" ]; then
+    FW_PROFILE="s26u"
+    S26U_BUILD="149478"
   elif [ "$_fw_actual" = "$OP15_AMSS_SHA256" ] && [ "$_fw_size" = "$OP15_AMSS_SIZE" ]; then
     FW_PROFILE="op15"
   else
@@ -136,6 +147,23 @@ if [ "$FW_PROFILE" = "s26u" ] || [ "$FW_PROFILE" = "custom" ]; then
     fi
   elif [ "$FW_PROFILE" = "s26u" ]; then
     fw_log "WARN: s26u amss20.bin mounted without regdb_xiaomi.bin (18PM madrid regdb recommended)"
+  fi
+
+  if [ "$S26U_BUILD" = "bzl3" ]; then
+    # Matched Data20.msc debug string table for S26U S948BXXS7BZL3 (harmless if absent).
+    fw_bind_checked "$MODDIR/firmware/peach/Data20.msc" \
+      "/vendor/firmware_mnt/image/peach/Data20.msc" \
+      "$S26U_BZL3_DATA_SHA256" "Data20.msc"
+
+    # Optional matched S26U phy/aux ucode set for A/B testing (opt-in: touch $CFG_DIR/fw_fullset).
+    if [ -f "$CFG_DIR/fw_fullset" ]; then
+      fw_bind_checked "$MODDIR/firmware/peach/phy_ucode20.elf" \
+        "/vendor/firmware_mnt/image/peach/phy_ucode20.elf" \
+        "$S26U_BZL3_PHY_SHA256" "phy_ucode20.elf"
+      fw_bind_checked "$MODDIR/firmware/peach/aux_ucode20.elf" \
+        "/vendor/firmware_mnt/image/peach/aux_ucode20.elf" \
+        "$S26U_BZL3_AUX_SHA256" "aux_ucode20.elf"
+    fi
   fi
 elif [ "$FW_PROFILE" = "op15" ]; then
   # Matched Data20.msc debug string table for OP15 01536 (harmless if absent).
