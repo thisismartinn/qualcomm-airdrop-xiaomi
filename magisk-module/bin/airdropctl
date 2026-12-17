@@ -10,12 +10,15 @@ MODDIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 RUN_DIR="/data/local/tmp/awdl"
 CFG_DIR="/data/adb/razr-airdrop"
+APP_PKG="com.th0rgal.razrairdrop"
+APP_DATA_ROOT="/data/user/0/$APP_PKG"
+APP_SHARED_DIR="$APP_DATA_ROOT/no_backup/awdl"
 if [ ! -d /data/adb ] || ! mkdir -p "$CFG_DIR" 2>/dev/null; then
   CFG_DIR="$RUN_DIR/config"
   mkdir -p "$CFG_DIR"
 fi
 mkdir -p "$RUN_DIR" "$CFG_DIR/home" "$CFG_DIR/state"
-chmod 0755 "$RUN_DIR" 2>/dev/null || true
+chmod 0700 "$RUN_DIR" 2>/dev/null || true
 
 CFG_FILE="$CFG_DIR/config.env"
 PARAMS="/sys/module/qca_cld3_peach_v2/parameters"
@@ -27,6 +30,64 @@ EPHEMERAL_FLAG="$RUN_DIR/ephemeral_radio"
 EVERYONE_FILE="$RUN_DIR/everyone_until"
 PEER_NAMES_FILE="$RUN_DIR/peer_names.tsv"
 XOS_ACTIVE_FILE="$RUN_DIR/xos.active"
+
+# Mirror a root-generated runtime file into the companion app's private no_backup dir
+# (0600, app UID, app SELinux MCS context) so zero untrusted_app_all shell_data_file rules are needed.
+publish_app_file() {
+  _paf_src="$1"
+  _paf_name="$2"
+  [ -f "$_paf_src" ] && [ -d "$APP_DATA_ROOT" ] && [ ! -L "$APP_DATA_ROOT" ] || return 0
+  _paf_uid="$(stat -c %u "$APP_DATA_ROOT" 2>/dev/null | tr -cd '0-9')"
+  [ -n "$_paf_uid" ] && [ "$_paf_uid" -ge 10000 ] 2>/dev/null || return 0
+  _paf_ctx="$(stat -c %C "$APP_DATA_ROOT" 2>/dev/null || ls -Zd "$APP_DATA_ROOT" 2>/dev/null | awk '{print $1}')"
+  if [ ! -d "$APP_SHARED_DIR" ]; then
+    mkdir -p "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" 2>/dev/null || return 0
+    chown "$_paf_uid:$_paf_uid" "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" 2>/dev/null || true
+    chmod 0700 "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" 2>/dev/null || true
+    [ -n "$_paf_ctx" ] && chcon "$_paf_ctx" "$APP_DATA_ROOT/no_backup" "$APP_SHARED_DIR" 2>/dev/null || true
+  fi
+  [ -d "$APP_SHARED_DIR" ] && [ ! -L "$APP_SHARED_DIR" ] || return 0
+  _paf_dst="$APP_SHARED_DIR/$_paf_name"
+  _paf_tmp="$APP_SHARED_DIR/.${_paf_name}.tmp.$$"
+  rm -f "$_paf_tmp"
+  cp -f "$_paf_src" "$_paf_tmp" 2>/dev/null || { rm -f "$_paf_tmp"; return 0; }
+  chown "$_paf_uid:$_paf_uid" "$_paf_tmp" 2>/dev/null || true
+  chmod 0600 "$_paf_tmp" 2>/dev/null || true
+  [ -n "$_paf_ctx" ] && chcon "$_paf_ctx" "$_paf_tmp" 2>/dev/null || true
+  [ -L "$_paf_dst" ] && rm -f "$_paf_dst"
+  mv -f "$_paf_tmp" "$_paf_dst" 2>/dev/null || rm -f "$_paf_tmp"
+}
+
+# Confine root file paths to user storage (or app private data when allow_app=1).
+path_is_confined() {
+  _pc_raw="$1"
+  _pc_allow_app="${2:-0}"
+  [ -n "$_pc_raw" ] || return 1
+  case "$_pc_raw" in
+    *".."*) return 1 ;;
+  esac
+  [ "$(printf '%s' "$_pc_raw" | tr -d '\n\r')" = "$_pc_raw" ] || return 1
+  _pc_real=""
+  if command -v realpath >/dev/null 2>&1; then
+    _pc_real="$(realpath -m "$_pc_raw" 2>/dev/null || realpath "$_pc_raw" 2>/dev/null || true)"
+  elif command -v readlink >/dev/null 2>&1; then
+    _pc_real="$(readlink -f "$_pc_raw" 2>/dev/null || true)"
+  fi
+  [ -n "$_pc_real" ] || _pc_real="$_pc_raw"
+  case "$_pc_real" in
+    /sdcard|/sdcard/*|/storage/emulated/0|/storage/emulated/0/*|/data/media/0|/data/media/0/*)
+      return 0
+      ;;
+  esac
+  if [ "$_pc_allow_app" = "1" ]; then
+    case "$_pc_real" in
+      /data/user/0/$APP_PKG/*|/data/data/$APP_PKG/*)
+        return 0
+        ;;
+    esac
+  fi
+  return 1
+}
 
 if [ -z "${KO_PATH:-}" ]; then
   if [ -f "$MODDIR/firmware/peach/amss20.bin" ] && [ ! -f "$CFG_DIR/fw_skipped" ] && [ ! -f "$CFG_DIR/fw_bad_sha" ] && [ -f "$MODDIR/qca_cld3_peach_v2-wonder.ko" ]; then
@@ -815,13 +876,20 @@ radio_up() {
       cat /proc/sys/net/ipv4/tcp_mtu_probing > "$RUN_DIR/tcp_mtu_probing.orig" 2>/dev/null || true
     fi
     sysctl -w net.ipv4.tcp_mtu_probing=0 2>/dev/null || true
-    # Optional per-route TCP congestion control / initcwnd strictly on TAP (table 250).
-    # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched.
-    # Default BBR on xos0 (verified 1.85x faster native AirDropClient 5 GHz MCC uploads, 0% wlan0 loss).
-    _tcp_cc=""; _icwnd=""; _irwnd=""
-    [ "$_tap" = "xos0" ]           && _tcp_cc="bbr"
-    [ -f "$CFG_DIR/tcp_cong" ]     && _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
-    [ -f "$CFG_DIR/tcp_initcwnd" ] && _icwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initcwnd" 2>/dev/null | head -c 4)"
+    # Per-route TCP congestion control & initcwnd strictly on TAP (table 250).
+    # Stock nezha kernel ships CONFIG_TCP_CONG_BBR=y; leaves wlan0/cellular untouched on cubic.
+    # Default BBR + initcwnd 32 on both awdl0 and xos0 (verified 1.85x faster 5 GHz MCC uploads,
+    # avoids cubic cwnd collapse on MCC hop pauses and speeds up small-photo slow-start ramp).
+    # Overrides: echo cubic|none > $CFG_DIR/tcp_cong ; echo 0|10|64 > $CFG_DIR/tcp_initcwnd
+    _tcp_cc="bbr"; _icwnd="32"; _irwnd=""
+    if [ -f "$CFG_DIR/tcp_cong" ]; then
+      _tcp_cc="$(tr -cd 'a-z0-9_' < "$CFG_DIR/tcp_cong" 2>/dev/null | head -c 16)"
+      [ "$_tcp_cc" = "none" ] || [ "$_tcp_cc" = "default" ] && _tcp_cc=""
+    fi
+    if [ -f "$CFG_DIR/tcp_initcwnd" ]; then
+      _icwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initcwnd" 2>/dev/null | head -c 4)"
+      [ "$_icwnd" = "0" ] && _icwnd=""
+    fi
     [ -f "$CFG_DIR/tcp_initrwnd" ] && _irwnd="$(tr -cd '0-9' < "$CFG_DIR/tcp_initrwnd" 2>/dev/null | head -c 4)"
     sleep 0.2 2>/dev/null || true
     _rargs="mtu lock 1450"
@@ -832,6 +900,12 @@ radio_up() {
     if ip -6 route replace fe80::/64 dev "$_tap" table 250 $_rargs 2>/dev/null; then
       ip -6 route replace fe80::/64 dev "$_tap" $_rargs 2>/dev/null || true
       wifi_log "$_tap route tuned (table 250): $_rargs"
+    elif [ -n "$_tcp_cc" ] && ip -6 route replace fe80::/64 dev "$_tap" table 250 mtu lock 1450 congctl "$_tcp_cc" 2>/dev/null; then
+      ip -6 route replace fe80::/64 dev "$_tap" mtu lock 1450 congctl "$_tcp_cc" 2>/dev/null || true
+      wifi_log "$_tap route tuned (table 250, fallback): mtu lock 1450 congctl $_tcp_cc"
+    elif ip -6 route replace fe80::/64 dev "$_tap" table 250 mtu lock 1450 2>/dev/null; then
+      ip -6 route replace fe80::/64 dev "$_tap" mtu lock 1450 2>/dev/null || true
+      wifi_log "$_tap route tuned (table 250, mtu-only): mtu lock 1450"
     else
       wifi_log "WARN: $_tap route tune failed: $_rargs"
     fi
@@ -1313,11 +1387,19 @@ cmd_set_config() {
         shift 2
         ;;
       --dir)
-        DOWNLOAD_DIR="${2:-$DOWNLOAD_DIR}"
+        if path_is_confined "${2:-}" 0; then
+          DOWNLOAD_DIR="$2"
+        else
+          wifi_log "set-config: rejected unsafe --dir '${2:-}'"
+        fi
         shift 2
         ;;
       --media-dir)
-        MEDIA_DIR="${2:-$MEDIA_DIR}"
+        if path_is_confined "${2:-}" 0; then
+          MEDIA_DIR="$2"
+        else
+          wifi_log "set-config: rejected unsafe --media-dir '${2:-}'"
+        fi
         shift 2
         ;;
       --channel)
@@ -1325,7 +1407,11 @@ cmd_set_config() {
         shift 2
         ;;
       --mac)
-        AWDL_MAC="${2:-$AWDL_MAC}"
+        if printf '%s' "${2:-}" | grep -qE '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$'; then
+          AWDL_MAC="$2"
+        else
+          wifi_log "set-config: rejected invalid --mac '${2:-}'"
+        fi
         shift 2
         ;;
       --auto-start)
@@ -1431,7 +1517,8 @@ cmd_browse() {
           printf '%s\t%s\n' "$b_mac" "$b_name" >> "$tmp_pn"
           mv -f "$tmp_pn" "$PEER_NAMES_FILE"
         fi
-        chmod 0644 "$PEER_NAMES_FILE" 2>/dev/null || true
+        chmod 0600 "$PEER_NAMES_FILE" 2>/dev/null || true
+        publish_app_file "$PEER_NAMES_FILE" "peer_names.tsv"
       fi
     done < "$out_file"
   fi
@@ -1478,6 +1565,21 @@ cmd_send() {
       *) break ;;
     esac
   done
+
+  # Confine root file access strictly to user storage or companion app private cache/files.
+  if [ -n "$icon_file" ] && ! path_is_confined "$icon_file" 1; then
+    wifi_log "send: rejected unsafe --icon path '$icon_file'"
+    icon_file=""
+  fi
+  if [ -z "$target_url" ]; then
+    for _sf in "$@"; do
+      if ! path_is_confined "$_sf" 1; then
+        wifi_log "send: rejected unsafe file path '$_sf'"
+        printf '{"ok":false,"error":"Disallowed file path"}\n'
+        return 1
+      fi
+    done
+  fi
 
   # A previous send may still be tearing the radio down in the background; this send supersedes it.
   _cp="$(cat "$RUN_DIR/send.cleanup.pid" 2>/dev/null | tr -cd '0-9')"
@@ -1784,8 +1886,9 @@ emit_state_json() {
 write_state() {
   tmp="$STATE_FILE.tmp.$$"
   emit_state_json > "$tmp"
-  chmod 0644 "$tmp" 2>/dev/null || true
+  chmod 0600 "$tmp" 2>/dev/null || true
   mv -f "$tmp" "$STATE_FILE"
+  publish_app_file "$STATE_FILE" "state.json"
 }
 
 load_config

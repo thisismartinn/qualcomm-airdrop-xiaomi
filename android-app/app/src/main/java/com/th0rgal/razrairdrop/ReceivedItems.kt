@@ -23,11 +23,11 @@ data class ReceivedItem(val timeSec: Long, val sender: String, val path: String,
 }
 
 object ReceivedItems {
-    private const val TSV_PATH = "/data/local/tmp/awdl/received.tsv"
+    private const val TSV_PATH = "/data/user/0/com.th0rgal.razrairdrop/no_backup/awdl/received.tsv"
     private const val MAX_VIDEO_COPY_BYTES = 150L * 1024 * 1024
     private val copyLock = Mutex()
 
-    /** Newest first, duplicates by path dropped. The app may read this file directly (sepolicy rule 8). */
+    /** Newest first, duplicates by path dropped. Mirrored privately into app no_backup dir by airdropd. */
     fun load(limit: Int = 24): List<ReceivedItem> {
         val f = File(TSV_PATH)
         if (!f.isFile || !f.canRead()) return emptyList()

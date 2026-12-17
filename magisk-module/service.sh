@@ -8,7 +8,7 @@ CFG_DIR="/data/adb/razr-airdrop"
 LOG="$RUN_DIR/service.log"
 
 mkdir -p "$RUN_DIR" "$CFG_DIR"
-chmod 0755 "$RUN_DIR" "$CFG_DIR"
+chmod 0700 "$RUN_DIR" "$CFG_DIR"
 
 log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') [service] $*" >> "$LOG"
@@ -82,6 +82,5 @@ if [ "${AUTO_START:-0}" = "1" ] && [ "${RECEIVE_MODE:-off}" != "off" ]; then
   log "AUTO_START=1 (mode=${RECEIVE_MODE}); starting AirDrop"
   "$MODDIR/bin/airdropctl" start "$RECEIVE_MODE" >> "$LOG" 2>&1 || log "WARN: auto-start returned $?"
 else
-  "$MODDIR/bin/airdropctl" status > "$RUN_DIR/state.json" 2>/dev/null || true
-  chmod 0644 "$RUN_DIR/state.json" 2>/dev/null || true
+  "$MODDIR/bin/airdropctl" status >/dev/null 2>&1 || true
 fi

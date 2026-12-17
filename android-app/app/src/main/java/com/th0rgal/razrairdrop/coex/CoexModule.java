@@ -66,6 +66,24 @@ public final class CoexModule extends XposedModule {
         }
     }
 
+    private static final String XOS_SERVICE_NAME = "com.domestic.xoscomm.IDomesticXOsComm/default";
+    private volatile Method checkServiceMethod;
+
+    private Boolean isXosBridgePublished() {
+        try {
+            Method m = checkServiceMethod;
+            if (m == null) {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                m = sm.getMethod("checkService", String.class);
+                m.setAccessible(true);
+                checkServiceMethod = m;
+            }
+            return m.invoke(null, XOS_SERVICE_NAME) != null;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
     private void installWonderAvailabilityHook(XposedModuleInterface.PackageReadyParam param) {
         try {
             Method isWonderEnabled = WonderAvailabilityResolver.resolve(
@@ -73,7 +91,10 @@ public final class CoexModule extends XposedModule {
             hook(isWonderEnabled)
                     .setId("wonder_availability")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(chain -> Boolean.TRUE);
+                    .intercept(chain -> {
+                        Boolean published = isXosBridgePublished();
+                        return published != null ? published : chain.proceed();
+                    });
             Log.i(TAG, "installed wonder availability hook=" + isWonderEnabled);
         } catch (Throwable error) {
             Log.w(TAG, "wonder availability hook skipped (relying on kernel sysctl)", error);

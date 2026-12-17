@@ -108,11 +108,11 @@ data class SendResult(
 )
 
 object AirDropController {
-    private const val STATE_JSON_PATH = "/data/local/tmp/awdl/state.json"
-    private const val IPC_DIR_PATH = "/data/local/tmp/awdl/ipc"
+    private const val APP_SHARED_DIR = "/data/user/0/com.th0rgal.razrairdrop/no_backup/awdl"
+    private const val STATE_JSON_PATH = "$APP_SHARED_DIR/state.json"
+    private const val IPC_DIR_PATH = "$APP_SHARED_DIR/ipc"
     private val CTL_CANDIDATES = listOf(
         "/data/adb/modules/razr-airdrop/bin/airdropctl",
-        "/data/local/tmp/awdl/airdropctl",
     )
 
     private fun shellQuote(value: String): String =
@@ -128,15 +128,16 @@ object AirDropController {
     private data class ExecOutput(val exitCode: Int, val stdout: String, val stderr: String)
 
     /**
-     * Rootless IPC via airdropd (/data/local/tmp/awdl/ipc/<id>.req -> .resp/.rc).
+     * Rootless IPC via airdropd (<app_private>/no_backup/awdl/ipc/<id>.req -> .resp/.rc).
      * Returns null if the IPC directory is unavailable/unwritable or airdropd doesn't reply.
      */
     /** Set when airdropd accepted the request but did not answer in time (it may still be running it). */
     private val ipcTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private suspend fun runViaIpc(subcommand: String, timeoutMs: Long = 20_000L): ExecOutput? =
+    private suspend fun runViaIpcPayload(payload: String, timeoutMs: Long = 20_000L): ExecOutput? =
         withContext(Dispatchers.IO) {
             val ipcDir = File(IPC_DIR_PATH)
+            if (!ipcDir.isDirectory) runCatching { ipcDir.mkdirs() }
             if (!ipcDir.isDirectory || !ipcDir.canWrite()) return@withContext null
             val id = "${System.currentTimeMillis()}-${(Math.random() * 1_000_000).toInt()}"
             val tmpFile = File(ipcDir, "$id.tmp")
@@ -144,7 +145,7 @@ object AirDropController {
             val respFile = File(ipcDir, "$id.resp")
             val rcFile = File(ipcDir, "$id.rc")
             try {
-                tmpFile.writeText(subcommand)
+                tmpFile.writeText(payload)
                 if (!tmpFile.renameTo(reqFile)) {
                     tmpFile.delete()
                     return@withContext null
@@ -173,17 +174,18 @@ object AirDropController {
             }
         }
 
-    private fun isMutating(subcommand: String): Boolean {
-        val verb = subcommand.substringBefore(' ')
-        return verb in setOf(
-            "toggle", "start", "stop", "set-mode", "set-config", "restart", "everyone",
-            "send", "accept", "decline", "load", "cancel", "ensure-radio", "release-radio",
+    private fun isMutating(verb: String): Boolean {
+        val v = verb.substringBefore(' ')
+        return v in setOf(
+            "toggle", "start", "stop", "set-mode", "set-config", "set-xos", "arm-xiaomi-share",
+            "restart", "everyone", "send", "accept", "decline", "load", "cancel",
+            "ensure-radio", "release-radio",
         )
     }
 
     private suspend fun runCtl(subcommand: String, timeoutMs: Long = 20_000L): ExecOutput {
         ipcTimedOut.set(false)
-        runViaIpc(subcommand, timeoutMs)?.let { return it }
+        runViaIpcPayload(subcommand, timeoutMs)?.let { return it }
         if (ipcTimedOut.get() && isMutating(subcommand)) {
             return ExecOutput(
                 -2, "",
@@ -191,6 +193,27 @@ object AirDropController {
             )
         }
         return runRoot(resolveCtlCommand(subcommand), timeoutMs = maxOf(timeoutMs, 30_000L) + 15_000L)
+    }
+
+    /** Shell-free structured argv IPC (@argv + one verbatim arg per line) with quoted su fallback. */
+    private suspend fun runCtlArgs(args: List<String>, timeoutMs: Long = 20_000L): ExecOutput {
+        if (args.isEmpty()) return ExecOutput(2, "", "Empty command")
+        val cleanArgs = args.map { it.replace('\n', ' ').replace('\r', ' ') }
+        val payload = buildString {
+            append("@argv\n")
+            cleanArgs.forEach { append(it).append('\n') }
+        }
+        ipcTimedOut.set(false)
+        runViaIpcPayload(payload, timeoutMs)?.let { return it }
+        val verb = cleanArgs.first()
+        if (ipcTimedOut.get() && isMutating(verb)) {
+            return ExecOutput(
+                -2, "",
+                "AirDrop is taking longer than expected ($verb). It may still be working \u2014 check state or Restart AirDrop.",
+            )
+        }
+        val quotedCmd = cleanArgs.joinToString(" ") { shellQuote(it) }
+        return runRoot(resolveCtlCommand(quotedCmd), timeoutMs = maxOf(timeoutMs, 30_000L) + 15_000L)
     }
 
     private suspend fun runRoot(command: String, timeoutMs: Long = 60_000L): ExecOutput = withContext(Dispatchers.IO) {
@@ -277,16 +300,18 @@ object AirDropController {
         xiaomiShareSync: Boolean = false,
         context: Context? = null,
     ): AirDropState {
-        val cmd = buildString {
-            append("set-config")
-            append(" --name ").append(shellQuote(deviceName.trim().ifBlank { android.os.Build.MODEL }))
-            append(" --dir ").append(shellQuote(downloadDir.trim().ifBlank { "/sdcard/Download/AirDrop" }))
-            append(" --channel ").append(channel)
-            append(" --auto-start ").append(if (autoStart) "1" else "0")
-            append(" --wifi-off ").append(if (wifiOffAuto) "auto" else "never")
-            append(" --xiaomi-share-sync ").append(if (xiaomiShareSync) "1" else "0")
-        }
-        val res = runCtl(cmd, timeoutMs = 60_000L)
+        val res = runCtlArgs(
+            listOf(
+                "set-config",
+                "--name", deviceName.trim().ifBlank { android.os.Build.MODEL },
+                "--dir", downloadDir.trim().ifBlank { "/sdcard/Download/AirDrop" },
+                "--channel", channel.toString(),
+                "--auto-start", if (autoStart) "1" else "0",
+                "--wifi-off", if (wifiOffAuto) "auto" else "never",
+                "--xiaomi-share-sync", if (xiaomiShareSync) "1" else "0",
+            ),
+            timeoutMs = 60_000L,
+        )
         return parseCommandState(res)
     }
 
@@ -402,9 +427,11 @@ object AirDropController {
 
     /** Copy a root-owned file (e.g. a received photo) into [dst] so the app can decode it. */
     suspend fun copyForPreview(src: String, dst: File): Boolean {
+        // Pre-create as app UID (0600) so root only writes content without needing chmod 666.
+        runCatching { dst.writeBytes(ByteArray(0)) }
         val q = shellQuote(src)
         val d = shellQuote(dst.absolutePath)
-        val res = runCatching { runRoot("cat $q > $d && chmod 666 $d", timeoutMs = 20_000L) }.getOrNull()
+        val res = runCatching { runRoot("cat $q > $d && chmod 600 $d", timeoutMs = 20_000L) }.getOrNull()
         return res != null && res.exitCode == 0 && dst.length() > 0
     }
 
@@ -445,26 +472,27 @@ object AirDropController {
         iconDir: File? = null,
     ): SendResult {
         if (filePaths.isEmpty()) return SendResult(false, "No files to send")
-        val targetArgs = when {
-            !peer.mac.isNullOrBlank() -> "--mac ${shellQuote(peer.mac)}"
-            peer.name.isNotBlank() -> "--to ${shellQuote(peer.name)}"
-            else -> ""
+        val args = mutableListOf("send")
+        when {
+            !peer.mac.isNullOrBlank() -> { args += "--mac"; args += peer.mac }
+            peer.name.isNotBlank() -> { args += "--to"; args += peer.name }
         }
-        val quotedFiles = filePaths.joinToString(" ") { shellQuote(it) }
         val totalBytes = filePaths.sumOf { p -> runCatching { File(p).length() }.getOrDefault(0L) }
         val timeoutMs = ((totalBytes / 30_000L) * 1000L + 60_000L).coerceIn(180_000L, 1_800_000L)
         // Small JPEG the receiver (iPhone/Mac) can show in its prompt; write into app-owned cacheDir
-        // (readable by root airdropctl/owly) so stale files in /data/local/tmp/awdl/ipc never cause EACCES.
+        // (readable by root airdropctl/owly) with private 0600 permissions.
         val iconSources = listOfNotNull(thumbPath, filePaths.firstOrNull())
         val targetDir = iconDir ?: File(filePaths.first()).parentFile ?: File(IPC_DIR_PATH)
         val iconFile = File(targetDir, "send_icon_${System.currentTimeMillis()}.jpg")
         val hasIcon = iconSources.any { AirDropThumb.writeSendIcon(it, iconFile.absolutePath) }
-        val iconArg = if (hasIcon) {
-            runCatching { iconFile.setReadable(true, false) }
-            " --icon ${shellQuote(iconFile.absolutePath)}"
-        } else ""
+        if (hasIcon) {
+            args += "--icon"
+            args += iconFile.absolutePath
+        }
+        args += "--"
+        args.addAll(filePaths)
         return try {
-            val res = runCtl("send $targetArgs$iconArg -- $quotedFiles", timeoutMs = timeoutMs)
+            val res = runCtlArgs(args, timeoutMs = timeoutMs)
             parseSendResult(res)
         } finally {
             if (hasIcon) runCatching { iconFile.delete() }
@@ -489,12 +517,14 @@ object AirDropController {
     }
 
     suspend fun sendUrl(peer: AirDropPeer, url: String): SendResult {
-        val targetArgs = when {
-            !peer.mac.isNullOrBlank() -> "--mac ${shellQuote(peer.mac)}"
-            peer.name.isNotBlank() -> "--to ${shellQuote(peer.name)}"
-            else -> ""
+        val args = mutableListOf("send")
+        when {
+            !peer.mac.isNullOrBlank() -> { args += "--mac"; args += peer.mac }
+            peer.name.isNotBlank() -> { args += "--to"; args += peer.name }
         }
-        val res = runCtl("send $targetArgs --url ${shellQuote(url)}", timeoutMs = 45_000L)
+        args += "--url"
+        args += url
+        val res = runCtlArgs(args, timeoutMs = 45_000L)
         return parseSendResult(res)
     }
 
